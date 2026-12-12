@@ -1,0 +1,160 @@
+/**
+ * Central appearance store for DAVIES TRADING HUB.
+ *
+ * This is the single place that owns theme choice, normal/glass interface,
+ * navigation accent, glow intensity and background animation. It layers on
+ * top of the existing DBot CSS variables instead of replacing them, so every
+ * existing page keeps its own styles.
+ */
+
+export const APPEARANCE_STORAGE_KEY = 'davies-appearance';
+
+export const THEMES = ['dark', 'light', 'glass-neon', 'glass-full'] as const;
+export type ThemeName = (typeof THEMES)[number];
+
+export const INTERFACE_MODES = ['normal', 'glass'] as const;
+export type InterfaceMode = (typeof INTERFACE_MODES)[number];
+
+export const ACCENTS = ['neon-blue', 'cyan', 'purple', 'emerald', 'gold', 'red'] as const;
+export type AccentName = (typeof ACCENTS)[number];
+
+export interface AppearanceSettings {
+    theme: ThemeName;
+    interface_mode: InterfaceMode;
+    animations: boolean;
+    accent: AccentName;
+    glow: number;
+}
+
+export const DEFAULT_APPEARANCE: AppearanceSettings = {
+    theme: 'dark',
+    interface_mode: 'normal',
+    animations: true,
+    accent: 'neon-blue',
+    glow: 60,
+};
+
+const isTheme = (value: unknown): value is ThemeName => THEMES.includes(value as ThemeName);
+const isInterfaceMode = (value: unknown): value is InterfaceMode =>
+    INTERFACE_MODES.includes(value as InterfaceMode);
+const isAccent = (value: unknown): value is AccentName => ACCENTS.includes(value as AccentName);
+
+const clampGlow = (value: unknown) => {
+    const number_value = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(number_value)) return DEFAULT_APPEARANCE.glow;
+    return Math.min(100, Math.max(0, Math.round(number_value)));
+};
+
+/** Convert any stored/partial value into a safe, complete settings object. */
+export const normalizeAppearance = (value: unknown): AppearanceSettings => {
+    const source = (value && typeof value === 'object' ? value : {}) as Partial<AppearanceSettings>;
+
+    return {
+        theme: isTheme(source.theme) ? source.theme : DEFAULT_APPEARANCE.theme,
+        interface_mode: isInterfaceMode(source.interface_mode)
+            ? source.interface_mode
+            : DEFAULT_APPEARANCE.interface_mode,
+        animations: typeof source.animations === 'boolean' ? source.animations : DEFAULT_APPEARANCE.animations,
+        accent: isAccent(source.accent) ? source.accent : DEFAULT_APPEARANCE.accent,
+        glow: clampGlow(source.glow),
+    };
+};
+
+/** Read the saved settings. Bad or old data falls back to the defaults. */
+export const loadAppearance = (): AppearanceSettings => {
+    if (typeof window === 'undefined') return { ...DEFAULT_APPEARANCE };
+
+    try {
+        const raw_value = window.localStorage.getItem(APPEARANCE_STORAGE_KEY);
+        if (!raw_value) return { ...DEFAULT_APPEARANCE };
+        return normalizeAppearance(JSON.parse(raw_value));
+    } catch {
+        return { ...DEFAULT_APPEARANCE };
+    }
+};
+
+/** Write the settings to this browser. */
+export const saveAppearance = (settings: AppearanceSettings) => {
+    if (typeof window === 'undefined') return;
+
+    try {
+        window.localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(settings));
+    } catch {
+        // Private browsing can block storage. The theme still works for this visit.
+    }
+};
+
+/**
+ * Apply the settings to the document.
+ *
+ * Themes 1 and 2 reuse the existing `theme--dark` / `theme--light` body
+ * classes, so all current pages keep working. Themes 3 and 4 add the
+ * `theme--glass` class and their own data attributes.
+ */
+export const applyAppearance = (settings: AppearanceSettings) => {
+    if (typeof document === 'undefined') return;
+
+    const root = document.documentElement;
+    const body = document.body;
+    const is_dark = settings.theme !== 'light';
+    const is_glass = settings.interface_mode === 'glass' || settings.theme.startsWith('glass');
+
+    root.dataset.daviesTheme = settings.theme;
+    root.dataset.daviesInterface = settings.interface_mode;
+    root.dataset.daviesAccent = settings.accent;
+    root.dataset.daviesMotion = settings.animations ? 'on' : 'off';
+    root.style.setProperty('--nav-glow', (settings.glow / 100).toFixed(2));
+
+    if (body) {
+        body.dataset.daviesTheme = settings.theme;
+        body.dataset.daviesInterface = settings.interface_mode;
+        body.dataset.daviesAccent = settings.accent;
+        body.dataset.daviesMotion = settings.animations ? 'on' : 'off';
+        body.classList.toggle('theme--dark', is_dark);
+        body.classList.toggle('theme--light', !is_dark);
+        body.classList.toggle('theme--glass', is_glass);
+    }
+
+    // Keep the old key in step so older parts of the app read the right mode.
+    try {
+        window.localStorage.setItem('theme', is_dark ? 'dark' : 'light');
+    } catch {
+        // Storage can be blocked. Ignore it.
+    }
+
+    root.style.colorScheme = is_dark ? 'dark' : 'light';
+};
+
+let current_settings: AppearanceSettings = loadAppearance();
+const listeners = new Set<() => void>();
+
+const notify = () => listeners.forEach(listener => listener());
+
+/** Use with useSyncExternalStore. The object only changes on a real update. */
+export const subscribeToAppearance = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+};
+
+export const getAppearanceSnapshot = () => current_settings;
+
+/** Replace one or more values, save them and apply them at once. */
+export const updateAppearance = (patch: Partial<AppearanceSettings>) => {
+    const next_settings = normalizeAppearance({ ...current_settings, ...patch });
+    current_settings = next_settings;
+    applyAppearance(next_settings);
+    saveAppearance(next_settings);
+    notify();
+};
+
+/** Put every appearance option back to its default. */
+export const resetAppearance = () => {
+    updateAppearance({ ...DEFAULT_APPEARANCE });
+};
+
+// Apply the saved theme before the first React render, so the page does not flash.
+if (typeof document !== 'undefined') {
+    applyAppearance(current_settings);
+}

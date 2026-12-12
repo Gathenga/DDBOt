@@ -1,35 +1,38 @@
 import { useCallback } from 'react';
+import useAppearance from '@/appearance/use-appearance';
 import { useStore } from './useStore';
 
 const useThemeSwitcher = () => {
+    const { settings, setTheme } = useAppearance();
     const { ui } = useStore() ?? {
         ui: {
             setDarkMode: () => {},
             is_dark_mode_on: false,
         },
     };
-    const { setDarkMode, is_dark_mode_on } = ui;
+    const { setDarkMode } = ui;
+
+    const is_dark_mode_on = settings.theme !== 'light';
 
     const toggleTheme = useCallback(() => {
-        const body = document.querySelector('body');
-        if (!body) return;
-        if (body.classList.contains('theme--dark')) {
-            localStorage.setItem('theme', 'light');
-            body.classList.remove('theme--dark');
-            body.classList.add('theme--light');
-            setDarkMode(false);
-        } else {
-            localStorage.setItem('theme', 'dark');
-            body.classList.remove('theme--light');
-            body.classList.add('theme--dark');
-            setDarkMode(true);
-        }
-    }, [setDarkMode]);
+        const next_theme = settings.theme === 'light' ? 'dark' : 'light';
+        setTheme(next_theme);
+        setDarkMode(next_theme !== 'light');
+    }, [setDarkMode, setTheme, settings.theme]);
+
+    const setDarkModeValue = useCallback(
+        (value: boolean) => {
+            const next_theme = value ? 'dark' : 'light';
+            setTheme(next_theme);
+            setDarkMode(value);
+        },
+        [setDarkMode, setTheme]
+    );
 
     return {
         toggleTheme,
         is_dark_mode_on,
-        setDarkMode,
+        setDarkMode: setDarkModeValue,
     };
 };
 

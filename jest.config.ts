@@ -90,6 +90,7 @@ const config: Config = {
         '^@/constants/(.*)$': '<rootDir>/src/constants/$1',
         '^@/hooks/(.*)$': '<rootDir>/src/hooks/$1',
         '^@/stores/(.*)$': '<rootDir>/src/stores/$1',
+        '^@/appearance/(.*)$': '<rootDir>/src/appearance/$1',
         '^@/pages/(.*)$': '<rootDir>/src/pages/$1',
     },
 

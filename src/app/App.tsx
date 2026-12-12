@@ -7,6 +7,8 @@ import RoutePromptDialog from '@/components/route-prompt-dialog';
 import { crypto_currencies_display_order, fiat_currencies_display_order } from '@/components/shared';
 import { useOfflineDetection } from '@/hooks/useOfflineDetection';
 import { StoreProvider } from '@/hooks/useStore';
+import AppearanceBackground from '@/appearance/appearance-background';
+import AppearancePanel from '@/appearance/appearance-panel';
 import CallbackPage from '@/pages/callback';
 import Endpoint from '@/pages/endpoint';
 import { TAuthData } from '@/types/api-types';
@@ -130,7 +132,13 @@ function App() {
         }
     }, []);
 
-    return <RouterProvider router={router} />;
+    return (
+        <>
+            <AppearanceBackground />
+            <RouterProvider router={router} />
+            <AppearancePanel />
+        </>
+    );
 }
 
 export default App;

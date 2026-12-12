@@ -1,6 +1,6 @@
 # DAVIES TRADING HUB — Implementation Status
 
-Last updated: Phase 1 complete, Phase 2 started.
+Last updated: Phase 3 complete. Phase 2 (OAuth) is postponed to the final phase.
 
 This file is a working record. It lists only work that was implemented.
 Items are marked **verified** only when they were seen working in a browser.
@@ -98,7 +98,9 @@ Changes kept the original components, stores, Blockly and API layer.
 network returns. Deriv WebSocket is blocked from this sandbox (`blue.derivws.com`
 returns 520), so these need a normal network and an authorized account.
 
-### Phase 2 — Account and authentication (started)
+### Phase 2 — Account and authentication (postponed)
+
+> The owner postponed the custom OAuth work to the final development phase.
 
 - `DERIV_APP_ID` environment variable added (`rsbuild.config.ts`,
   `src/components/shared/utils/config/config.ts`). Fallback to the current ids.
@@ -109,11 +111,96 @@ Blocker: the owner must register a Deriv OAuth application and supply the client
 the exact redirect URI. The current repo has no backend, so the code exchange step needs
 a small server or a serverless function. Nothing secret can live in the browser.
 
-### Phases 3 to 12 — not started
+### Phase 3 — Design system and theme engine (done, verified in browser)
 
-Theme engine, dashboard redesign, bulk trader, risk calculator, trading journal,
-D-Circles analysis, AI scanners, manual trader, sound centre, health centre, settings,
-responsive navigation, About Builders page.
+One central appearance module owns all theme state. It layers on top of the existing
+DBot CSS variables, so no page or component styles were removed.
+
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/appearance/appearance-store.ts` | Settings type, defaults, validation, localStorage save/load, DOM apply, subscribe |
+| `src/appearance/use-appearance.ts` | React hook (`useSyncExternalStore`) with set/reset actions |
+| `src/appearance/appearance-background.tsx` | CSS-only ambient background layers |
+| `src/appearance/appearance-panel.tsx` | Appearance settings panel |
+| `src/appearance/appearance.scss` | Theme tokens, glass surfaces, navigation accents, panel and responsive styles |
+| `src/appearance/__tests__/appearance-store.spec.ts` | 8 tests: defaults, bad data, glow range, apply, persistence, reset |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/app/App.tsx` | Renders the background layer and the appearance panel around the router |
+| `src/hooks/useThemeSwitcher.tsx` | Existing footer/mobile theme toggle now uses the new store |
+| `src/components/layout/main-body/index.tsx` | Removed the old body-class effect; the engine owns it now |
+| `jest.config.ts` | Added the `@/appearance` module alias for tests |
+| `index.html` | Unchanged; old `theme--light` body class still supported |
+
+**Themes**
+
+1. **Dark** — black and charcoal, light text, blue highlights.
+2. **Light** — white and silver, dark text, financial-dashboard look.
+3. **Glass Neon** — futuristic dark base, translucent glass panels, neon edges.
+4. **Full Glass** — layered translucent glass with a soft violet and blue backdrop.
+
+All four work with both interfaces. Dark and Light reuse the existing DBot variables.
+Glass Neon and Full Glass add a scoped variable set on the body.
+
+**Settings (all saved in this browser)**
+
+- Theme: four choices, applied instantly.
+- Interface: Normal or Glass, independent of the theme colour.
+- Animated background: on or off.
+- Navigation accent: neon blue, cyan, purple, emerald, gold, red.
+- Ambient glow: 0 to 100%.
+- Restore defaults.
+
+The panel uses the `davies-appearance` key. It does not touch trading settings,
+account data or login data. The old `theme` key is kept in step for older code.
+
+**Where the design system is applied**
+
+- Header, footer and all six tabs.
+- Dashboard, Bot Builder frame, Charts frame, Tutorials, Free Bots, Analysis Tool.
+- Endpoint page, auth loading and error screens (they use the same body theme).
+- Dialogs, drawers, account switcher, quick strategy and run panel surfaces in glass modes.
+
+**Browser checks (this environment, 12 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Panel opens from the gear button | Yes |
+| Dark, Light, Glass Neon, Full Glass switch at once | Yes |
+| Normal / Glass interface switch | Yes |
+| Navigation accent changes navigation only | Yes (body variables unchanged) |
+| Glow slider changes `--nav-glow` | Yes, 60% to 20% and 50% |
+| Settings saved and still applied after reload | Yes |
+| Free Bots page: 12 cards, glass card style | Yes |
+| Tutorials page renders with theme | Yes |
+| Desktop 1280px: no horizontal overflow | Yes |
+| Mobile 390px: no horizontal overflow, panel fits | Yes (panel 390px wide, bottom sheet) |
+| Reduced-motion setting stops background animation | Yes (`animation-name: none`) |
+| Build and tests | Build PASS, jest 51/51 PASS |
+
+**Outstanding issues**
+
+- The Analysis Tool is a third-party iframe. Its own page keeps its own colours; only the
+  frame around it follows the theme.
+- The Charts widget is third-party and cannot be re-coloured from this app.
+- Backdrop blur depends on the browser. Where it is not supported, panels fall back to a
+  solid translucent colour.
+- The 684 old TypeScript errors are unchanged. The new appearance files add none.
+- Deriv WebSocket is still blocked here, so no live data was shown in any screenshot.
+
+**Git checkpoint:** `phase-3-start` tag on `c95e1a4` (before the work). Phase 3 is
+committed on top of it.
+
+### Phases 4 to 12 — not started
+
+Dashboard redesign, bulk trader, risk calculator, trading journal, D-Circles analysis,
+AI scanners, manual trader, sound centre, health centre, settings, responsive navigation,
+About Builders page.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
@@ -146,8 +233,7 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Register the Deriv OAuth application; set `DERIV_APP_ID` and the redirect URI.
-2. Add a minimal secure token exchange endpoint.
-3. Build the shared theme engine and settings store (Phase 3).
-4. Redesign the dashboard and build the responsive navigation (Phase 4).
-5. Continue with Phases 5 to 12 in order.
+1. Redesign the dashboard and build the 14-item responsive navigation (Phase 4).
+2. Continue with Phases 5 to 12 in order.
+3. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
+   `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
