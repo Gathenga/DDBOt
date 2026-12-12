@@ -158,7 +158,13 @@ const AppWrapper = observer(() => {
             if (!isDesktop) handleTabChange(Number(active_hash_tab));
             init_render.current = false;
         } else {
-            navigate(`#${hash[active_tab] || hash[0]}`);
+            const target_hash = hash[active_tab] || hash[0];
+            // An empty hash means Dashboard. Only add a history entry when the
+            // URL really changes, so Back and Forward lists stay clean.
+            const is_default_dashboard = active_tab === DASHBOARD && !window.location.hash;
+            if (!is_default_dashboard && window.location.hash !== `#${target_hash}`) {
+                navigate(`#${target_hash}`);
+            }
         }
         if (active_tour !== '') {
             setActiveTour('');
@@ -186,8 +192,8 @@ const AppWrapper = observer(() => {
     React.useEffect(() => {
         const syncTabWithHash = () => {
             const hash_value = window.location.hash?.split('#')[1];
-            if (!hash_value) return;
-            const tab_index = hash.indexOf(String(hash_value));
+            // No hash means the Dashboard tab.
+            const tab_index = hash_value ? hash.indexOf(String(hash_value)) : 0;
             if (tab_index < 0 || tab_index === active_tab) return;
             setActiveTab(tab_index);
             if (!isDesktop) handleTabChange(tab_index);
@@ -205,8 +211,8 @@ const AppWrapper = observer(() => {
     // 'hashchange'. Watch the router location as well.
     React.useEffect(() => {
         const hash_value = location.hash?.split('#')[1];
-        if (!hash_value) return;
-        const tab_index = hash.indexOf(String(hash_value));
+        // No hash means the Dashboard tab.
+        const tab_index = hash_value ? hash.indexOf(String(hash_value)) : 0;
         if (tab_index < 0 || tab_index === active_tab) return;
         setActiveTab(tab_index);
         if (!isDesktop) handleTabChange(tab_index);

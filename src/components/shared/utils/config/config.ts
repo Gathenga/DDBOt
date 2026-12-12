@@ -78,12 +78,18 @@ export const getDefaultAppIdAndUrl = () => {
     return { app_id, server_url };
 };
 
+// Set at build time with the DERIV_APP_ID environment variable.
+// This lets the owner use their own registered Deriv application later.
+const env_app_id = process.env.DERIV_APP_ID;
+
 export const getAppId = () => {
     let app_id = null;
     const config_app_id = window.localStorage.getItem('config.app_id');
     const current_domain = getCurrentProductionDomain() ?? '';
 
-    if (config_app_id) {
+    if (env_app_id) {
+        app_id = env_app_id;
+    } else if (config_app_id) {
         app_id = config_app_id;
     } else if (isStaging()) {
         app_id = APP_IDS.STAGING;
