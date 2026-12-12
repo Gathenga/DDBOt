@@ -15,6 +15,7 @@ import { crypto_currencies_display_order, fiat_currencies_display_order } from '
 import Footer from './footer';
 import AppHeader from './header';
 import Body from './main-body';
+import PlatformNav from './platform-nav/platform-nav';
 import './layout.scss';
 
 const Layout = observer(() => {
@@ -241,9 +242,12 @@ const Layout = observer(() => {
             })}
         >
             {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
-            <Body>
-                <Outlet />
-            </Body>
+            <div className='layout__body'>
+                {!isCallbackPage && <PlatformNav />}
+                <Body>
+                    <Outlet />
+                </Body>
+            </div>
             {!isCallbackPage && isDesktop && <Footer />}
             <PWAUpdateNotification />
         </div>

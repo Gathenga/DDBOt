@@ -1,0 +1,243 @@
+import { useEffect, useState } from 'react';
+import { observer } from 'mobx-react-lite';
+import { useStore } from '@/hooks/useStore';
+import { useDevice } from '@deriv-com/ui';
+import './platform-nav.scss';
+
+const NAV_COLLAPSED_KEY = 'davies-nav-collapsed';
+
+type TNavItem = {
+    id: string;
+    label: string;
+    tab?: number;
+    action?: 'appearance';
+    icon: React.ReactNode;
+};
+
+type TNavGroup = {
+    label: string;
+    items: TNavItem[];
+};
+
+const Icon = ({ children }: { children: React.ReactNode }) => (
+    <svg viewBox='0 0 24 24' width='18' height='18' aria-hidden='true' focusable='false' fill='none'>
+        {children}
+    </svg>
+);
+
+const DashboardIcon = (
+    <Icon>
+        <rect x='3' y='3' width='8' height='8' rx='2' stroke='currentColor' strokeWidth='1.8' />
+        <rect x='13' y='3' width='8' height='5' rx='2' stroke='currentColor' strokeWidth='1.8' />
+        <rect x='13' y='10' width='8' height='11' rx='2' stroke='currentColor' strokeWidth='1.8' />
+        <rect x='3' y='13' width='8' height='8' rx='2' stroke='currentColor' strokeWidth='1.8' />
+    </Icon>
+);
+
+const BuilderIcon = (
+    <Icon>
+        <path
+            d='M10 4h4v3.2a2 2 0 1 0 3.8 1.2H21v4h-3.2a2 2 0 1 0-1.2 3.8V20h-4v-3.8A2 2 0 1 0 8.8 16H5v-4h3.8A2 2 0 1 0 10 7.2V4Z'
+            stroke='currentColor'
+            strokeWidth='1.6'
+            strokeLinejoin='round'
+        />
+    </Icon>
+);
+
+const BotsIcon = (
+    <Icon>
+        <rect x='4' y='7' width='16' height='12' rx='3' stroke='currentColor' strokeWidth='1.7' />
+        <path d='M12 3v4M9 13h.01M15 13h.01M9 16.5h6' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+    </Icon>
+);
+
+const ScanIcon = (
+    <Icon>
+        <circle cx='11' cy='11' r='6.2' stroke='currentColor' strokeWidth='1.8' />
+        <path d='m20 20-3.6-3.6M8 11h6M11 8v6' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' />
+    </Icon>
+);
+
+const ChartIcon = (
+    <Icon>
+        <path d='M4 19V5M4 19h16' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+        <path d='m7 14 3.5-4 3 2.5L18 7' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round' />
+    </Icon>
+);
+
+const GuideIcon = (
+    <Icon>
+        <path d='M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
+        <path d='M8 7h8M8 11h6' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+    </Icon>
+);
+
+const SettingsIcon = (
+    <Icon>
+        <circle cx='12' cy='12' r='3.2' stroke='currentColor' strokeWidth='1.7' />
+        <path
+            d='M19 12a7 7 0 0 0-.1-1.1l2-1.5-2-3.4-2.3.8a7 7 0 0 0-1.9-1.1L14.3 3h-4.6l-.4 2.7A7 7 0 0 0 7.4 6.8L5.1 6l-2 3.4 2 1.5A7 7 0 0 0 5 12c0 .4 0 .7.1 1.1l-2 1.5 2 3.4 2.3-.8a7 7 0 0 0 1.9 1.1l.4 2.7h4.6l.4-2.7a7 7 0 0 0 1.9-1.1l2.3.8 2-3.4-2-1.5c.1-.4.1-.7.1-1.1Z'
+            stroke='currentColor'
+            strokeWidth='1.5'
+            strokeLinejoin='round'
+        />
+    </Icon>
+);
+
+const PLATFORM_NAV: TNavGroup[] = [
+    {
+        label: 'Trading',
+        items: [
+            { id: 'dashboard', label: 'Dashboard', tab: 0, icon: DashboardIcon },
+            { id: 'bot-builder', label: 'Bot Builder', tab: 1, icon: BuilderIcon },
+            { id: 'trading-bots', label: 'Trading Bots', tab: 4, icon: BotsIcon },
+        ],
+    },
+    {
+        label: 'Intelligence',
+        items: [{ id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon }],
+    },
+    {
+        label: 'Performance',
+        items: [{ id: 'charts', label: 'Charts', tab: 2, icon: ChartIcon }],
+    },
+    {
+        label: 'Resources',
+        items: [
+            { id: 'tutorials', label: 'Tutorials', tab: 3, icon: GuideIcon },
+            { id: 'settings', label: 'Settings', action: 'appearance', icon: SettingsIcon },
+        ],
+    },
+];
+
+const readCollapsed = () => {
+    try {
+        return window.localStorage.getItem(NAV_COLLAPSED_KEY) === 'true';
+    } catch {
+        return false;
+    }
+};
+
+const PlatformNav = observer(() => {
+    // Layout renders before the store provider is ready on a cold start.
+    const dashboard = useStore()?.dashboard;
+    const { isDesktop } = useDevice();
+    const [is_collapsed, setIsCollapsed] = useState(readCollapsed);
+    const [is_drawer_open, setIsDrawerOpen] = useState(false);
+
+    useEffect(() => {
+        try {
+            window.localStorage.setItem(NAV_COLLAPSED_KEY, String(is_collapsed));
+        } catch {
+            // Storage can be blocked.
+        }
+    }, [is_collapsed]);
+
+    useEffect(() => {
+        if (!is_drawer_open) return;
+        const on_key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setIsDrawerOpen(false);
+        };
+        document.addEventListener('keydown', on_key);
+        return () => document.removeEventListener('keydown', on_key);
+    }, [is_drawer_open]);
+
+    const openItem = (item: TNavItem) => {
+        if (item.action === 'appearance') {
+            window.dispatchEvent(new CustomEvent('davies:open-appearance'));
+        } else if (typeof item.tab === 'number') {
+            dashboard?.setActiveTab(item.tab);
+        }
+        setIsDrawerOpen(false);
+    };
+
+    const renderItems = () =>
+        PLATFORM_NAV.map(group => (
+            <div className='platform-nav__group' key={group.label}>
+                <div className='platform-nav__group-label'>{group.label}</div>
+                {group.items.map(item => {
+                    const is_active = typeof item.tab === 'number' && dashboard?.active_tab === item.tab;
+                    return (
+                        <button
+                            key={item.id}
+                            type='button'
+                            className={`platform-nav__item ${is_active ? 'is-active' : ''}`}
+                            aria-current={is_active ? 'page' : undefined}
+                            aria-label={item.label}
+                            title={is_collapsed ? item.label : undefined}
+                            onClick={() => openItem(item)}
+                        >
+                            <span className='platform-nav__icon'>{item.icon}</span>
+                            <span className='platform-nav__label'>{item.label}</span>
+                        </button>
+                    );
+                })}
+            </div>
+        ));
+
+    if (!isDesktop) {
+        return (
+            <>
+                <button
+                    type='button'
+                    className='platform-nav__mobile-trigger'
+                    aria-label='Open platform menu'
+                    aria-expanded={is_drawer_open}
+                    onClick={() => setIsDrawerOpen(true)}
+                >
+                    <svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='true'>
+                        <path d='M4 7h16M4 12h16M4 17h10' stroke='currentColor' strokeWidth='2' strokeLinecap='round' />
+                    </svg>
+                    <span>Sections</span>
+                </button>
+                {is_drawer_open && (
+                    <div
+                        className='platform-nav__overlay'
+                        onMouseDown={event => event.target === event.currentTarget && setIsDrawerOpen(false)}
+                    >
+                        <aside className='platform-nav__drawer' role='dialog' aria-modal='true' aria-label='Platform sections'>
+                            <div className='platform-nav__drawer-head'>
+                                <span>Platform</span>
+                                <button
+                                    type='button'
+                                    className='platform-nav__close'
+                                    aria-label='Close platform menu'
+                                    onClick={() => setIsDrawerOpen(false)}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                            {renderItems()}
+                            <p className='platform-nav__note'>Planned pages appear when they are built.</p>
+                        </aside>
+                    </div>
+                )}
+            </>
+        );
+    }
+
+    return (
+        <nav
+            className={`platform-nav ${is_collapsed ? 'is-collapsed' : ''}`}
+            aria-label='Platform sections'
+        >
+            <div className='platform-nav__head'>
+                {!is_collapsed && <span className='platform-nav__heading'>Platform</span>}
+                <button
+                    type='button'
+                    className='platform-nav__collapse'
+                    aria-label={is_collapsed ? 'Expand navigation' : 'Collapse navigation'}
+                    aria-expanded={!is_collapsed}
+                    onClick={() => setIsCollapsed(value => !value)}
+                >
+                    {is_collapsed ? '»' : '«'}
+                </button>
+            </div>
+            <div className='platform-nav__items'>{renderItems()}</div>
+            <p className='platform-nav__note'>Only built pages are listed.</p>
+        </nav>
+    );
+});
+
+export default PlatformNav;

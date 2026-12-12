@@ -8,6 +8,7 @@ import { useDevice } from '@deriv-com/ui';
 import OnboardTourHandler from '../tutorials/dbot-tours/onboarding-tour';
 import Announcements from './announcements';
 import Cards from './cards';
+import CommandCentre from './command-centre';
 import InfoPanel from './info-panel';
 
 type TMobileIconGuide = {
@@ -26,9 +27,14 @@ const DashboardComponent = observer(({ handleTabChange }: TMobileIconGuide) => {
             <div
                 className={classNames('tab__dashboard', {
                     'tab__dashboard--tour-active': active_tour,
+                    'tab__dashboard--command': true,
                 })}
             >
-                <div className='tab__dashboard__content'>
+                <div className='tab__dashboard__scroll'>
+                    <CommandCentre handleTabChange={handleTabChange} />
+                    <section className='tab__dashboard__workspace' aria-label='Bot workspace'>
+                        <h3 className='tab__dashboard__workspace-title'>Bot workspace</h3>
+                        <div className='tab__dashboard__content'>
                     {client.is_logged_in && (
                         <Announcements is_mobile={!isDesktop} is_tablet={isTablet} handleTabChange={handleTabChange} />
                     )}
@@ -63,7 +69,9 @@ const DashboardComponent = observer(({ handleTabChange }: TMobileIconGuide) => {
                             </Text>
                         </div>
                         <Cards has_dashboard_strategies={has_dashboard_strategies} is_mobile={!isDesktop} />
-                    </div>
+                        </div>
+                        </div>
+                    </section>
                 </div>
             </div>
             <InfoPanel />

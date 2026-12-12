@@ -5,6 +5,21 @@
     flex-direction: column;
     height: 100vh;
 
+    &__body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .main-body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+    }
+
     .deriv-header {
         background: var(--general-main-1);
         height: 4.9rem;
@@ -19,6 +34,16 @@
             @include mobile-or-tablet-screen {
                 z-index: 10000;
             }
+        }
+    }
+
+    @include mobile-or-tablet-screen {
+        &__body {
+            display: block;
+        }
+
+        .main-body {
+            display: block;
         }
     }
 }

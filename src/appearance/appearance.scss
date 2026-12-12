@@ -294,7 +294,6 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
 #{$glass-scope} .bot-dashboard,
 #{$glass-scope} .tab__info-panel,
 #{$glass-scope} .db-sidebar,
-#{$glass-scope} .bot-builder,
 #{$glass-scope} .tutorials-wrapper,
 #{$glass-scope} .free-bots-wrapper,
 #{$glass-scope} .analysis-tool-wrapper {
@@ -368,6 +367,16 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
 #{$glass-scope} .dc-dialog__wrapper,
 #{$glass-scope} .dc-modal__container {
     background: transparent;
+}
+
+/* Blockly stays behind the opaque tabs in the normal themes. In glass modes
+   the panels are translucent, so hide the inactive workspace completely. */
+#{$glass-scope} .bot-builder {
+    display: none;
+}
+
+#{$glass-scope} .bot-builder.bot-builder--active {
+    display: block;
 }
 
 #{$glass-scope} .mobile-menu__content,

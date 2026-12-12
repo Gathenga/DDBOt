@@ -54,6 +54,14 @@ const AppearancePanel = () => {
         trigger_ref.current?.focus();
     }, []);
 
+    // Other pages can ask the panel to open, for example the dashboard
+    // "Appearance" shortcut and the platform navigation.
+    useEffect(() => {
+        const open_panel = () => setIsOpen(true);
+        window.addEventListener('davies:open-appearance', open_panel);
+        return () => window.removeEventListener('davies:open-appearance', open_panel);
+    }, []);
+
     useEffect(() => {
         if (!is_open) return;
 

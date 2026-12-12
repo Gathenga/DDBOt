@@ -1,6 +1,6 @@
 # DAVIES TRADING HUB — Implementation Status
 
-Last updated: Phase 3 complete. Phase 2 (OAuth) is postponed to the final phase.
+Last updated: Phase 4 complete. Phase 2 (OAuth) is postponed to the final phase.
 
 This file is a working record. It lists only work that was implemented.
 Items are marked **verified** only when they were seen working in a browser.
@@ -196,11 +196,133 @@ account data or login data. The old `theme` key is kept in step for older code.
 **Git checkpoint:** `phase-3-start` tag on `c95e1a4` (before the work). Phase 3 is
 committed on top of it.
 
-### Phases 4 to 12 — not started
+### Phase 4 — Dashboard command centre and platform navigation (done, verified in browser)
 
-Dashboard redesign, bulk trader, risk calculator, trading journal, D-Circles analysis,
-AI scanners, manual trader, sound centre, health centre, settings, responsive navigation,
-About Builders page.
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/pages/dashboard/command-centre/index.tsx` | Command centre, widget grid, layout controls and actions |
+| `src/pages/dashboard/command-centre/command-centre-widgets.tsx` | The nine dashboard widgets |
+| `src/pages/dashboard/command-centre/use-command-centre-data.ts` | Ticks, markets, favourites, exchange rates, balance history, session events, trades |
+| `src/pages/dashboard/command-centre/command-centre-utils.ts` | Statistics, date ranges, drawdown, conversion, chart data, freshness |
+| `src/pages/dashboard/command-centre/command-centre-layout.ts` | Widget order, hidden widgets, spacing, saved layout |
+| `src/pages/dashboard/command-centre/command-centre.scss` | Dashboard styles for all themes and screen sizes |
+| `src/pages/dashboard/command-centre/__tests__/command-centre-utils.spec.ts` | 13 tests for the calculations and the saved layout |
+| `src/components/layout/platform-nav/platform-nav.tsx` | Grouped platform navigation, collapse and mobile drawer |
+| `src/components/layout/platform-nav/platform-nav.scss` | Navigation styles and glass support |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/pages/dashboard/dashboard.tsx` | Command centre added above the existing bot workspace |
+| `src/pages/dashboard/dashboard.scss` | Scroll area and workspace layout for the new dashboard |
+| `src/components/layout/index.tsx` | Navigation rail placed beside the page body |
+| `src/components/layout/layout.scss` | Flex layout for the rail and the page |
+| `src/appearance/appearance-panel.tsx` | Opens when the dashboard or navigation asks for it |
+| `src/appearance/appearance.scss` | Hides the inactive Blockly workspace in glass modes |
+
+**Dashboard widgets**
+
+1. Account overview: balance, currency, account type, connected account, connection status,
+session and today profit/loss, account status, residence, display currency selector.
+2. Trading performance: total, wins, losses, win rate, net, gross profit, gross loss,
+largest win, largest loss, maximum session drawdown.
+3. Live market centre: 16 standard Deriv synthetic and derived markets, live prices from
+real tick subscriptions, movement, status, search, favourites and quick use.
+4. Performance charts: balance history, profit/loss curve, daily performance, win/loss
+distribution, trading activity, with Today, 7 days, 30 days and All filters.
+5. Bot activity: real bot state, stage, open, stop, saved bots and open bot.
+6. Recent trading activity: time, market, contract, stake, payout, profit/loss, result,
+plus a link to Deriv reports.
+7. Quick access: 6 working shortcuts and 8 planned tools marked "Coming soon".
+8. Market intelligence: available markets, markets receiving ticks, last tick, freshness,
+connection health.
+9. Recent system activity: observed connection and bot changes plus journal messages.
+
+**Data rules kept**
+
+- No simulated trades, balances or prices.
+- Empty values show a dash and a reason, never a made-up number.
+- Session statistics are labelled as session statistics from bot trades on this device.
+- Full account history is not invented. The page links to the real Deriv reports.
+- Currency conversion is marked as an estimate and never touches the balance or stake.
+- KES, EUR and USD rates come from the Frankfurter API. BTC comes from the Coinbase spot
+  price. USDT uses the USD rate and is marked as an estimate. With no network, the page
+  says that no rate is available.
+
+**Navigation changes**
+
+- Groups: Trading, Intelligence, Performance, Resources.
+- Built pages only: Dashboard, Bot Builder, Trading Bots, Analysis Tool, Charts, Tutorials,
+  Settings.
+- Active page highlight, icon plus label, native tooltips when collapsed, keyboard focus.
+- Desktop rail collapses from 20.5rem to 6rem and remembers the choice.
+- Phones use a round "Sections" button that opens a drawer with the same groups.
+- The existing tabs and header menu are still there; nothing was removed.
+
+**Dashboard customisation**
+
+- Move any widget up or down.
+- Hide or show any widget.
+- Comfortable or compact spacing.
+- Restore the default layout.
+- Saved under `davies-dashboard-layout`; it stays after a reload.
+
+**Browser checks (this environment, 12 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Command centre renders on the Dashboard | Yes, 9 widgets |
+| Dashboard also renders when Deriv is disconnected | Yes, with clear empty states |
+| Navigation: 4 groups, 7 items | Yes |
+| Navigation switches page and active highlight follows | Yes (Trading Bots, Charts, Dashboard) |
+| Desktop rail collapse to 6rem and remember | Yes |
+| Mobile drawer opens, closes and navigates | Yes |
+| Hide a widget and compact spacing | Yes: 8 widgets, saved |
+| Restore default layout | Yes: 9 widgets |
+| Layout and market favourites survive reload | Yes |
+| Market search | Yes: “volatility 100” gives 2 real markets |
+| Favourite a market | Yes: saved `1HZ100V` |
+| Quick access: 6 live, 8 marked coming soon | Yes |
+| Charts shortcut | Yes, opens Charts |
+| TradingView shortcut | Yes, panel opens on desktop |
+| Import XML shortcut | Yes, opens the Load strategy dialog |
+| Settings shortcut opens the appearance panel | Yes |
+| Currency selector: select and remember KES | Yes |
+| Themes: Light, Dark, Glass Neon, Full Glass | Yes, dashboard cards follow every theme |
+| Theme and layout after reload | Yes |
+| No horizontal overflow: 1440, 960 and 390 px | Yes |
+| Build and tests | Build PASS, jest 64/64 PASS |
+
+**Awaiting a real Deriv connection**
+
+These paths are wired to real APIs but could not be seen working here, because the Deriv
+WebSocket is blocked in this sandbox:
+
+- Account balance and account details for a signed-in user.
+- Live prices and tick updates in the market watchlist and market intelligence.
+- Real session profit/loss, chart values and transaction rows.
+- Bot start and stop actions.
+- Currency conversion values, because the rate services were not reachable here.
+
+The code removes its tick subscriptions when the dashboard closes. It subscribes to at
+most 10 markets.
+
+**Outstanding issues**
+
+- Pause and resume do not exist in the current bot engine, so those buttons stay disabled
+  with a clear explanation.
+- The Analysis Tool and Charts are third-party frames; only their frame follows the theme.
+- The 684 old TypeScript errors are unchanged. The new files add none.
+
+**Git checkpoint:** tag `phase-4-start` on `91e8c6f` (the Phase 3 commit).
+
+### Phases 5 to 12 — not started
+
+Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
+Scanner, Dual Edge, Manual Trader, sound centre, health centre, About Builders page.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
@@ -233,7 +355,8 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Redesign the dashboard and build the 14-item responsive navigation (Phase 4).
-2. Continue with Phases 5 to 12 in order.
-3. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
+1. Continue with Phase 5 in order.
+2. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
    `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
+3. Test the dashboard with a real Deriv account: live ticks, balance, session statistics,
+   bot start and stop, and the currency conversion values.
