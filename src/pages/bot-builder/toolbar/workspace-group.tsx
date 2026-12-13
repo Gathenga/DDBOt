@@ -1,5 +1,7 @@
+import React from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
+import Dialog from '@/components/shared_ui/dialog';
 import { useStore } from '@/hooks/useStore';
 import {
     LabelPairedArrowRotateLeftMdRegularIcon,
@@ -12,10 +14,14 @@ import {
     LabelPairedMagnifyingGlassMinusMdRegularIcon,
     LabelPairedMagnifyingGlassPlusMdRegularIcon,
     LabelPairedObjectsAlignLeftMdRegularIcon,
+    LabelPairedTrashSmRegularIcon,
 } from '@deriv/quill-icons/LabelPaired';
 import { localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import { rudderStackSendOpenEvent } from '../../../analytics/rudderstack-common-events';
+import { getBotBlockly } from '../blockly-access';
+import MyBotsModal from '../my-bots/my-bots-modal';
+import XmlImportModal from '../xml-import/xml-import-modal';
 import ToolbarIcon from './toolbar-icon';
 
 const WorkspaceGroup = observer(() => {
@@ -25,6 +31,38 @@ const WorkspaceGroup = observer(() => {
     const { toggleSaveModal } = save_modal;
     const { toggleLoadModal } = load_modal;
     const { isDesktop } = useDevice();
+    const [is_my_bots_open, setMyBotsOpen] = React.useState(false);
+    const [is_xml_import_open, setXmlImportOpen] = React.useState(false);
+    const [is_fullscreen, setFullscreen] = React.useState(false);
+    const [is_clear_open, setClearOpen] = React.useState(false);
+
+    React.useEffect(() => {
+        if (!is_fullscreen) return;
+        document.body.classList.add('davies-workspace-fullscreen');
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setFullscreen(false);
+        };
+        window.addEventListener('keydown', onKeyDown);
+        const blockly = getBotBlockly();
+        blockly?.svgResize?.(blockly.derivWorkspace);
+        return () => {
+            document.body.classList.remove('davies-workspace-fullscreen');
+            window.removeEventListener('keydown', onKeyDown);
+            setTimeout(() => {
+                const current = getBotBlockly();
+                current?.svgResize?.(current.derivWorkspace);
+            }, 0);
+        };
+    }, [is_fullscreen]);
+
+    const clearWorkspace = () => {
+        const workspace = getBotBlockly()?.derivWorkspace;
+        if (workspace) {
+            workspace.asyncClear();
+            workspace.clearUndo?.();
+        }
+        setClearOpen(false);
+    };
 
     return (
         <div className='toolbar__wrapper'>
@@ -77,6 +115,24 @@ const WorkspaceGroup = observer(() => {
                         </span>
                     }
                 />
+                <button
+                    type='button'
+                    className='toolbar__chip'
+                    onClick={() => setMyBotsOpen(true)}
+                    title={localize('My bots')}
+                    data-testid='dt_toolbar_my_bots'
+                >
+                    {localize('My bots')}
+                </button>
+                <button
+                    type='button'
+                    className='toolbar__chip'
+                    onClick={() => setXmlImportOpen(true)}
+                    title={localize('Import XML')}
+                    data-testid='dt_toolbar_xml_import'
+                >
+                    {localize('Import XML')}
+                </button>
                 <ToolbarIcon
                     popover_message={localize('Sort blocks')}
                     icon={
@@ -177,7 +233,55 @@ const WorkspaceGroup = observer(() => {
                         </span>
                     }
                 />
+                <ToolbarIcon
+                    popover_message={localize('Clear workspace')}
+                    icon={
+                        <span
+                            className='toolbar__icon'
+                            id='db-toolbar__clear-button'
+                            onClick={() => setClearOpen(true)}
+                            data-testid='dt_toolbar_clear_button'
+                        >
+                            <LabelPairedTrashSmRegularIcon />
+                        </span>
+                    }
+                />
+                <button
+                    type='button'
+                    className={classNames('toolbar__chip', { 'is-active': is_fullscreen })}
+                    onClick={() => setFullscreen(!is_fullscreen)}
+                    aria-pressed={is_fullscreen}
+                    data-testid='dt_toolbar_fullscreen'
+                >
+                    {is_fullscreen ? localize('Exit full screen') : localize('Full screen')}
+                </button>
             </div>
+
+            <Dialog
+                title={localize('Clear the workspace?')}
+                is_visible={is_clear_open}
+                confirm_button_text={localize('Yes, clear')}
+                onConfirm={clearWorkspace}
+                cancel_button_text={localize('Cancel')}
+                onCancel={() => setClearOpen(false)}
+                is_mobile_full_width={false}
+                className='toolbar__dialog'
+                has_close_icon
+                login={() => undefined}
+            >
+                <div>
+                    {localize(
+                        'All blocks will be removed from the workspace. A running bot is not affected. This cannot be undone after you make another change.'
+                    )}
+                </div>
+            </Dialog>
+
+            <MyBotsModal
+                is_open={is_my_bots_open}
+                onClose={() => setMyBotsOpen(false)}
+                onImportXml={() => setXmlImportOpen(true)}
+            />
+            <XmlImportModal is_open={is_xml_import_open} onClose={() => setXmlImportOpen(false)} />
         </div>
     );
 });

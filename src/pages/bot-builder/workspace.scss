@@ -32,3 +32,100 @@
     touch-action: none;
     overflow: hidden;
 }
+
+.davies-workspace-loading {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.2rem;
+    width: 100%;
+    height: var(--bot-content-height, calc(100vh - 16.4rem));
+    color: var(--text-less-prominent);
+    font-size: 1.3rem;
+
+    &__spinner {
+        width: 3.2rem;
+        height: 3.2rem;
+        border: 2px solid var(--border-normal);
+        border-top-color: var(--brand-secondary);
+        border-radius: 50%;
+        animation: davies-workspace-spin 0.9s linear infinite;
+    }
+}
+
+.davies-bot-status {
+    position: absolute;
+    inset-inline-start: 24.8rem;
+    bottom: 1rem;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    max-width: calc(100% - 26rem);
+    padding: 0.4rem 0.9rem;
+    border: 1px solid var(--border-normal);
+    border-radius: 999px;
+    background: var(--general-main-1);
+    color: var(--text-less-prominent);
+    font-size: 1.1rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+
+    @include mobile-or-tablet-screen {
+        inset-inline-start: 1rem;
+        bottom: 0.6rem;
+        max-width: calc(100% - 2rem);
+    }
+
+    &__dot {
+        width: 0.7rem;
+        height: 0.7rem;
+        border-radius: 50%;
+        background: var(--text-less-prominent);
+        flex-shrink: 0;
+
+        &.is-live {
+            background: #4caf50;
+            box-shadow: 0 0 0 3px rgb(76 175 80 / 18%);
+        }
+    }
+
+    &__state {
+        color: var(--text-prominent);
+        font-weight: 600;
+    }
+
+    &__separator {
+        opacity: 0.5;
+    }
+}
+
+body.davies-workspace-fullscreen {
+    overflow: hidden;
+
+    .bot-builder.bot-builder--active {
+        position: fixed;
+        inset: 0;
+        z-index: 1200;
+        width: 100vw;
+        height: 100vh;
+        background: var(--general-main-1);
+    }
+
+    .bot-builder--active #scratch_div {
+        width: 100vw;
+        height: 100vh;
+    }
+
+    .bot-builder--active .injectionDiv {
+        height: calc(100vh - 5.6rem);
+    }
+}
+
+@keyframes davies-workspace-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}

@@ -1,6 +1,6 @@
 # DAVIES TRADING HUB — Implementation Status
 
-Last updated: Phase 4 complete. Phase 2 (OAuth) is postponed to the final phase.
+Last updated: Phase 5 complete. Phase 2 (OAuth) is postponed to the final phase.
 
 This file is a working record. It lists only work that was implemented.
 Items are marked **verified** only when they were seen working in a browser.
@@ -319,10 +319,114 @@ most 10 markets.
 
 **Git checkpoint:** tag `phase-4-start` on `91e8c6f` (the Phase 3 commit).
 
-### Phases 5 to 12 — not started
+### Phase 5 — Advanced Bot Builder and XML bot management (done, verified in browser)
+
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/pages/bot-builder/xml-import/xml-validator.ts` | File checks: size, XML, root, blocks, unsupported blocks, contract types, safety |
+| `src/pages/bot-builder/xml-import/xml-import-modal.tsx` | Upload, drop zone, preview and import actions |
+| `src/pages/bot-builder/xml-import/xml-import-modal.scss` | Import dialog styles for all themes and phones |
+| `src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts` | 9 tests for valid, invalid and unsafe files |
+| `src/pages/bot-builder/my-bots/bot-library.ts` | Per-account bot library: save, rename, copy, delete, favourite, seed, export name |
+| `src/pages/bot-builder/my-bots/my-bots-modal.tsx` | My Bots library dialog |
+| `src/pages/bot-builder/my-bots/my-bots-modal.scss` | Library cards and controls for all themes and phones |
+| `src/pages/bot-builder/my-bots/__tests__/bot-library.spec.ts` | 8 tests for the library storage |
+| `src/pages/bot-builder/blockly-access.ts` | Small typed access point for the global Blockly instance |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/pages/bot-builder/toolbar/workspace-group.tsx` | My bots, Import XML, Clear and Full screen actions |
+| `src/pages/bot-builder/toolbar/toolbar.scss` | Compact desktop spacing, action chips, phone layout |
+| `src/pages/bot-builder/workspace-wrapper.tsx` | Loading state and read-only bot status bar |
+| `src/pages/bot-builder/workspace.scss` | Full screen mode, status bar, loading state |
+
+**XML import**
+
+- Upload button, desktop drag and drop, and phone file selection.
+- File limit is 2 MB. Empty files are refused.
+- The file is parsed on the device. DOCTYPE, ENTITY and `script` content are refused.
+- The preview shows file name, size, bot name, block count, top-level blocks, contract
+  types, supported blocks, unsupported blocks and a clear status.
+- An unsupported block blocks the import. The block names are listed. No block is
+  silently removed.
+- The import runs through the existing Deriv `load` service, so the existing converter
+  and the real Blockly workspace are used. The bot does not start.
+- Errors stay in the dialog. The workspace is not changed when a load fails.
+
+**My Bots**
+
+- Save the current workspace as a bot.
+- Rename, edit the description, change the category, duplicate, delete, favourite and
+  export XML.
+- Open loads the real XML into Blockly and switches to Bot Builder. It does not start.
+- Search, category filter, sort by modified/created/name, and a favourites filter.
+- The library is saved in the browser under `davies-bot-library:<account or guest>`.
+  Different accounts have separate libraries.
+- On first use, existing DBot saved bots are copied into the library once.
+
+**Bot Builder additions**
+
+- Clear workspace with a confirmation dialog. A running bot is not affected.
+- Full screen mode from the toolbar; Escape or the button returns.
+- A status bar shows bot stopped/running, the loaded bot name and the connection.
+- Loading state while Blockly starts.
+- The existing toolbox, search, zoom, undo, redo, reset, sort, save and import are kept.
+
+**Browser checks (this environment, 13 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Save the current workspace to My Bots | Yes, one card, saved under `davies-bot-library:guest` |
+| Rename a bot | Yes |
+| Duplicate a bot | Yes, “Renamed bot copy” |
+| Favourite a bot | Yes, star active after reload |
+| Delete a bot | Yes, with a confirm step |
+| Export XML | Yes, download `Renamed-bot-copy.xml` |
+| Reload the page | Yes, both bots and the favourite stay |
+| Open a saved bot | Yes, 17 blocks loaded, dialog closed, status shows “Renamed bot” |
+| Import a valid XML file | Yes, preview showed 1.6 KB, 9 blocks, 3 top-level, Rise/Fall |
+| Load the imported blocks | Yes, all 9 block types loaded |
+| Keep block connections | Yes, purchase and trade again stayed in their stacks |
+| Reject an incompatible file | Yes, unknown block listed, import button disabled |
+| Reject an invalid file | Yes, “The file is not valid XML.” |
+| Clear the workspace | Yes, dialog, then 0 blocks |
+| Reset to the default strategy | Yes, 17 blocks |
+| Full screen | Yes, builder filled 1440×900; Escape and the button exit |
+| Phone file selection | Yes, 390 px import dialog showed the preview |
+| Phone My Bots dialog | Yes, one card, fits and scrolls |
+| Glass theme | Yes, toolbar, status and both dialogs follow the theme |
+| Horizontal overflow | None at 1440, 960 and 390 px |
+| Build and tests | Build PASS, jest 81/81 PASS |
+
+**Not verified**
+
+- Start and stop against the real bot engine. The Deriv WebSocket is blocked here, so
+  no bot could run. The buttons are the existing engine controls and were not changed.
+- Live market, stake and contract options inside imported bots.
+- Dark, Light and Full Glass were not each opened on the Bot Builder in this phase.
+  The dialogs and the workspace use the Phase 3 theme variables; Glass Neon was opened.
+
+**Outstanding issues**
+
+- Bot versions (restore an older save) are not implemented. Each save replaces the bot.
+- The phone toolbar is a narrow vertical strip, because that is the existing mobile
+  layout. The new buttons are shortened to “Bots” and “XML” there.
+- The import preview does not show a block-by-block diagram. It shows counts and names.
+- The 683 old TypeScript errors are unchanged. The new files add none.
+
+**Git checkpoint:** tag `phase-5-start` on `48e44bc` (the Phase 4 commit).
+
+### Phases 6 to 12 — not started
 
 Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
 Scanner, Dual Edge, Manual Trader, sound centre, health centre, About Builders page.
+
+Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
+Scanner, Dual Edge, Manual Trader, sound centre, health centre and About Builders.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
@@ -355,8 +459,8 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Continue with Phase 5 in order.
+1. Continue with Phase 6 in order.
 2. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
    `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
-3. Test the dashboard with a real Deriv account: live ticks, balance, session statistics,
-   bot start and stop, and the currency conversion values.
+3. Test with a real Deriv account: live ticks, balance, currency values, and bot start and
+   stop from an imported or saved bot.

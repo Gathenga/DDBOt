@@ -77,10 +77,75 @@
         }
     }
 
+    &__chip {
+        align-self: center;
+        height: 2.8rem;
+        margin: auto 0.25rem;
+        padding: 0 0.75rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text-general);
+        font-size: 1.1rem;
+        font-weight: 600;
+        font-family: inherit;
+        white-space: nowrap;
+        cursor: pointer;
+
+        &:hover {
+            background: var(--general-hover);
+            color: var(--text-prominent);
+        }
+
+        &:focus-visible {
+            outline: 2px solid var(--brand-secondary);
+            outline-offset: 2px;
+        }
+
+        &.is-active {
+            border-color: var(--brand-secondary);
+            color: var(--brand-secondary);
+        }
+
+        @include mobile-or-tablet-screen {
+            margin: 0.6rem;
+        }
+    }
+
+    @include mobile-or-tablet-screen {
+        &__chip[data-testid='dt_toolbar_fullscreen'] {
+            display: none;
+        }
+
+        &__chip {
+            width: 4rem;
+            padding: 0;
+            font-size: 0;
+            overflow: hidden;
+
+            &::after {
+                font-size: 1rem;
+                font-weight: 600;
+            }
+        }
+
+        &__chip[data-testid='dt_toolbar_my_bots']::after {
+            content: 'Bots';
+        }
+
+        &__chip[data-testid='dt_toolbar_xml_import']::after {
+            content: 'XML';
+        }
+    }
+
     &__icon {
         cursor: pointer;
         border: none;
         margin: auto 1.2rem;
+
+        @include desktop-screen {
+            margin: auto 0.45rem;
+        }
         height: 1.6rem;
         width: 1.6rem;
         fill: var(--text-prominent);
@@ -134,7 +199,8 @@
         @include mobile-or-tablet-screen {
             background-color: var(--general-main-1);
             position: absolute;
-            top: 10;
+            top: 0;
+            inset-inline-start: 4rem;
             overflow-y: auto;
             scrollbar-width: none;
             height: calc(100% - 5rem);

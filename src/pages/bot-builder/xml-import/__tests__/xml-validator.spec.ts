@@ -1,0 +1,96 @@
+import { formatFileSize, MAX_XML_FILE_SIZE, validateBotXml } from '../xml-validator';
+
+const KNOWN = [
+    'trade_definition',
+    'trade_definition_tradetype',
+    'trade_definition_tradeoptions',
+    'before_purchase',
+    'purchase',
+    'after_purchase',
+    'trade_again',
+];
+
+const validXml = `<?xml version="1.0" encoding="UTF-8"?>
+<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
+  <block type="trade_definition" id="a" x="0" y="0">
+    <statement name="TRADE_OPTIONS">
+      <block type="trade_definition_tradetype" id="b">
+        <field name="TRADETYPE_LIST">risefall</field>
+      </block>
+    </statement>
+  </block>
+  <block type="before_purchase" id="c"><statement name="PURCHASE_LIST">
+    <block type="purchase" id="d"><field name="PURCHASE_LIST">CALL</field></block>
+  </statement></block>
+</xml>`;
+
+const makeFile = (text: string, name = 'bot.xml', size = text.length) => ({ name, size, text });
+
+describe('validateBotXml', () => {
+    it('accepts a valid Deriv bot file', () => {
+        const result = validateBotXml(makeFile(validXml), KNOWN);
+        expect(result.ok).toBe(true);
+        expect(result.errors).toHaveLength(0);
+        expect(result.block_count).toBe(4);
+        expect(result.top_level_blocks).toBe(2);
+        expect(result.contract_types).toContain('Rise/Fall');
+        expect(result.unsupported_blocks).toHaveLength(0);
+        expect(result.bot_name).toBe('bot');
+        expect(result.is_dbot).toBe(true);
+    });
+
+    it('rejects a file that is not XML', () => {
+        const result = validateBotXml(makeFile('this is not xml'), KNOWN);
+        expect(result.ok).toBe(false);
+        expect(result.errors[0]).toMatch(/not valid XML/);
+    });
+
+    it('rejects a file with an unknown root element', () => {
+        const result = validateBotXml(makeFile('<root><block type="purchase"/></root>'), KNOWN);
+        expect(result.ok).toBe(false);
+        expect(result.errors[0]).toMatch(/root element/);
+    });
+
+    it('reports unsupported blocks and blocks the import', () => {
+        const result = validateBotXml(
+            makeFile(validXml.replace('type="purchase"', 'type="unknown_trade_block"')),
+            KNOWN
+        );
+        expect(result.ok).toBe(false);
+        expect(result.unsupported_blocks).toEqual(['unknown_trade_block']);
+        expect(result.errors[0]).toMatch(/does not have/);
+    });
+
+    it('rejects external entities and scripts', () => {
+        expect(
+            validateBotXml(makeFile('<!DOCTYPE xml [<!ENTITY xxe "x">]><xml><block type="purchase"/></xml>'), KNOWN).ok
+        ).toBe(false);
+        expect(validateBotXml(makeFile('<xml><script>alert(1)</script><block type="purchase"/></xml>'), KNOWN).ok).toBe(
+            false
+        );
+    });
+
+    it('rejects empty and oversize files', () => {
+        expect(validateBotXml(makeFile('', 'bot.xml', 0), KNOWN).ok).toBe(false);
+        expect(validateBotXml(makeFile('<xml/>', 'big.xml', MAX_XML_FILE_SIZE + 1), KNOWN).ok).toBe(false);
+    });
+
+    it('reports a file with no blocks', () => {
+        const result = validateBotXml(makeFile('<xml is_dbot="true"></xml>'), KNOWN);
+        expect(result.ok).toBe(false);
+        expect(result.errors[0]).toMatch(/does not contain any blocks/);
+    });
+
+    it('warns when the file is not marked as DBot and has no trade block', () => {
+        const result = validateBotXml(makeFile('<xml><block type="purchase"/></xml>'), KNOWN);
+        expect(result.ok).toBe(true);
+        expect(result.warnings.join(' ')).toMatch(/not marked/);
+        expect(result.warnings.join(' ')).toMatch(/No trade definition/);
+    });
+
+    it('formats file sizes', () => {
+        expect(formatFileSize(900)).toBe('900 B');
+        expect(formatFileSize(2048)).toBe('2.0 KB');
+        expect(formatFileSize(2 * 1024 * 1024)).toBe('2.0 MB');
+    });
+});
