@@ -73,6 +73,13 @@ const ToolsIcon = (
     </Icon>
 );
 
+const JournalIcon = (
+    <Icon>
+        <path d='M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
+        <path d='M8.5 8h7M8.5 12h7M8.5 16h4' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+    </Icon>
+);
+
 const GuideIcon = (
     <Icon>
         <path d='M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
@@ -110,7 +117,10 @@ const PLATFORM_NAV: TNavGroup[] = [
     },
     {
         label: 'Performance',
-        items: [{ id: 'charts', label: 'Charts', tab: 2, icon: ChartIcon }],
+        items: [
+            { id: 'charts', label: 'Charts', tab: 2, icon: ChartIcon },
+            { id: 'journal', label: 'Trading Journal', tab: 7, icon: JournalIcon },
+        ],
     },
     {
         label: 'Resources',

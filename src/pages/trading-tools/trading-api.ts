@@ -1,4 +1,5 @@
 import { api_base } from '@/external/bot-skeleton';
+import { getJournalScope, recordDerivPurchase } from '@/pages/trading-journal/journal-store';
 import { formatApiError, TInstrument, buildProposalRequest } from './trading-tools-utils';
 
 export type TProposal = {
@@ -82,11 +83,25 @@ export type TPurchase = {
 
 export type TPurchaseResult = { ok: true; purchase: TPurchase } | { ok: false; error: string };
 
+export type TPurchaseContext = {
+    account: string;
+    currency: string;
+    source: 'manual-trader' | 'bulk-trader';
+    symbol: string;
+    contract_type: string;
+};
+
 /**
  * Buy one proposal. The caller must show a confirmation first and must lock the
  * trade id, so a second click cannot send a second purchase.
+ *
+ * When a context is given, the real purchase is also written to the trading
+ * journal. The journal never sends a trade.
  */
-export const buyProposal = async (proposal: Pick<TProposal, 'id' | 'ask_price'>): Promise<TPurchaseResult> => {
+export const buyProposal = async (
+    proposal: Pick<TProposal, 'id' | 'ask_price'>,
+    context?: TPurchaseContext
+): Promise<TPurchaseResult> => {
     const api = getApi();
     if (!api) return { ok: false, error: 'Deriv is not connected. The purchase was not sent.' };
 
@@ -109,16 +124,28 @@ export const buyProposal = async (proposal: Pick<TProposal, 'id' | 'ask_price'>)
             return { ok: false, error: 'Deriv did not confirm the purchase. Check the open contracts before you try again.' };
         }
 
-        return {
-            ok: true,
-            purchase: {
-                contract_id: Number(buy.contract_id),
-                transaction_id: Number(buy.transaction_id ?? 0),
-                buy_price: Number(buy.buy_price ?? proposal.ask_price),
-                payout: Number(buy.payout ?? 0),
-                longcode: typeof buy.longcode === 'string' ? buy.longcode : undefined,
-            },
+        const purchase: TPurchase = {
+            contract_id: Number(buy.contract_id),
+            transaction_id: Number(buy.transaction_id ?? 0),
+            buy_price: Number(buy.buy_price ?? proposal.ask_price),
+            payout: Number(buy.payout ?? 0),
+            longcode: typeof buy.longcode === 'string' ? buy.longcode : undefined,
         };
+
+        if (context) {
+            recordDerivPurchase(getJournalScope(context.account), {
+                account: getJournalScope(context.account),
+                currency: context.currency,
+                contract_id: purchase.contract_id,
+                symbol: context.symbol,
+                contract_type: context.contract_type,
+                buy_price: purchase.buy_price,
+                payout: purchase.payout || null,
+                source: context.source,
+            });
+        }
+
+        return { ok: true, purchase };
     } catch (error) {
         return { ok: false, error: formatApiError(error) };
     }

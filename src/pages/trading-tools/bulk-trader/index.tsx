@@ -250,7 +250,13 @@ const BulkTrader = () => {
             next_items[trade.id] = { ...item, status: 'pending' };
             setItems({ ...next_items });
 
-            const result = await buyProposal(item.proposal);
+            const result = await buyProposal(item.proposal, {
+                account: loginid,
+                currency,
+                source: 'bulk-trader',
+                symbol: trade.symbol,
+                contract_type: trade.contract_type,
+            });
             if (result.ok) {
                 next_items[trade.id] = { ...item, status: 'bought', purchase: result.purchase };
             } else {

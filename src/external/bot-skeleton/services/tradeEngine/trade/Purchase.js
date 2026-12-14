@@ -27,6 +27,17 @@ export default Engine =>
                 });
 
                 this.contractId = buy.contract_id;
+
+                // Let the trading journal record this real purchase. The journal
+                // only reads the contract, it never sends a trade.
+                if (typeof window !== 'undefined' && window.dispatchEvent) {
+                    window.dispatchEvent(
+                        new CustomEvent('davies:trade-purchased', {
+                            detail: { contract_id: buy.contract_id },
+                        })
+                    );
+                }
+
                 this.store.dispatch(purchaseSuccessful());
 
                 if (this.is_proposal_subscription_required) {

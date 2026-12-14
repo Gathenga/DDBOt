@@ -103,7 +103,13 @@ const ManualTrader = () => {
         if (!guard.current.tryLock(proposal.id)) return;
         setBuying(true);
         setPurchaseError('');
-        const result = await buyProposal(proposal);
+        const result = await buyProposal(proposal, {
+            account: loginid,
+            currency,
+            source: 'manual-trader',
+            symbol: form.symbol,
+            contract_type: form.contract_type,
+        });
         setBuying(false);
         setConfirmOpen(false);
         if (result.ok) {

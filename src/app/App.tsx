@@ -11,6 +11,7 @@ import AppearanceBackground from '@/appearance/appearance-background';
 import AppearancePanel from '@/appearance/appearance-panel';
 import CallbackPage from '@/pages/callback';
 import Endpoint from '@/pages/endpoint';
+import { initJournalCapture } from '@/pages/trading-journal/journal-capture';
 import { TAuthData } from '@/types/api-types';
 import { initializeI18n, localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
@@ -66,6 +67,11 @@ const router = createBrowserRouter(
 );
 
 function App() {
+    React.useEffect(() => {
+        // One journal capture for the app. It reuses the existing Deriv socket.
+        initJournalCapture();
+    }, []);
+
     React.useEffect(() => {
         // Use the invalid token handler hook to automatically retrigger OIDC authentication
         // when an invalid token is detected and the cookie logged state is true

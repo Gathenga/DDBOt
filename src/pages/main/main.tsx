@@ -38,6 +38,7 @@ const Tutorial = lazy(() => import('../tutorials'));
 const FreeBots = lazy(() => import('../free-bots'));
 const AnalysisTool = lazy(() => import('../analysis-tool'));
 const TradingTools = lazy(() => import('../trading-tools'));
+const TradingJournal = lazy(() => import('../trading-journal'));
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -69,7 +70,16 @@ const AppWrapper = observer(() => {
     const { clear } = summary_card;
     const { DASHBOARD, BOT_BUILDER } = DBOT_TABS;
     const init_render = React.useRef(true);
-    const hash = ['dashboard', 'bot_builder', 'chart', 'tutorial', 'free_bots', 'analysis_tool', 'trading_tools'];
+    const hash = [
+        'dashboard',
+        'bot_builder',
+        'chart',
+        'tutorial',
+        'free_bots',
+        'analysis_tool',
+        'trading_tools',
+        'journal',
+    ];
     const { isDesktop } = useDevice();
     const location = useLocation();
     const navigate = useNavigate();
@@ -458,6 +468,29 @@ const AppWrapper = observer(() => {
                                         }
                                     >
                                         <TradingTools />
+                                    </Suspense>
+                                </div>
+                            </div>
+                            <div
+                                label={
+                                    <>
+                                        <LabelPairedObjectsColumnCaptionRegularIcon
+                                            height='24px'
+                                            width='24px'
+                                            fill='var(--text-general)'
+                                        />
+                                        <Localize i18n_default_text='Journal' />
+                                    </>
+                                }
+                                id='id-trading-journal'
+                            >
+                                <div className='trading-journal-wrapper'>
+                                    <Suspense
+                                        fallback={
+                                            <ChunkLoader message={localize('Please wait, loading your journal...')} />
+                                        }
+                                    >
+                                        <TradingJournal />
                                     </Suspense>
                                 </div>
                             </div>

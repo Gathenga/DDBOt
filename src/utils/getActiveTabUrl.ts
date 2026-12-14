@@ -8,6 +8,7 @@ export const getActiveTabUrl = () => {
         'free_bots',
         'analysis_tool',
         'trading_tools',
+        'journal',
     ] as const;
     const getTabName = (index: number) => TAB_NAMES[index];
     const current_tab_name = getTabName(Number(current_tab_number));

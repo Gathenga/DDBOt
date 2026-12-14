@@ -669,10 +669,158 @@ most 10 markets.
 **Git checkpoint:** tag `phase-7-start` on `1a1bc24` (the Phase 6 commit). Phase 8 is not
 started.
 
-### Phases 8 to 12 — not started
+### Phase 8 — My Trading Journal and session performance (done, partly verified)
 
-Trading Journal, D-Circles analysis, AI Smart Scan, Signal Scanner, Dual Edge, sound centre,
-health centre and the About Builders page.
+**Added**
+
+- A new Journal tab (index 7, hash `#journal`) with the page "My Trading Journal". The tab is
+  also in the platform navigation under Performance.
+- Sessions, a trade journal, manual entries, filters, analytics, session history and CSV
+  export. All records stay in this browser, per account.
+- The journal reads the existing Deriv socket and stores. It never trades, never starts a
+  bot and opens no second WebSocket.
+
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/pages/trading-journal/index.tsx` | Page: overview, active session, filters, analytics, trade history, session history, exports |
+| `src/pages/trading-journal/journal-utils.ts` | Types, safe parsing, metrics, sessions, filters, series, CSV, contract merge |
+| `src/pages/trading-journal/journal-store.ts` | Browser storage, sessions, purchases, manual entries, notes, delete guards |
+| `src/pages/trading-journal/journal-capture.ts` | Bot purchase event, contract update listener, open-contract reconciliation |
+| `src/pages/trading-journal/journal-charts.tsx` | Cumulative line, daily bars, win/loss bars, group tables, session bars |
+| `src/pages/trading-journal/journal-dialogs.tsx` | Start, end, manual entry, notes and session detail dialogs |
+| `src/pages/trading-journal/journal.scss` | Layout, tables, cards, charts and all four themes |
+| `src/pages/trading-journal/__tests__/journal-utils.spec.ts` | 37 tests for parsing, sessions, metrics, filters, series and CSV |
+| `src/pages/trading-journal/__tests__/journal-store.spec.ts` | 24 tests for session rules, capture, dedupe, isolation and manual entries |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/constants/bot-contents.ts` | `JOURNAL` tab index and `id-trading-journal` |
+| `src/pages/main/main.tsx` | New tab, lazy page load and `#journal` hash |
+| `src/components/layout/platform-nav/platform-nav.tsx` | "Trading Journal" navigation item |
+| `src/utils/getActiveTabUrl.ts` | `journal` URL name |
+| `src/app/App.tsx` | Starts the journal capture once |
+| `src/pages/trading-tools/trading-api.ts` | A real purchase is written to the journal; source and account are passed in |
+| `src/pages/trading-tools/manual-trader/index.tsx` | Tags purchases as Manual Trader |
+| `src/pages/trading-tools/bulk-trader/index.tsx` | Tags purchases as Bulk Trader |
+| `src/external/bot-skeleton/services/tradeEngine/trade/Purchase.js` | Sends one local event after a real bot purchase |
+| `DAVIES-TRADING-HUB-IMPLEMENTATION.md` | This report |
+
+**Session rules**
+
+- Start Session shows the account, asks for confirmation and records the start time, the
+  starting balance, its source and the currency. A balance from Deriv is used only when the
+  socket is open and the account is logged in. Otherwise the dialog says the balance is not
+  available and offers a typed balance or "I do not know the balance".
+- One active session per account. The store refuses a second one for the same account.
+- End Session asks for confirmation, records the end time and a closing balance from Deriv,
+  a typed value or "unavailable". A completed session stays in the history and cannot be
+  reopened or overwritten.
+- During a session the page shows the starting balance, the latest known balance, realised
+  profit or loss, completed trades, wins and losses, win rate, duration and growth. Open
+  contracts are counted as open and never as a win or loss.
+
+**Persistence and account isolation**
+
+- Key: `davies-journal:<loginid>`, or `davies-journal:guest` when no account is logged in.
+- Stored object: `{ version: 1, sessions: [], trades: [] }`. The reader drops records with a
+  missing id, account or time, refuses records of another account, and returns a clean empty
+  journal for broken or old text. It never throws.
+- Trades store their own currency. Totals use the session or journal currency and count other
+  currencies as excluded; the page says how many records were left out.
+- No token, cookie or account credential is written to the journal.
+- Records are local to this browser and do not sync to another device. There is no backend.
+
+**Trade capture**
+
+- Manual Trader and Bulk Trader pass the account, currency, market, contract type, buy price
+  and payout to the journal after a confirmed purchase. The journal writes an Open record.
+- Bot Builder purchases reach the journal through one `davies:trade-purchased` window event
+  from the existing purchase code. The journal then asks Deriv once for the contract.
+- Contract results come from the `proposal_open_contract` messages that `api_base` already
+  receives. The journal only listens; it adds no subscription.
+- A record is keyed by contract id, so a repeated event or message cannot create a duplicate.
+- An open contract stays Open with no profit until Deriv marks it sold. A settled result is
+  never downgraded by a late message.
+- When the page opens on a connected, logged-in account, it asks Deriv once for each open
+  journal contract and applies the real result.
+
+**Calculations**
+
+- Completed trades = Won + Lost + Sold. Win rate = Won ÷ (Won + Lost) × 100, so open and sold
+  contracts are excluded.
+- Realised profit or loss = sum of the stored real results. Potential payout is never used.
+- Average win = mean of positive results. Average loss = mean of negative results. Largest win
+  and largest loss are the extremes.
+- Growth = (finishing balance − starting balance) ÷ starting balance × 100. It is empty when
+  the starting balance is zero, missing or negative.
+- Duration = end time − start time. A live session uses the current time.
+- Daily results use the local day of the exit time. The cumulative series adds results in exit
+  order. Market and contract-type tables sum the real results per group.
+- CSV: 17 trade columns and 17 session columns, ISO 8601 times, the currency on every row,
+  quoted fields for commas, quotes and new lines, and a guard against spreadsheet formulas.
+
+**Browser checks (this environment, 14 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Journal opens from the tab bar, from `#journal` and from the side navigation | Yes |
+| Empty journal state | Yes, with Start session and Add manual entry |
+| Start session with a typed balance | Yes; session became Active with "Entered by you" and "Deriv did not send a balance" |
+| Add a won and a lost manual entry | Yes; 2 rows, 50% win rate, net −A$1.00, average win A$9.00, average loss −A$10.00 |
+| Analytics from those records | Cumulative chart, one daily bar, win/loss bars, market and contract tables |
+| Filters: source and market | Yes; source with no match showed 0 rows and the empty message |
+| Notes edit on a record | Yes |
+| Delete a manual record after confirmation | Yes; 2 → 1 rows |
+| CSV export | Yes; correct headers, ISO times, currency and source in the captured file text |
+| End session with "I do not know the balance" | Yes; session Completed, closing balance Unavailable, growth empty |
+| Session detail dialog | Yes; times, balances, result, 100% win rate and its trades |
+| Reload | Yes; the record and the completed session were still there |
+| Dark, Light, Glass Neon, Full Glass | Yes |
+| Desktop 1440 px | Yes, no horizontal overflow |
+| Tablet 960 px | Yes, no horizontal overflow; the trade table becomes cards |
+| Phone 390 px | Yes, no horizontal overflow; two-column filters and tiles |
+| Existing tabs after the change | Dashboard, Bot Builder, Trading Tools, Free Bots, Analysis Tool and Journal all open |
+| Console errors | Only the known 520 WebSocket, 403 and CORS failures |
+| Production build | PASS |
+| Tests | 190/190 PASS in 21 suites (61 new) |
+| TypeScript | 683 errors, the same count as the Phase 7 baseline |
+
+**Not verified**
+
+- No real Deriv purchase reached the journal, because the WebSocket still returns HTTP 520.
+  The automatic capture, the contract result update and the Bot Builder event were not seen
+  with live data. Their logic is covered by unit tests only.
+- A session whose starting balance comes from Deriv was not run. The offline paths were.
+- Live session duration and growth with a live balance were not seen.
+- CSV files were checked from the generated text in the page. The download itself was blocked
+  by the test browser.
+- An account with a real login and two accounts switching in one browser were not tested, so
+  account isolation is proven by unit tests and by the storage key design, not by a live switch.
+
+**Outstanding limitations**
+
+- Browser-local storage only. Records do not follow the user to another device or browser.
+  Clearing site data removes them. There is no server backup.
+- PDF export was not added, to avoid a new dependency.
+- A manual entry cannot be turned into a verified Deriv trade, and a verified record can never
+  be edited beyond notes and tags.
+- A trade whose contract update arrives while the app is closed is repaired only when the
+  journal page is opened again on a connected account, and only for contracts Deriv still
+  returns.
+- Closed contracts that are not tracked (for example trades placed on another Deriv app) are
+  not imported.
+
+**Git checkpoint:** tag `phase-8-start` on `9270774` (the Phase 7 commit). Phase 9 is not
+started.
+
+### Phases 9 to 12 — not started
+
+D-Circles analysis, AI Smart Scan, Signal Scanner, Dual Edge, sound centre, health centre and
+the About Builders page.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
@@ -705,7 +853,7 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Continue with Phase 8 after approval. Phase 7 is complete.
+1. Continue with Phase 9 after approval. Phase 8 is complete.
 2. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
    `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
 3. Test with a real Deriv account: live ticks, balance, currency values, and bot start and
