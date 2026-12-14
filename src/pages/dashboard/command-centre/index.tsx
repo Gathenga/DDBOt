@@ -44,7 +44,7 @@ type TCommandCentreProps = {
 };
 
 const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
-    const { client, run_panel, journal, load_modal, dashboard } = useStore();
+    const { client, run_panel, journal, load_modal, dashboard, chart_store } = useStore();
     const { connectionStatus } = useApiBase();
     const { isDesktop } = useDevice();
 
@@ -94,6 +94,11 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
         handleTabChange(1);
     };
 
+    const openChart = (symbol: string) => {
+        chart_store?.onSymbolChange(symbol);
+        handleTabChange(2);
+    };
+
     const openStrategy = (id: string) => {
         const strategy = (load_modal.dashboard_strategies ?? []).find(item => item.id === id);
         if (strategy) {
@@ -125,6 +130,7 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
                         toggle_favourite={toggleFavourite}
                         status={connectionStatus}
                         on_choose_market={chooseMarket}
+                        on_open_chart={openChart}
                     />
                 );
             case 'charts':

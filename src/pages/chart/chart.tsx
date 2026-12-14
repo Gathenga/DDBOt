@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
+import useAppearance from '@/appearance/use-appearance';
 import chart_api from '@/external/bot-skeleton/services/api/chart-api';
 import { useStore } from '@/hooks/useStore';
 import {
@@ -34,6 +35,7 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
     const barriers: [] = [];
     const { common, ui } = useStore();
     const { chart_store, run_panel, dashboard } = useStore();
+    const { settings: appearance } = useAppearance();
     const [isSafari, setIsSafari] = useState(false);
 
     const {
@@ -59,22 +61,10 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
         isHighestLowestMarkerEnabled: false, // TODO: Pending UI,
         language: common.current_language.toLowerCase(),
         position: ui.is_chart_layout_default ? 'bottom' : 'left',
-        theme: ui.is_dark_mode_on ? 'dark' : 'light',
+        // The chart library supports two canvases: dark and light.
+        // Glass themes use the dark canvas and keep their glass frame around it.
+        theme: appearance.theme === 'light' ? 'light' : 'dark',
     };
-    console.log({
-        chart_type,
-        getMarketsOrder,
-        granularity,
-        onSymbolChange,
-        setChartStatus,
-        symbol,
-        updateChartType,
-        updateGranularity,
-        updateSymbol,
-        setChartSubscriptionId,
-        chart_subscription_id,
-    });
-
     useEffect(() => {
         // Safari browser detection
         const isSafariBrowser = () => {

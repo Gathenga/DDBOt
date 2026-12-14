@@ -253,6 +253,7 @@ type TMarketCentreProps = {
     toggle_favourite: (symbol: string) => void;
     status: CONNECTION_STATUS;
     on_choose_market: (symbol: string) => void;
+    on_open_chart: (symbol: string) => void;
 };
 
 export const MarketCentre = ({
@@ -262,6 +263,7 @@ export const MarketCentre = ({
     toggle_favourite,
     status,
     on_choose_market,
+    on_open_chart,
 }: TMarketCentreProps) => {
     const [search, setSearch] = useState('');
 
@@ -352,13 +354,20 @@ export const MarketCentre = ({
                                             {tick ? describeTickAge(tick.epoch) : 'Waiting'}
                                         </span>
                                     </td>
-                                    <td>
+                                    <td className='cc-market-actions'>
                                         <button
                                             type='button'
                                             className='cc-link-button'
                                             onClick={() => on_choose_market(market.symbol)}
                                         >
                                             Use
+                                        </button>
+                                        <button
+                                            type='button'
+                                            className='cc-link-button'
+                                            onClick={() => on_open_chart(market.symbol)}
+                                        >
+                                            Chart
                                         </button>
                                     </td>
                                 </tr>

@@ -647,6 +647,12 @@ body[data-davies-theme='glass-full'] .command-centre__header {
     color: var(--text-less-prominent);
 }
 
+.cc-market-actions {
+    display: flex;
+    gap: 0.8rem;
+    white-space: nowrap;
+}
+
 /* Charts ----------------------------------------------------------------- */
 
 .cc-charts {

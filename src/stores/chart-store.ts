@@ -71,8 +71,10 @@ export default class ChartStore {
             return block.type === 'trade_definition_market';
         });
 
-        const symbol = market_block?.getFieldValue('SYMBOL_LIST') ?? api_base?.active_symbols[0]?.symbol;
-        this.symbol = symbol;
+        const block_symbol = market_block?.getFieldValue('SYMBOL_LIST');
+        // A new workspace can carry the placeholder "na" until a market is chosen.
+        this.symbol =
+            block_symbol && block_symbol !== 'na' ? block_symbol : api_base?.active_symbols?.[0]?.symbol ?? block_symbol;
     };
 
     onSymbolChange = (symbol: string) => {

@@ -420,13 +420,110 @@ most 10 markets.
 
 **Git checkpoint:** tag `phase-5-start` on `48e44bc` (the Phase 4 commit).
 
-### Phases 6 to 12 — not started
+### Phase 6 — Advanced Deriv TradingView charts (done, partly verified)
+
+**Audit result**
+
+- The existing Charts page uses `@deriv/deriv-charts` (Deriv SmartCharts). It is the
+  chart library that this project already ships and licenses through Deriv.
+- SmartCharts is built on the TradingView Charting Library. The project does not bundle
+  the raw TradingView library and has no TradingView licence of its own.
+- The existing `trading-view-chart` component is an iframe of `charts.deriv.com`. It is a
+  Deriv-hosted chart, not the full Charting Library. It was kept and was not changed.
+- The full TradingView Charting Library is **not** embedded. A future licensed upgrade is
+  possible, because the page keeps the chart behind one wrapper component.
+- The existing Deriv WebSocket service (`chart_api`, `api_base`) and the existing
+  `chart_store` are reused. No second trading engine or market feed was added.
+
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/pages/chart/chart-centre/index.tsx` | Charts workspace: toolbar, market panel, chart, info panel, full screen |
+| `src/pages/chart/chart-centre/chart-markets-panel.tsx` | Search, category filter, favourites and market selection |
+| `src/pages/chart/chart-centre/chart-info-panel.tsx` | Symbol, market, timeframe, chart type, status and last tick |
+| `src/pages/chart/chart-centre/chart-utils.ts` | Market list, search, favourites, timeframes, chart types, status text |
+| `src/pages/chart/chart-centre/chart-centre.scss` | Layout for desktop, tablet and phone, all four themes |
+| `src/pages/chart/chart-centre/__tests__/chart-utils.spec.ts` | 9 tests for search, favourites, timeframes, chart types and states |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/pages/main/main.tsx` | The Charts tab now loads the new Charts workspace |
+| `src/pages/chart/chart.tsx` | Theme follows the appearance store; debug log removed |
+| `src/stores/chart-store.ts` | The `na` placeholder is replaced by a real market when possible |
+| `src/pages/dashboard/command-centre/command-centre-widgets.tsx` | Each market row has a Chart action |
+| `src/pages/dashboard/command-centre/index.tsx` | The Chart action opens Charts with that market selected |
+| `src/pages/dashboard/command-centre/command-centre.scss` | Row action spacing |
+
+**Charts workspace**
+
+- Market panel with search, category filter, favourites filter, open/closed dots and a
+  favourite star. Favourites are saved per account under
+  `davies-chart-favourites:<account or guest>`.
+- Timeframes: 1m, 5m, 15m, 1h, 4h and 1d. These values are supported by Deriv candles.
+- Chart types: Candles, Line and Area. All three use the SmartCharts chart type values.
+- Reset returns to Candles and 1m. Full screen uses the whole workspace and Escape exits.
+- The chart is the existing SmartChart component. Zoom, crosshair, price scale, drawing
+  tools, settings and the TradingView studies menu come from that library.
+- Indicators: the fx control in the chart toolbar opens the library's study list (moving
+  averages, RSI, MACD, Bollinger Bands and others). The page shows this as a hint and
+  does not add a second, fake indicator menu. Volume studies are only offered by the
+  library where the feed provides volume; the page does not invent volume data.
+- Market information shows the symbol, market, category, timeframe, chart type, open or
+  closed state, connection state and one last tick. The last tick is fetched once when
+  the market changes, not as a second stream. It is labelled as not live.
+- Disconnected, empty market list, loading, empty tick and closed-market states are
+  written in plain words. No price or candle is invented when the socket is down.
+- The chart does not remount when the market changes; `chart_store` drives it. Existing
+  subscriptions are still cleared by the original chart code on unmount.
+- Dashboard market rows now have a Chart action. It sets the chart market and opens the
+  Charts tab. The Quick Access Charts shortcut already opens the same tab.
+
+**Browser checks (this environment, 14 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Charts page opens from the tab and from `#chart` | Yes |
+| Market list, search, categories and favourites | Unit tested; the live list stayed empty because the WebSocket is blocked |
+| Timeframe change (15m) | Yes, button active and information panel shows 15m |
+| Chart type control | Yes, the active button changes and is saved in `chart_store` |
+| Reset | Yes, returns the controls to Candles and 1m |
+| Full screen | Yes, fills the workspace; the button and Escape exit |
+| Disconnected state | Yes, clear banner, no prices, no candles, no fake market list |
+| Light theme | Yes, full page follows the theme |
+| Glass Neon and Full Glass | Yes, the page frame and panels follow both themes |
+| Desktop 1440 px | Yes, no horizontal overflow |
+| Tablet 960 px | Yes, no horizontal overflow |
+| Phone 390 px | Yes, no page overflow; the Markets button opens the drawer |
+| Console errors | Only the known `wss://blue.derivws.com` HTTP 520 failures |
+| Build | PASS |
+| New tests | 9/9 PASS |
+
+**Not verified**
+
+- A live chart (candles, ticks, crosshair, price scale, indicators) could not be checked.
+  `wss://blue.derivws.com` returns HTTP 520 in this environment, so SmartCharts stays in
+  its “Retrieving Market Symbols...” state. No real Deriv data reached the page.
+- Market selection, favourites and search were not clicked in the browser because the
+  market list is empty offline. Their logic is covered by the 9 unit tests.
+- The library's study list, drawing tools and chart settings were not opened, because
+  they need the same live connection.
+
+**Outstanding issues**
+
+- Volume studies depend on what Deriv sends. The library controls them, not this page.
+- The chart canvas has two modes, dark and light. Glass themes use the dark canvas and
+  style the frame around it; a glass chart canvas would need a different library.
+- A fully licensed TradingView Charting Library is still an optional future upgrade.
+
+**Git checkpoint:** tag `phase-6-start` on `26922ef` (the Phase 5 commit).
+
+### Phases 7 to 12 — not started
 
 Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
 Scanner, Dual Edge, Manual Trader, sound centre, health centre, About Builders page.
-
-Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
-Scanner, Dual Edge, Manual Trader, sound centre, health centre and About Builders.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
