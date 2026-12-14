@@ -1,5 +1,6 @@
 import React from 'react';
 import { localize } from '@deriv-com/translations';
+import DisplayAmount from '@/components/display-amount/display-amount';
 import {
     CONTRACT_TYPES,
     durationUnitLabel,
@@ -198,7 +199,10 @@ export const AccountStrip = ({
         </div>
         <div className='tt-account__fact'>
             <span>{localize('Balance')}</span>
-            <strong>{is_logged_in ? `${Number(balance).toFixed(2)} ${currency}` : '—'}</strong>
+            <strong>
+                {is_logged_in ? `${Number(balance).toFixed(2)} ${currency}` : '—'}
+                {is_logged_in && <DisplayAmount amount={Number(balance)} currency={currency} />}
+            </strong>
         </div>
         <div className='tt-account__fact'>
             <span>{localize('Deriv connection')}</span>

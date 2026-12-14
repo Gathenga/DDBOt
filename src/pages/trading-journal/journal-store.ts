@@ -17,6 +17,7 @@ import {
     TTradeOutcome,
     TTradeSource,
 } from './journal-utils';
+import { playTradeSound } from '@/utils/trade-sounds';
 
 export const JOURNAL_KEY_PREFIX = 'davies-journal:';
 
@@ -197,6 +198,8 @@ export const recordDerivPurchase = (scope: string, input: TPurchaseRecordInput):
 
     const trades = [trade, ...data.trades];
     persist(scope, { ...data, trades: sortTrades(trades) });
+    // A purchase sound plays once, when the trade is first recorded.
+    playTradeSound('purchase');
     return trade;
 };
 
@@ -235,7 +238,15 @@ export const applyContractUpdate = (
     if (next === trade) return false;
 
     const trades = data.trades.map(item => (item.id === trade.id ? next : item));
-    return persist(scope, { ...data, trades: sortTrades(trades) });
+    const saved = persist(scope, { ...data, trades: sortTrades(trades) });
+
+    // Play a result sound only when a real outcome arrives for the first time.
+    // An open contract never plays a win or loss sound.
+    if (saved && trade.outcome === 'open' && next.outcome !== 'open') {
+        if (next.outcome === 'won') playTradeSound('win');
+        else if (next.outcome === 'lost') playTradeSound('loss');
+    }
+    return saved;
 };
 
 export type TManualEntryInput = {

@@ -36,7 +36,7 @@ import './main.scss';
 const ChartCentre = lazy(() => import('../chart/chart-centre'));
 const Tutorial = lazy(() => import('../tutorials'));
 const FreeBots = lazy(() => import('../free-bots'));
-const AnalysisTool = lazy(() => import('../analysis-tool'));
+const AnalysisTool = lazy(() => import('../analysis-centre'));
 const TradingTools = lazy(() => import('../trading-tools'));
 const TradingJournal = lazy(() => import('../trading-journal'));
 

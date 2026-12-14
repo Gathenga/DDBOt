@@ -25,6 +25,7 @@ Copy these into your environment (or `.env` if your host loads one):
 
 ```
 DERIV_APP_ID=            # your registered Deriv OAuth / API app id. Empty = use the built-in id
+DERIV_REDIRECT_URI=      # exact callback URL registered for that app. Empty = <origin>/callback
 TRANSLATIONS_CDN_URL=    # optional, translation hosting
 R2_PROJECT_NAME=         # optional
 CROWDIN_BRANCH_NAME=     # optional
@@ -32,6 +33,10 @@ CROWDIN_BRANCH_NAME=     # optional
 
 `DERIV_APP_ID` is new. When it is empty, the app uses the existing Deriv app ids, so
 nothing breaks. When it is set, it is used for the WebSocket connection.
+
+`DERIV_REDIRECT_URI` is new in Phase 12. It must match the callback URL in the Deriv
+application settings exactly, including the scheme and the trailing path. When it is empty,
+the app uses `<current origin>/callback`, which is the old behaviour.
 
 ---
 
@@ -817,13 +822,165 @@ started.
 **Git checkpoint:** tag `phase-8-start` on `9270774` (the Phase 7 commit). Phase 9 is not
 started.
 
-### Phases 9 to 12 — not started
+### Phase 9 — Analysis Centre and scanners (done, partly verified)
 
-D-Circles analysis, AI Smart Scan, Signal Scanner, Dual Edge, sound centre, health centre and
-the About Builders page.
+**What changed**
 
-These need their own work sessions. Each one must be built on the existing stores and
-services, and must be reported honestly as verified or not verified.
+The old Analysis Tool was a full-page iframe to an external site. It is now a real Analysis
+Centre with four tabs. The external tool is still available as the fourth tab, clearly
+labelled as external and not verified by this app.
+
+- **D-Circles:** market picker, tick window (100, 250, 500 or 1000), digit distribution for
+  0–9 with counts and percentages, most and least frequent digit, even and odd split,
+  Over 4 / Under 6 rates, sample size, the analysed period, last digit and a rescan button.
+  Every number comes from real `ticks_history` ticks. The page states that past digit
+  frequency does not predict the next digit.
+- **AI Smart Scan:** market-category chips, digit category, window, minimum sample and
+  minimum edge. It scans up to 24 open markets with three requests at a time and shows the
+  market, category, over and under rates, edge, evidence score, suggested contract and
+  observation count. When nothing meets the limits it says: "No suitable market found under
+  the current scanning criteria." It is a local statistical engine, not an AI model, and the
+  page says so.
+- **Signal Scanner:** contract type (Over, Under, Even, Odd, Matches, Differs), market,
+  digit, window. It shows the entry condition, observed and even-chance rates, the edge,
+  evidence rating, a 5-tick duration, supporting observations and limitations.
+- **Digit Scanner:** a floating button opens a modal with the four requested categories
+  (Over 1 / Under 8, Over 2 / Under 7, Over 3 / Under 6, Over 4 / Under 6). Scan Best Market
+  checks real ticks and picks a market only when the sample and the edge pass the limits.
+  The modal has stake, duration, take profit and stop loss fields. Load Bot and Trade stays
+  disabled until a valid scan exists. It builds a small digit bot XML, loads it into the Bot
+  Builder and never starts it. Take profit, stop loss and martingale are not added to the
+  generated bot; the modal says this and warns about martingale risk.
+
+**New files**
+
+- `src/pages/analysis-centre/index.tsx`
+- `src/pages/analysis-centre/analysis-utils.ts`
+- `src/pages/analysis-centre/analysis-api.ts`
+- `src/pages/analysis-centre/digit-scanner.tsx`
+- `src/pages/analysis-centre/analysis-centre.scss`
+- `src/pages/analysis-centre/__tests__/analysis-utils.spec.ts` (24 tests)
+
+**Modified files:** `src/pages/main/main.tsx`, `src/app/App.tsx`. The old
+`src/pages/analysis-tool/` folder was removed; its iframe lives in the External Tool tab.
+
+**Verified in the browser:** all four tabs open; the page shows a clear notice when Deriv
+sends no market list; Smart Scan and the Digit Scanner show honest empty and error states;
+Load Bot and Trade is disabled before a scan; the modal shows all four categories and the
+settings; no horizontal overflow at 1440 or 390 px; the modal is full screen at 390 px.
+
+**Not verified:** no live tick analysis. The Deriv WebSocket returns HTTP 520 in this
+sandbox, so the digit bars, scan results and a real bot load could not be seen. The
+calculations, evidence scoring, signal logic and XML builder are covered by unit tests.
+
+### Phase 10 — Free Bots, marketplace and My Bots (done, verified)
+
+**What changed**
+
+- Bot cards now show a preview block, category, difficulty, contract types, markets and two
+  actions: Load in Bot Builder and Save to My Bots.
+- Search covers name, description, contract types and markets. Sort by name, category or
+  difficulty. Category chips still filter the list.
+- A Marketplace tab explains that no external marketplace API is connected. It lists three
+  official Deriv resources with `rel="noopener noreferrer"` and a clearly labelled local bot
+  section. It does not copy or invent listings.
+- My Bots already had search, categories, favourites, duplicate, rename, delete, export,
+  import, descriptions and timestamps from Phase 5. It was not rebuilt. Saving from Free Bots
+  writes into the same per-account library through `addBot`.
+
+**Modified files:** `src/pages/free-bots/index.tsx`, `src/pages/free-bots/free-bots.scss`.
+
+**Verified in the browser:** 12 cards; search for "even" returned the three matching bots;
+Save to My Bots showed a success message; the Marketplace tab showed the three external
+links and six local bots; no overflow at 1440 or 390 px.
+
+### Phase 11 — Display currency, sound effects and polish (done, partly verified)
+
+**Display currency**
+
+- The five currencies (KES, USD, EUR, USDT, BTC) are selectable in the appearance panel. The
+  choice is saved under `davies-display-currency`, the same key the dashboard already used,
+  so both selectors agree.
+- Rates use the same cache and sources as the dashboard: Frankfurter for fiat and the
+  Coinbase spot price for BTC. USDT is shown at the USD rate as an estimate, as before.
+- The panel shows the source, the update time and a clear error when rates are unavailable.
+- A small `DisplayAmount` component shows the converted value next to the real amount in the
+  trading-tools account strip and in the journal profit figures. The real amount is always
+  shown first. No balance, stake or payout is changed.
+
+**Sound effects**
+
+- `src/utils/trade-sounds.ts` uses the Web Audio API, so no audio files are added.
+- Separate win, loss, purchase and session tones. Enable switch, volume slider and a test
+  button in the appearance panel. Settings are saved under `davies-sound-settings`.
+- A purchase sound plays once, when a trade is first recorded. A win or loss sound plays only
+  when a contract moves from open to a real settled outcome, so duplicate updates and open
+  contracts stay silent. The audio context resumes only after a user action.
+
+**New files:** `src/utils/display-currency.ts`, `src/utils/trade-sounds.ts`,
+`src/components/display-amount/display-amount.tsx`, `display-amount.scss`, and three test
+files (18 tests).
+
+**Modified files:** `src/appearance/appearance-panel.tsx`, `appearance.scss`,
+`src/pages/trading-journal/journal-store.ts`, `src/pages/trading-journal/index.tsx`,
+`src/pages/trading-tools/components/trade-controls.tsx`.
+
+**Verified in the browser:** the panel shows the currency selector with all five codes, the
+sound switch, volume and test button, and the account and login block. Changing the currency
+saved `KES`. The rate error state appeared when the network blocked the rate services. No
+runtime errors were logged.
+
+**Not verified:** live conversion values and live sounds. The sandbox blocks the rate
+services with CORS and Deriv with HTTP 520, so no real converted amount or trade sound was
+seen. Conversion, formatting, settings and the silent paths are covered by unit tests.
+
+### Phase 12 — Deriv OAuth and account integration (code done, live login pending credentials)
+
+**What changed**
+
+- `src/utils/oauth-config.ts` reads `DERIV_APP_ID` and `DERIV_REDIRECT_URI`, falls back to the
+  stored app id and `<origin>/callback`, and reports clear problems: missing app id,
+  non-numeric app id, non-HTTPS callback.
+- The existing official Deriv auth client (`@deriv-com/auth-client`) is unchanged. Its login
+  and logout calls now use the configured callback URL in `useOauth2.ts` and `header.tsx`.
+- The appearance panel shows whether OAuth is configured, the callback URL and the exact
+  problem when it is not. It never shows or stores a token.
+- Account data stays isolated: the journal key is `davies-journal:<loginid|guest>`, My Bots
+  uses a per-account scope, and the trading tools read the active account from the existing
+  client store.
+
+**Security boundary**
+
+This is a frontend-only app. It has no backend and no client secret. The official Deriv
+OAuth flow returns the user to the callback, and the existing auth client handles the
+session. Do not put a client secret in this repository. If the owner needs a server-side
+token exchange, add a small backend endpoint and keep the secret there.
+
+**Owner setup steps**
+
+1. Register an application at the Deriv developer site.
+2. Add the exact callback URL, for example `https://your-domain.example/callback`.
+3. Set `DERIV_APP_ID` to the numeric application ID.
+4. Set `DERIV_REDIRECT_URI` to the same callback URL.
+5. Rebuild and test login, logout, account switch and an expired session.
+
+**Not verified:** no real Deriv login. No application ID or redirect URI was supplied, so the
+live OAuth test is pending owner credentials. The configuration checks are covered by unit
+tests.
+
+### Phase 13 — Quality assurance and cleanup (done, partly verified)
+
+- Full test suite: 232 tests in 25 suites, all pass (42 new in Phases 9–12).
+- Production build: pass.
+- TypeScript: 682 errors, one fewer than the Phase 7 baseline of 683. No new error was
+  added. The remaining errors are legacy files outside this work; strict checking was not
+  weakened.
+- Browser checks: Analysis Centre, Free Bots, Marketplace, appearance settings, Journal and
+  the main navigation at 1440 and 390 px. No horizontal overflow. No new console errors.
+- Trading safety was not changed: no journal action buys a contract, the Digit Scanner only
+  loads a bot, and a loaded bot never starts by itself.
+- Known blockers: Deriv WebSocket HTTP 520 and blocked exchange-rate requests in this
+  sandbox. Both show honest error states.
 
 ---
 
@@ -853,8 +1010,9 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Continue with Phase 9 after approval. Phase 8 is complete.
-2. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
-   `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
+1. Supply the Deriv application ID and callback URL, then set `DERIV_APP_ID` and
+   `DERIV_REDIRECT_URI`. Test login, logout, account switch and an expired session.
+2. Test on a network that allows Deriv: live ticks, D-Circles, Smart Scan, Signal Scanner,
+   Digit Scanner, a loaded digit bot, balance, currency values and trade sounds.
 3. Test with a real Deriv account: live ticks, balance, currency values, and bot start and
    stop from an imported or saved bot.

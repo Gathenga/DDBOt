@@ -3,6 +3,7 @@ import { localize } from '@deriv-com/translations';
 import '@/pages/trading-tools/trading-tools.scss';
 import { formatMoney } from '@/pages/trading-tools/trading-tools-utils';
 import { AccountStrip, Alert, ConfirmDialog, StatusPill } from '@/pages/trading-tools/components/trade-controls';
+import DisplayAmount from '@/components/display-amount/display-amount';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import {
     BALANCE_SOURCE_LABELS,
@@ -403,6 +404,7 @@ const TradingJournal = () => {
                                         <dt>{localize('Realised profit or loss')}</dt>
                                         <dd className={active_summary.realised_pl >= 0 ? 'is-up' : 'is-down'}>
                                             {formatMoney(active_summary.realised_pl, journal_currency)}
+                                            <DisplayAmount amount={active_summary.realised_pl} currency={journal_currency} />
                                         </dd>
                                     </div>
                                     <div>
@@ -476,6 +478,7 @@ const TradingJournal = () => {
                                 <dt>{localize('Realised profit or loss')}</dt>
                                 <dd className={metrics.realised_pl >= 0 ? 'is-up' : 'is-down'}>
                                     {formatMoney(metrics.realised_pl, journal_currency)}
+                                    <DisplayAmount amount={metrics.realised_pl} currency={journal_currency} />
                                 </dd>
                             </div>
                             <div>

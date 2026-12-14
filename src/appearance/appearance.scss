@@ -939,6 +939,19 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     font-weight: 600;
 }
 
+.appearance-select {
+    width: 100%;
+    height: 3.8rem;
+    margin: 0.4rem 0;
+    padding: 0 0.9rem;
+    border: 1px solid var(--border-normal);
+    border-radius: 0.8rem;
+    background: var(--general-main-1);
+    color: var(--text-prominent);
+    font-family: inherit;
+    font-size: 1.2rem;
+}
+
 .appearance-glow {
     width: 100%;
     height: 2.4rem;

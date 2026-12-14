@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { DISPLAY_CURRENCIES, useDisplayCurrency } from '@/utils/display-currency';
+import { getSoundSettings, playTradeSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { AccentName, InterfaceMode, ThemeName } from './appearance-store';
 import useAppearance from './use-appearance';
 import './appearance.scss';
@@ -45,6 +48,11 @@ const CloseIcon = () => (
 
 const AppearancePanel = () => {
     const { settings, setTheme, setInterfaceMode, setAnimations, setAccent, setGlow, reset } = useAppearance();
+    const { currency: display_currency, setCurrency: setDisplayCurrency, rates, loading: rates_loading, error: rates_error } =
+        useDisplayCurrency();
+    const [sound, setSound] = useState<TSoundSettings>(() => getSoundSettings());
+    const updateSound = (patch: Partial<TSoundSettings>) => setSound(setSoundSettings(patch));
+    const oauth = getOAuthConfig();
     const [is_open, setIsOpen] = useState(false);
     const trigger_ref = useRef<HTMLButtonElement>(null);
     const close_ref = useRef<HTMLButtonElement>(null);
@@ -177,6 +185,97 @@ const AppearancePanel = () => {
                                         </button>
                                     ))}
                                 </div>
+                            </fieldset>
+
+                            <fieldset className='appearance-panel__group'>
+                                <legend className='appearance-panel__legend'>Display currency</legend>
+                                <p className='appearance-panel__subhint'>
+                                    Information only. Your Deriv balance, stake and payout do not change.
+                                </p>
+                                <select
+                                    className='appearance-select'
+                                    aria-label='Display currency'
+                                    value={display_currency}
+                                    onChange={event => setDisplayCurrency(event.target.value as typeof display_currency)}
+                                >
+                                    {DISPLAY_CURRENCIES.map(code => (
+                                        <option key={code} value={code}>
+                                            {code}
+                                        </option>
+                                    ))}
+                                </select>
+                                <p className='appearance-panel__subhint'>
+                                    {rates_loading && 'Loading exchange rates…'}
+                                    {!rates_loading && rates_error && `Exchange rates are not available. ${rates_error}`}
+                                    {!rates_loading &&
+                                        !rates_error &&
+                                        rates &&
+                                        `Rates from ${rates.source}, updated ${new Date(
+                                            rates.updated_at ?? Date.now()
+                                        ).toLocaleTimeString()}.`}
+                                </p>
+                            </fieldset>
+
+                            <fieldset className='appearance-panel__group'>
+                                <legend className='appearance-panel__legend'>Sound effects</legend>
+                                <div className='appearance-panel__row'>
+                                    <div>
+                                        <span className='appearance-panel__row-title'>Trade sounds</span>
+                                        <span className='appearance-panel__row-note'>
+                                            A short sound for a purchase, a win and a loss. It plays only after Deriv
+                                            reports the real result.
+                                        </span>
+                                    </div>
+                                    <button
+                                        type='button'
+                                        role='switch'
+                                        className='appearance-switch'
+                                        aria-checked={sound.enabled}
+                                        aria-label='Trade sounds'
+                                        data-on={sound.enabled}
+                                        onClick={() => updateSound({ enabled: !sound.enabled })}
+                                    >
+                                        <span className='appearance-switch__knob' />
+                                    </button>
+                                </div>
+                                <label className='appearance-panel__legend' htmlFor='appearance-volume'>
+                                    Volume: {Math.round(sound.volume * 100)}%
+                                </label>
+                                <input
+                                    id='appearance-volume'
+                                    className='appearance-glow'
+                                    type='range'
+                                    min='0'
+                                    max='100'
+                                    step='5'
+                                    value={Math.round(sound.volume * 100)}
+                                    onChange={event => updateSound({ volume: Number(event.target.value) / 100 })}
+                                />
+                                <button
+                                    type='button'
+                                    className='appearance-panel__reset'
+                                    onClick={() => playTradeSound('win')}
+                                    disabled={!sound.enabled}
+                                >
+                                    Play a test sound
+                                </button>
+                            </fieldset>
+
+                            <fieldset className='appearance-panel__group'>
+                                <legend className='appearance-panel__legend'>Account and login</legend>
+                                <p className='appearance-panel__subhint'>
+                                    Deriv OAuth is {oauth.configured ? 'configured for this build.' : 'not configured for this build.'}
+                                </p>
+                                <p className='appearance-panel__subhint'>Callback URL: {oauth.redirect_uri}</p>
+                                {oauth.problems.map(problem => (
+                                    <p className='appearance-panel__notice' key={problem}>
+                                        {problem}
+                                    </p>
+                                ))}
+                                <p className='appearance-panel__subhint'>
+                                    This panel never shows or saves a login token. See the implementation document for
+                                    the Deriv application setup.
+                                </p>
                             </fieldset>
 
                             <div className='appearance-panel__row'>
