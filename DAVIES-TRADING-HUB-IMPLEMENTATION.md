@@ -520,10 +520,159 @@ most 10 markets.
 
 **Git checkpoint:** tag `phase-6-start` on `26922ef` (the Phase 5 commit).
 
-### Phases 7 to 12 — not started
+### Phase 7 — Advanced trading tools (done, partly verified)
 
-Bulk Trader, Risk Calculator, Trading Journal, D-Circles analysis, AI Smart Scan, Signal
-Scanner, Dual Edge, Manual Trader, sound centre, health centre, About Builders page.
+**Added**
+
+- A new Trading Tools tab (index 6, hash `#trading_tools`) with three pages: Bulk Trader,
+  Risk Calculator and Manual Trader. The tab is also in the platform navigation.
+- The three pages stay mounted, so prepared bulk trades and entered risk values survive a
+  page switch.
+- All three pages use the existing `api_base` WebSocket, `client` store and active-symbol
+  list. No second feed, no new subscription and no invented data.
+
+**Files created**
+
+| File | Purpose |
+| --- | --- |
+| `src/pages/trading-tools/index.tsx` | Tab shell, sub-navigation, safety note |
+| `src/pages/trading-tools/trading-tools-utils.ts` | Contract types, validation, bulk helpers, risk maths, purchase guard |
+| `src/pages/trading-tools/trading-api.ts` | Real Deriv proposal request and purchase call |
+| `src/pages/trading-tools/use-trading-session.ts` | Connection, account, balance and market list from the existing stores |
+| `src/pages/trading-tools/use-contract-status.ts` | Contract updates from the existing `proposal_open_contract` messages |
+| `src/pages/trading-tools/components/market-select.tsx` | Searchable market picker |
+| `src/pages/trading-tools/components/trade-controls.tsx` | Contract, stake, duration, prediction, account strip, dialog and status pills |
+| `src/pages/trading-tools/bulk-trader/index.tsx` | Multi-trade preparation, quoting, confirmation and sequential purchase |
+| `src/pages/trading-tools/risk-calculator/index.tsx` | Risk profiles, stake and loss limits, live payout quote |
+| `src/pages/trading-tools/manual-trader/index.tsx` | Single trade quote, confirmation, purchase and contract result |
+| `src/pages/trading-tools/trading-tools.scss` | Cards, forms, tables, dialog; four themes; desktop, tablet and phone |
+| `src/pages/trading-tools/__tests__/trading-tools-utils.spec.ts` | 39 tests |
+
+**Files modified**
+
+| File | Change |
+| --- | --- |
+| `src/constants/bot-contents.ts` | `TRADING_TOOLS` tab index and `id-trading-tools` |
+| `src/pages/main/main.tsx` | New tab, lazy page load, `#trading_tools` hash |
+| `src/components/layout/platform-nav/platform-nav.tsx` | Trading Tools navigation item |
+| `src/utils/getActiveTabUrl.ts` | `trading_tools` URL name |
+| `DAVIES-TRADING-HUB-IMPLEMENTATION.md` | This report |
+
+**Bulk Trader**
+
+- Up to 20 trade entries. Each entry has a market, contract type, stake, duration, duration
+  unit and, for digit contracts, a last-digit prediction.
+- Add, duplicate, remove and edit one entry. Every change clears old quotes and old statuses.
+- Summary: number of entries, ready entries, total intended stake, estimated maximum
+  exposure (the total stake, because each entry is a fixed-stake option), balance and the
+  balance after all stakes. The exposure figure is labelled as an estimate.
+- Preparation mode only validates: it checks parameters, login, connection and balance and
+  shows one error list plus an error list for each entry. It sends nothing.
+- Execution mode asks Deriv for a real proposal for every entry, one at a time, then opens a
+  confirmation dialog that lists every entry with its ask price and payout, the number of
+  trades to send, the intended stake, the total ask price, the total payout and the balance
+  after the batch.
+- Only the confirm button purchases. Trades are bought one after another. Each entry shows
+  its own status: not quoted, working, quoted, quote failed, bought, failed or stopped, with
+  the real Deriv error. A bought row also shows its contract id and the live contract state
+  (open, won or lost) and profit.
+- Stop marks all entries that are not sent yet as stopped. A purchase that is already in
+  flight or already bought is not cancelled, and the page says so.
+- A purchase guard keyed by entry and quote id blocks a second click and a repeated batch.
+  Buttons are disabled while the batch runs.
+
+**Risk Calculator**
+
+- Inputs: balance, amount available, risk percentage, stake method (percentage or fixed),
+  desired stake, expected payout, take-profit target and maximum acceptable loss.
+- Profiles: Conservative 1%, Moderate 2%, Aggressive 5% and Custom. The presets only set the
+  risk percentage. Each says in plain words that it is not a guarantee of safety.
+- Results: risk limit (balance × risk %), suggested stake, risk amount, potential payout,
+  potential profit, potential loss, risk-to-reward ratio, the number of consecutive losses
+  the limits allow, and account exposure as a percentage of the balance.
+- The suggested stake is the smallest of the base stake, the available amount and the
+  maximum loss. A limit can only reduce the stake; it never increases it. A warning appears
+  when the stake is above the risk limit or a limit reduced it.
+- Percentage mode uses the risk limit as the base stake. Fixed mode uses the entered stake.
+- The payout field is filled from a real Deriv proposal by the "Get the real payout"
+  button, or typed by the user. The result panel says whether the payout is a live quote or
+  an estimate. The page states that a calculated stake does not remove trading risk.
+
+**Manual Trader**
+
+- Account, balance and connection are shown first. Then market, contract type, stake,
+  duration, duration unit and last-digit prediction when needed.
+- "Get a live quote" sends the real proposal request and shows the ask price, payout, spot,
+  potential profit and potential loss from Deriv. Any change to the details removes the
+  quote, so a purchase always uses a fresh quote.
+- "Buy this contract" opens a confirmation dialog with the market, contract type, stake,
+  payout, duration and potential loss. Only the confirm button purchases, once per quote id.
+- The result card shows the bought price, payout, entry spot, current or exit spot and the
+  profit from Deriv's contract updates.
+
+**Safety behaviour**
+
+- No price, payout, balance or result is invented. All numbers come from the stores or from
+  a Deriv response.
+- No trade is sent without a visible confirmation that lists the trade details.
+- Nothing buys on a field change, and the app never raises a stake or turns on martingale.
+- Rejected proposals and failed purchases show the real Deriv message. One failed trade does
+  not mark the other trades as successful.
+- A disconnected or logged-out state blocks quotes and purchases and explains why.
+
+**Browser checks (this environment, 14 Dec 2026)**
+
+| Check | Result |
+| --- | --- |
+| Trading Tools tab opens from the tab bar and from `#trading_tools` | Yes |
+| Platform navigation has Trading Tools and opens the tab | Yes |
+| Bulk add, duplicate and remove | Yes: 1 → 2 → 3 → 2 entries; totals followed |
+| Bulk validation in preparation mode | Yes: entry error "Select a market", batch errors for login and connection |
+| Risk calculation with balance 1000, available 500, 2%, payout 190, max loss 40 | Yes: stake 20, budget 20, profit 170, loss 20, ratio 1 : 8.5, 2 losses, exposure 2% |
+| Risk profile buttons and stake method | Yes, each profile sets its percentage |
+| Manual Trades page fields and disabled quote and buy buttons while offline | Yes |
+| Dark theme | Yes |
+| Light theme | Yes, full page follows the theme |
+| Glass Neon theme | Yes, translucent cards with backdrop blur |
+| Full Glass theme | Yes |
+| Desktop 1440 px | Yes, no horizontal overflow |
+| Tablet 960 px | Yes, no horizontal overflow |
+| Phone 390 px | Yes, no horizontal overflow; tabs and tiles fit |
+| Console errors | Only the known 403s, 503s and `wss://blue.derivws.com` HTTP 520 failures |
+| Production build | PASS |
+| Tests | 129/129 PASS in 19 suites (39 new) |
+| TypeScript | 683 errors, the same count as before Phase 7; no new error |
+
+**Not verified**
+
+- No live quote, purchase, payout, balance or contract result was checked. The Deriv
+  WebSocket (`wss://blue.derivws.com`) still returns HTTP 520 here, so the market list is
+  empty and no real proposal can be requested.
+- The confirmation dialogs were not opened in the browser, because they need a real quote.
+  Their guards are unit tested, but their look is not checked.
+- Execution, stop, duplicate-submit protection and contract-status updates were not run
+  against Deriv. They are coded, and their pure logic is tested, but they are unproven live.
+- Market search was not clicked with a real list; it uses the same tested filter as Charts.
+
+**Outstanding limitations**
+
+- Only contract types that need no barrier are offered: Rise/Fall, Even/Odd, Over/Under,
+  Matches/Differs and Asian Up/Down. Touch/No Touch, In/Out, multipliers and accumulators
+  are not in these tools yet. The Bot Builder still covers them.
+- Deriv sets the exact duration limits and barriers. The tools check the basic shape and show
+  the server error when Deriv rejects a value.
+- A bought contract cannot be sold or cancelled from these pages.
+- Bulk execution is sequential. A large batch takes time and each quote can change before
+  its purchase.
+- The marker "estimated" stays on the exposure figure; only Deriv proposal values are real.
+
+**Git checkpoint:** tag `phase-7-start` on `1a1bc24` (the Phase 6 commit). Phase 8 is not
+started.
+
+### Phases 8 to 12 — not started
+
+Trading Journal, D-Circles analysis, AI Smart Scan, Signal Scanner, Dual Edge, sound centre,
+health centre and the About Builders page.
 
 These need their own work sessions. Each one must be built on the existing stores and
 services, and must be reported honestly as verified or not verified.
@@ -556,7 +705,7 @@ npx tsc --noEmit                 # type check (known errors)
 
 ## 5. Next steps, in order
 
-1. Continue with Phase 6 in order.
+1. Continue with Phase 8 after approval. Phase 7 is complete.
 2. Return to Phase 2 (OAuth) in the final phase: register the Deriv app, set
    `DERIV_APP_ID` and the redirect URI, then add a secure token exchange endpoint.
 3. Test with a real Deriv account: live ticks, balance, currency values, and bot start and

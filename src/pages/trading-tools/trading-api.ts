@@ -1,0 +1,125 @@
+import { api_base } from '@/external/bot-skeleton';
+import { formatApiError, TInstrument, buildProposalRequest } from './trading-tools-utils';
+
+export type TProposal = {
+    id: string;
+    ask_price: number;
+    payout: number;
+    spot?: number;
+    longcode?: string;
+    display_value?: string;
+    contract_type: string;
+    symbol: string;
+    date_expiry?: number;
+};
+
+export type TProposalResult = { ok: true; proposal: TProposal } | { ok: false; error: string };
+
+type TRawProposal = {
+    id?: unknown;
+    ask_price?: unknown;
+    payout?: unknown;
+    spot?: unknown;
+    longcode?: unknown;
+    display_value?: unknown;
+    contract_type?: unknown;
+    symbol?: unknown;
+    date_expiry?: unknown;
+};
+
+const getApi = () => api_base.api;
+
+/**
+ * Ask Deriv for a real proposal (a live quote). This does not buy anything.
+ * The ask price and the payout come from Deriv, never from the app.
+ */
+export const requestProposal = async (
+    instrument: TInstrument,
+    currency: string
+): Promise<TProposalResult> => {
+    const api = getApi();
+    if (!api) return { ok: false, error: 'Deriv is not connected. No quote can be requested.' };
+
+    try {
+        const response = (await api.send(buildProposalRequest(instrument, currency))) as {
+            proposal?: TRawProposal;
+            error?: unknown;
+        };
+
+        if (response?.error) return { ok: false, error: formatApiError(response.error) };
+
+        const proposal = response?.proposal;
+        if (!proposal || proposal.id === undefined || proposal.ask_price === undefined) {
+            return { ok: false, error: 'Deriv did not return a proposal for these trade details.' };
+        }
+
+        return {
+            ok: true,
+            proposal: {
+                id: String(proposal.id),
+                ask_price: Number(proposal.ask_price),
+                payout: Number(proposal.payout ?? 0),
+                spot: proposal.spot === undefined ? undefined : Number(proposal.spot),
+                longcode: typeof proposal.longcode === 'string' ? proposal.longcode : undefined,
+                display_value: typeof proposal.display_value === 'string' ? proposal.display_value : undefined,
+                contract_type: String(proposal.contract_type ?? instrument.contract_type),
+                symbol: String(proposal.symbol ?? instrument.symbol),
+                date_expiry: proposal.date_expiry === undefined ? undefined : Number(proposal.date_expiry),
+            },
+        };
+    } catch (error) {
+        return { ok: false, error: formatApiError(error) };
+    }
+};
+
+export type TPurchase = {
+    contract_id: number;
+    transaction_id: number;
+    buy_price: number;
+    payout: number;
+    longcode?: string;
+};
+
+export type TPurchaseResult = { ok: true; purchase: TPurchase } | { ok: false; error: string };
+
+/**
+ * Buy one proposal. The caller must show a confirmation first and must lock the
+ * trade id, so a second click cannot send a second purchase.
+ */
+export const buyProposal = async (proposal: Pick<TProposal, 'id' | 'ask_price'>): Promise<TPurchaseResult> => {
+    const api = getApi();
+    if (!api) return { ok: false, error: 'Deriv is not connected. The purchase was not sent.' };
+
+    try {
+        const response = (await api.send({ buy: proposal.id, price: proposal.ask_price })) as {
+            buy?: {
+                contract_id?: unknown;
+                transaction_id?: unknown;
+                buy_price?: unknown;
+                payout?: unknown;
+                longcode?: unknown;
+            };
+            error?: unknown;
+        };
+
+        if (response?.error) return { ok: false, error: formatApiError(response.error) };
+
+        const buy = response?.buy;
+        if (!buy || buy.contract_id === undefined) {
+            return { ok: false, error: 'Deriv did not confirm the purchase. Check the open contracts before you try again.' };
+        }
+
+        return {
+            ok: true,
+            purchase: {
+                contract_id: Number(buy.contract_id),
+                transaction_id: Number(buy.transaction_id ?? 0),
+                buy_price: Number(buy.buy_price ?? proposal.ask_price),
+                payout: Number(buy.payout ?? 0),
+                longcode: typeof buy.longcode === 'string' ? buy.longcode : undefined,
+            },
+        };
+    } catch (error) {
+        return { ok: false, error: formatApiError(error) };
+    }
+};

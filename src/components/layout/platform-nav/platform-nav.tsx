@@ -66,6 +66,13 @@ const ChartIcon = (
     </Icon>
 );
 
+const ToolsIcon = (
+    <Icon>
+        <rect x='5' y='3' width='14' height='18' rx='2.5' stroke='currentColor' strokeWidth='1.7' />
+        <path d='M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+    </Icon>
+);
+
 const GuideIcon = (
     <Icon>
         <path d='M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5V5.5Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
@@ -96,7 +103,10 @@ const PLATFORM_NAV: TNavGroup[] = [
     },
     {
         label: 'Intelligence',
-        items: [{ id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon }],
+        items: [
+            { id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon },
+            { id: 'trading-tools', label: 'Trading Tools', tab: 6, icon: ToolsIcon },
+        ],
     },
     {
         label: 'Performance',
