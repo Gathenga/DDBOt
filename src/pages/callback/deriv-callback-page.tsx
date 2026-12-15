@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { api_base } from '@/external/bot-skeleton';
 import {
     formatAccountBalance,
     getOAuthSession,
@@ -70,7 +71,11 @@ const DerivOAuthCallbackPage = () => {
 
     const selectAccount = useCallback((account: TDerivOAuthAccount) => {
         const next = setActiveOAuthAccount(account.account_id);
-        if (next) setSession(next);
+        if (next) {
+            setSession(next);
+            // If the app connection is already open, move it to this account.
+            if (api_base.api) api_base.init(true);
+        }
     }, []);
 
     return (
@@ -148,9 +153,9 @@ const DerivOAuthCallbackPage = () => {
                         </ul>
 
                         <p className='deriv-callback__notice'>
-                            This is a real Deriv sign-in. The trading engine in this build still uses Deriv's
-                            older WebSocket login. Trading stays off until that engine uses the new Deriv API.
-                            No trades were placed.
+                            This is a real Deriv sign-in. Open the app to connect the trading tools to your
+                            selected account with Deriv's Options API. The app never places a trade without
+                            your confirmation.
                         </p>
 
                         <div className='deriv-callback__actions'>

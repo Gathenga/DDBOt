@@ -10,6 +10,9 @@ import { useOauth2 } from '@/hooks/auth/useOauth2';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import useTMB from '@/hooks/useTMB';
+import { getOAuthSession } from '@/utils/deriv-oauth';
+import { buildOAuthAllAccountsBalance } from '@/utils/deriv-options';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { TLandingCompany, TSocketResponseData } from '@/types/api-types';
 import { useTranslations } from '@deriv-com/translations';
 
@@ -33,6 +36,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     const timeInterval = useRef<NodeJS.Timeout | null>(null);
     const msg_listener = useRef<{ unsubscribe: () => void } | null>(null);
     const { client, common } = useStore() ?? {};
+    const is_options_api = !getOAuthConfig().is_legacy_app;
 
     const { currentLang } = useTranslations();
 
@@ -76,6 +80,21 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
         }
     }, [accountList, activeAccount, activeLoginid, client]);
 
+    // The OAuth account list and its real balances come from the REST API.
+    // Seed the store so all screens show the active account's real values.
+    useEffect(() => {
+        if (!is_options_api || !client || !isAuthorized) return;
+        const session = getOAuthSession();
+        if (!session) return;
+        const balances = buildOAuthAllAccountsBalance(session);
+        client.setAllAccountsBalance(balances as never);
+        const active = balances.accounts[activeLoginid];
+        if (active) {
+            client.setBalance(active.balance.toFixed(getDecimalPlaces(active.currency)));
+            client.setCurrency(active.currency);
+        }
+    }, [is_options_api, client, isAuthorized, activeLoginid, accountList]);
+
     useEffect(() => {
         initFormErrorMessages(FORM_ERROR_MESSAGES());
 
@@ -112,7 +131,7 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
 
         // Only setup the interval if the connection is open and we have access to the API
         if (client && connectionStatus === CONNECTION_STATUS.OPENED && api_base?.api) {
-            if (!appInitialization.current) {
+            if (!appInitialization.current && !is_options_api) {
                 appInitialization.current = true;
                 api_base.api?.websiteStatus().then((res: TSocketResponseData<'website_status'>) => {
                     client.setWebsiteStatus(res.website_status);
@@ -154,7 +173,23 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
                 if (balance?.accounts) {
                     client.setAllAccountsBalance(balance);
                 } else if (balance?.loginid) {
-                    if (!client?.all_accounts_balance?.accounts || !balance?.loginid) return;
+                    if (!client?.all_accounts_balance?.accounts) {
+                        if (!balance?.loginid) return;
+                        client.setAllAccountsBalance({
+                            balance: balance.balance,
+                            currency: balance.currency,
+                            loginid: balance.loginid,
+                            accounts: {
+                                [balance.loginid]: {
+                                    balance: balance.balance,
+                                    currency: balance.currency,
+                                    loginid: balance.loginid,
+                                    id: balance.loginid,
+                                },
+                            },
+                        } as never);
+                        return;
+                    }
                     const accounts = { ...client.all_accounts_balance.accounts };
                     const currentLoggedInBalance = { ...accounts[balance.loginid] };
                     currentLoggedInBalance.balance = balance.balance;
@@ -187,7 +222,9 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     }, [connectionStatus, handleMessages, isAuthorizing, isAuthorized, client]);
 
     useEffect(() => {
-        if (!isAuthorizing && isAuthorized && !accountInitialization.current && client) {
+        // The new Options API has no get_settings, landing_company or
+        // get_account_status messages. Skip these legacy-only calls there.
+        if (!is_options_api && !isAuthorizing && isAuthorized && !accountInitialization.current && client) {
             accountInitialization.current = true;
             api_base.api.getSettings().then((settingRes: TSocketResponseData<'get_settings'>) => {
                 client?.setAccountSettings(settingRes.get_settings);

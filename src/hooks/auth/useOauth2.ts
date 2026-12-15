@@ -6,7 +6,8 @@ import { handleOidcAuthFailure } from '@/utils/auth-utils';
 import { Analytics } from '@deriv-com/analytics';
 import { OAuth2Logout, requestOidcAuthentication } from '@deriv-com/auth-client';
 import { getOAuthConfig, getOAuthRedirectUri, syncLegacyOAuthAppId } from '@/utils/oauth-config';
-import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
+import { signOutDerivOAuth, startDerivOAuthLogin } from '@/utils/deriv-oauth';
+import { api_base } from '@/external/bot-skeleton';
 
 /**
  * Provides an object with properties: `oAuthLogout`, `retriggerOAuth2Login`, and `isSingleLoggingIn`.
@@ -58,6 +59,25 @@ export const useOauth2 = ({
     }, [isClientAccountsPopulated, loggedState, isSilentLoginExcluded]);
 
     const logoutHandler = async () => {
+        if (!getOAuthConfig().is_legacy_app) {
+            // New Deriv OAuth 2.0 app: close the trading socket, revoke the
+            // token, clear the session and return to the signed-out app.
+            client?.setIsLoggingOut(true);
+            api_base.disconnectOptionsConnection?.();
+            try {
+                await signOutDerivOAuth();
+            } catch {
+                // The local session is cleared even when the revoke call fails.
+            }
+            await client?.logout().catch(error => {
+                console.error('Error during sign-out:', error);
+            });
+            Analytics.reset();
+            if (window.location.pathname !== '/callback') {
+                window.location.replace('/');
+            }
+            return;
+        }
         syncLegacyOAuthAppId();
         client?.setIsLoggingOut(true);
         try {

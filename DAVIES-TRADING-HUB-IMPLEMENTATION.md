@@ -1041,6 +1041,103 @@ token exchange, add a small backend endpoint and keep the secret there.
 - Known blockers: Deriv WebSocket HTTP 520 and blocked exchange-rate requests in this
   sandbox. Both show honest error states.
 
+### Phase 14 — Deriv Options API OAuth-to-WebSocket integration (code done, live login untested)
+
+#### Files changed
+
+- `src/utils/deriv-options.ts` (new): Options API constants, OTP URL request,
+  request/response normaliser, wrapped socket, OAuth account/balance builders.
+- `src/utils/__tests__/deriv-options.spec.ts` (new): unit tests for the adapter.
+- `src/external/bot-skeleton/services/api/api-base.ts`: options mode connection,
+  OTP reconnect, heartbeat, account switch, single shared socket, legacy path kept.
+- `src/external/bot-skeleton/services/api/appId.js`: `generateOptionsApiInstance`.
+- `src/external/bot-skeleton/services/api/chart-api.js`: `attach(api)` uses the shared socket.
+- `src/external/bot-skeleton/services/api/account-limits.js`: skips
+  `landing_company_details` in options mode (the new API has no such message).
+- `src/app/CoreStoreProvider.tsx`, `src/app/App.tsx`: OAuth balance seed, skip
+  legacy-only calls in options mode.
+- `src/stores/client-store.ts`, `src/hooks/auth/useOauth2.ts`: options logout closes the
+  socket and does not call the legacy `logout`.
+- `src/components/layout/header/account-switcher.tsx`: OAuth account switch reconnects
+  with a fresh OTP and resets account data.
+- `src/pages/callback/deriv-callback-page.tsx`: reconnect on account select, updated notice.
+- `src/pages/chart/chart-centre/chart-utils.ts`: accepts `exchange_is_open: 1`.
+
+#### WebSocket architecture
+
+- One `DerivAPIBasic` socket per page in options mode. The public socket is
+  `wss://api.derivws.com/trading/v1/options/ws/public`. Logged-in accounts use a fresh
+  one-time-password URL from `POST /trading/v1/options/accounts/{accountId}/otp`.
+- Legacy numeric app IDs still use the old WebSocket path, unchanged.
+- The adapter maps old request/response fields so existing modules (trading engine,
+  bot blocks, tools, scanners, journal, charts, SmartCharts) reuse one connection:
+  - request: proposal `symbol` -> `underlying_symbol`, buy parameters, balance account removal.
+  - response: active symbols (`symbol`, `pip`, display names, subgroup name),
+    contracts_for (`barrier_category`, `start_type`), proposal (`contract_type`,
+    `symbol`, `passthrough`), proposal_open_contract (`symbol`, `loginid`, entry/exit
+    spots, boolean flags), transaction `symbol`, trading_times `symbol` and default
+    `events`/`trading_days` arrays (SmartCharts requires them), candles/history `pip`.
+- Reconnect uses backoff, a new OTP for logged-in accounts, a 30 s heartbeat, one
+  subscription per channel, and closes on logout/account switch. No token is logged or
+  placed in a URL by this app.
+
+#### OAuth security
+
+- PKCE public-client code exchange stays in the browser. No client secret exists in
+  browser code. Official Deriv guidance recommends a backend code exchange; this static
+  app has no backend, so this remains a known architectural limit.
+- Access token stays in `sessionStorage`; the account list holds `token: ''`; no token in
+  `localStorage`, URLs or logs.
+- Callback state is validated. Session expiry (401/403 from OTP) signs out cleanly.
+
+#### Account and trading integration
+
+- OAuth session seeds account list, active account, currency, balance, client accounts and
+  `all_accounts_balance`. Account switch calls OTP again and re-seeds data; no mixing.
+- Balance, transaction, proposal and proposal_open_contract streams use the shared socket.
+- Bot Builder filters contract types from `contracts_for`, durations from the same response.
+- Login, purchase, sell, restrictions and confirmation rules were not changed. No trade
+  runs without the user pressing Run/Purchase.
+
+#### Tests and build
+
+- Jest: 274 tests in 27 suites, all pass (27 adapter tests, incl. 2 new).
+- TypeScript: 681 errors, same baseline. No new error in changed files.
+- Production build: `npx rsbuild build` exits 0.
+- Browser checks at 1440, 960 and 390 px: no horizontal overflow, Connected status shown.
+
+#### Live verification (public/unauthenticated data only)
+
+Verified in the browser on the preview host:
+
+- One Options public WebSocket; no legacy blue.derivws socket.
+- Dashboard: Connected, 24 markets, live prices.
+- Analysis Tool D-Circles: real ticks, sample size 500, real period and digit distribution.
+- Trading Tools: Connected, live market list.
+- Charts: 95 markets, real ticks_history data drawn in SmartCharts, live last tick with
+  real timestamp, no map/translate errors after the trading_times defaults.
+- Bot Builder: real market, trade type (Up/Down), contract type (Both) and duration (Ticks).
+- Node WebSocket checks: active_symbols (95), ticks_history (ticks/candles), ticks stream,
+  contracts_for (65), proposal with `underlying_symbol` (real ask_price/payout/subscription),
+  ping. OTP endpoint without a valid token returns HTTP 401.
+
+Not verified live (no user credentials and no permitted test purchase):
+
+- Real OAuth login, authorization code exchange, callback on the registered host,
+  account retrieval, account selection, logout, session expiry, reconnect with OTP.
+- Authenticated message shapes and behaviour: balance stream, transaction, authenticated
+  proposal/buy/sell, proposal_open_contract updates, account switch, bot start/stop in a
+  real account, journal capture of real trades, PnL and balance changes.
+- Real demo-account test purchase (needs explicit user confirmation).
+
+#### Remaining blockers
+
+- No backend for token exchange; Deriv recommends one.
+- Registered callback host (`25pmonfvu1-3000.agent37.app`) differs from the preview host, so a
+  login started on the preview host fails the state check on return.
+- Live authenticated checks need real Deriv credentials and an approved test purchase.
+- Unrelated existing console error: Google Drive client ID is not configured.
+
 ---
 
 ## 3. Known limits found in Phase 0

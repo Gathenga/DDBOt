@@ -3,6 +3,7 @@ import { ContentFlag, isEmptyObject } from '@/components/shared';
 import { isEuCountry, isMultipliersOnly, isOptionsBlocked } from '@/components/shared/common/utility';
 import { removeCookies } from '@/components/shared/utils/storage/storage';
 import { api_base } from '@/external/bot-skeleton';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import {
     authData$,
     setAccountList,
@@ -381,6 +382,13 @@ export default class ClientStore {
                 window.location.replace('/');
             }
         };
+        // The new Options API has no logout message. Sign-out closes the
+        // socket, revokes the OAuth token and clears the session.
+        if (!getOAuthConfig().is_legacy_app) {
+            api_base.disconnectOptionsConnection?.();
+            return Promise.resolve();
+        }
+
         return api_base?.api
             ?.logout()
             .then(() => {

@@ -55,7 +55,7 @@ export const normaliseMarkets = (active_symbols: unknown[] | null | undefined): 
                 market,
                 market_label: marketLabel(market),
                 submarket: String(item.submarket ?? ''),
-                is_open: item.exchange_is_open === true,
+                is_open: item.exchange_is_open === true || item.exchange_is_open === 1,
                 pip: Number(item.pip ?? 0),
             };
         })

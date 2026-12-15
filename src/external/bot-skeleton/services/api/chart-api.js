@@ -19,10 +19,23 @@ class ChartAPI {
         this.getTime();
     };
 
+    /**
+     * Share the single app connection. Used when the owner's new Deriv API
+     * app is active, so the charts do not open a second WebSocket.
+     */
+    attach(api) {
+        this.api = api;
+        this.getTime();
+    }
+
     getTime() {
         if (!this.time_interval) {
             this.time_interval = setInterval(() => {
-                this.api.send({ time: 1 });
+                try {
+                    this.api?.send({ time: 1 });
+                } catch {
+                    // The socket may be closed. The app connection layer reconnects.
+                }
             }, 30000);
         }
     }

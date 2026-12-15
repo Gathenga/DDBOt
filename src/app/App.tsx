@@ -13,6 +13,7 @@ import CallbackPage from '@/pages/callback';
 import Endpoint from '@/pages/endpoint';
 import { initJournalCapture } from '@/pages/trading-journal/journal-capture';
 import { useInvalidTokenHandler } from '@/hooks/useInvalidTokenHandler';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { TAuthData } from '@/types/api-types';
 import { initializeI18n, localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
@@ -93,6 +94,9 @@ function App() {
     }, []);
 
     React.useEffect(() => {
+        // The new OAuth flow keeps its session in sessionStorage and writes
+        // no token to local accountsList/clientAccounts. Skip this legacy step.
+        if (!getOAuthConfig().is_legacy_app) return;
         const accounts_list = localStorage.getItem('accountsList');
         const client_accounts = localStorage.getItem('clientAccounts');
         const url_params = new URLSearchParams(window.location.search);

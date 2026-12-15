@@ -8,6 +8,8 @@ import { api_base } from '@/external/bot-skeleton';
 import { useOauth2 } from '@/hooks/auth/useOauth2';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { setActiveOAuthAccount } from '@/utils/deriv-oauth';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { waitForDomElement } from '@/utils/dom-observer';
 import { Analytics } from '@deriv-com/analytics';
 import { localize } from '@deriv-com/translations';
@@ -132,11 +134,31 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     }, [modifiedAccountList]);
 
     const modifiedVRTCRAccountList = useMemo(() => {
-        return modifiedAccountList?.filter(account => account?.loginid?.includes('VRT')) ?? [];
+        return (
+            modifiedAccountList?.filter(account => account?.isVirtual || account?.loginid?.includes('VRT')) ?? []
+        );
     }, [modifiedAccountList]);
 
     const switchAccount = async (loginId: number) => {
         if (loginId.toString() === activeAccount?.loginid) return;
+
+        if (!getOAuthConfig().is_legacy_app) {
+            // New Deriv OAuth app: change the active account in the session,
+            // then open a fresh one-time-password socket for that account.
+            const next = setActiveOAuthAccount(loginId.toString());
+            if (!next) return;
+            await api_base?.init(true);
+            const selected = modifiedAccountList?.find(acc => acc.loginid === loginId.toString());
+            if (selected) {
+                const account_param = selected.isVirtual ? 'demo' : selected.currency;
+                const search_params = new URLSearchParams(window.location.search);
+                search_params.set('account', account_param);
+                sessionStorage.setItem('query_param_currency', account_param);
+                window.history.pushState({}, '', `${window.location.pathname}?${search_params.toString()}`);
+            }
+            return;
+        }
+
         const account_list = JSON.parse(localStorage.getItem('accountsList') ?? '{}');
         const token = account_list[loginId];
         if (!token) return;

@@ -1,5 +1,6 @@
 import { getAppId, getSocketURL } from '@/components/shared';
 import { website_name } from '@/utils/site-config';
+import { createOptionsSocket } from '@/utils/deriv-options';
 import DerivAPIBasic from '@deriv/deriv-api/dist/DerivAPIBasic';
 import { getInitialLanguage } from '@deriv-com/translations';
 import APIMiddleware from './api-middleware';
@@ -14,6 +15,20 @@ export const generateDerivApiInstance = () => {
         middleware: new APIMiddleware({}),
     });
     return deriv_api;
+};
+
+/**
+ * Create the Deriv API client for the new Options WebSocket. The URL is either
+ * the public market-data socket or a one-time-password URL from the OTP
+ * endpoint. Requests and responses are adapted to the existing message shape.
+ */
+export const generateOptionsApiInstance = ws_url => {
+    const raw_socket = new WebSocket(ws_url);
+    const deriv_socket = createOptionsSocket(raw_socket);
+    return new DerivAPIBasic({
+        connection: deriv_socket,
+        middleware: new APIMiddleware({}),
+    });
 };
 
 export const getLoginId = () => {
