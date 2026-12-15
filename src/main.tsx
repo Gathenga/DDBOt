@@ -2,7 +2,11 @@ import ReactDOM from 'react-dom/client';
 import { AuthWrapper } from './app/AuthWrapper';
 import { AnalyticsInitializer } from './utils/analytics';
 import { registerPWA } from './utils/pwa-utils';
+import { syncLegacyOAuthAppId } from './utils/oauth-config';
 import './styles/index.scss';
+
+// Let the official Deriv OIDC client use the configured legacy app id.
+syncLegacyOAuthAppId();
 
 AnalyticsInitializer();
 registerPWA()

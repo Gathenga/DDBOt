@@ -3,7 +3,8 @@ import clsx from 'clsx';
 import { observer } from 'mobx-react-lite';
 import PWAInstallButton from '@/components/pwa-install-button';
 import { generateOAuthURL, standalone_routes } from '@/components/shared';
-import { getOAuthRedirectUri } from '@/utils/oauth-config';
+import { getOAuthConfig, getOAuthRedirectUri } from '@/utils/oauth-config';
+import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
 import Button from '@/components/shared_ui/button';
 import useActiveAccount from '@/hooks/api/account/useActiveAccount';
 import { useOauth2 } from '@/hooks/auth/useOauth2';
@@ -171,27 +172,33 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
                                 currency || sessionStorage.getItem('query_param_currency') || 'USD';
 
                             try {
-                                // First, explicitly wait for TMB status to be determined
-                                const tmbEnabled = await isTmbEnabled();
+                                const oauth_config = getOAuthConfig();
+                                // TMB (single sign-on) belongs to the legacy Deriv app flow only.
+                                const tmbEnabled = oauth_config.is_legacy_app ? await isTmbEnabled() : false;
                                 // Now use the result of the explicit check
                                 if (tmbEnabled) {
                                     await onRenderTMBCheck(true); // Pass true to indicate it's from login button
                                 } else {
-                                    // Always use OIDC if TMB is not enabled
-                                    try {
-                                        await requestOidcAuthentication({
-                                            redirectCallbackUri: getOAuthRedirectUri(),
-                                            ...(query_param_currency
-                                                ? {
-                                                      state: {
-                                                          account: query_param_currency,
-                                                      },
-                                                  }
-                                                : {}),
-                                        });
-                                    } catch (err) {
-                                        handleOidcAuthFailure(err);
-                                        window.location.replace(generateOAuthURL());
+                                    if (oauth_config.is_legacy_app) {
+                                        // Legacy (numeric) app id: Deriv's older OIDC login.
+                                        try {
+                                            await requestOidcAuthentication({
+                                                redirectCallbackUri: getOAuthRedirectUri(),
+                                                ...(query_param_currency
+                                                    ? {
+                                                          state: {
+                                                              account: query_param_currency,
+                                                          },
+                                                      }
+                                                    : {}),
+                                            });
+                                        } catch (err) {
+                                            handleOidcAuthFailure(err);
+                                            window.location.replace(generateOAuthURL());
+                                        }
+                                    } else {
+                                        // New Deriv API app id: OAuth 2.0 with PKCE.
+                                        await startDerivOAuthLogin({ account: query_param_currency });
                                     }
                                 }
                             } catch (error) {

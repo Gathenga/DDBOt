@@ -12,6 +12,7 @@ import AppearancePanel from '@/appearance/appearance-panel';
 import CallbackPage from '@/pages/callback';
 import Endpoint from '@/pages/endpoint';
 import { initJournalCapture } from '@/pages/trading-journal/journal-capture';
+import { useInvalidTokenHandler } from '@/hooks/useInvalidTokenHandler';
 import { TAuthData } from '@/types/api-types';
 import { initializeI18n, localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
@@ -67,6 +68,10 @@ const router = createBrowserRouter(
 );
 
 function App() {
+    // Listen for InvalidToken events from the API layer and start the
+    // configured sign-in again. The handler never stores or logs a token.
+    useInvalidTokenHandler();
+
     React.useEffect(() => {
         // One journal capture for the app. It reuses the existing Deriv socket.
         initJournalCapture();

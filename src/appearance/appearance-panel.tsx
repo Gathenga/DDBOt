@@ -266,10 +266,21 @@ const AppearancePanel = () => {
                                 <p className='appearance-panel__subhint'>
                                     Deriv OAuth is {oauth.configured ? 'configured for this build.' : 'not configured for this build.'}
                                 </p>
+                                <p className='appearance-panel__subhint'>
+                                    Application type:{' '}
+                                    {oauth.is_legacy_app
+                                        ? 'legacy Deriv OIDC app'
+                                        : 'Deriv API OAuth 2.0 app (PKCE)'}
+                                </p>
                                 <p className='appearance-panel__subhint'>Callback URL: {oauth.redirect_uri}</p>
                                 {oauth.problems.map(problem => (
                                     <p className='appearance-panel__notice' key={problem}>
                                         {problem}
+                                    </p>
+                                ))}
+                                {oauth.warnings.map(warning => (
+                                    <p className='appearance-panel__notice' key={warning}>
+                                        {warning}
                                     </p>
                                 ))}
                                 <p className='appearance-panel__subhint'>

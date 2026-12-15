@@ -24,8 +24,9 @@ Items are marked **verified** only when they were seen working in a browser.
 Copy these into your environment (or `.env` if your host loads one):
 
 ```
-DERIV_APP_ID=            # your registered Deriv OAuth / API app id. Empty = use the built-in id
+DERIV_APP_ID=            # your registered Deriv application id. Empty = use the built-in id
 DERIV_REDIRECT_URI=      # exact callback URL registered for that app. Empty = <origin>/callback
+DERIV_WS_APP_ID=         # optional numeric app id for the legacy WebSocket connection
 TRANSLATIONS_CDN_URL=    # optional, translation hosting
 R2_PROJECT_NAME=         # optional
 CROWDIN_BRANCH_NAME=     # optional
@@ -36,7 +37,22 @@ nothing breaks. When it is set, it is used for the WebSocket connection.
 
 `DERIV_REDIRECT_URI` is new in Phase 12. It must match the callback URL in the Deriv
 application settings exactly, including the scheme and the trailing path. When it is empty,
-the app uses `<current origin>/callback`, which is the old behaviour.
+the app uses `<current origin>/callback`, which is the old behaviour. The path must be
+`/callback`. The appearance panel shows a warning when the callback host is not the host of
+the page that is open.
+
+Two application types are supported:
+
+- Digits only (`65555`): legacy Deriv app. Login uses the old Deriv OIDC client and the
+  legacy WebSocket `authorize` call. TMB single sign-on stays active for this type.
+- Letters and digits (`35eTzf6avhXdXL8mYjJQE`): new Deriv API OAuth 2.0 app. Login uses
+  `https://auth.deriv.com/oauth2/auth` with PKCE (S256), state and the scopes
+  `trade account_manage`. The callback exchanges the code at
+  `https://auth.deriv.com/oauth2/token` and reads the accounts from
+  `https://api.derivws.com/trading/v1/options/accounts` with a Bearer token.
+
+A new-style app id is never sent to the legacy WebSocket API. Set `DERIV_WS_APP_ID` to a
+numeric id only when you need a specific legacy WebSocket app id.
 
 ---
 
@@ -964,9 +980,52 @@ token exchange, add a small backend endpoint and keep the secret there.
 4. Set `DERIV_REDIRECT_URI` to the same callback URL.
 5. Rebuild and test login, logout, account switch and an expired session.
 
-**Not verified:** no real Deriv login. No application ID or redirect URI was supplied, so the
-live OAuth test is pending owner credentials. The configuration checks are covered by unit
-tests.
+**Configured application (owner supplied)**
+
+- `DERIV_APP_ID=35eTzf6avhXdXL8mYjJQE` in `.env` (local, not committed).
+- `DERIV_REDIRECT_URI=https://25pmonfvu1-3000.agent37.app/callback` in `.env`.
+- `.env.example` documents both values and the optional `DERIV_WS_APP_ID`.
+- The app type is "Deriv API OAuth 2.0 app (PKCE)". TMB single sign-on is skipped for this
+  type because TMB belongs to the legacy Deriv login.
+- Login URL verified with a real request to Deriv: `auth.deriv.com/oauth2/auth` received
+  `response_type=code`, the registered `client_id`, the registered `redirect_uri`, scope
+  `trade account_manage`, a 32-character state and an S256 challenge. The official Deriv
+  login page opened.
+- Deriv answers a wrong `redirect_uri` or unknown `client_id` with an error, and accepts
+  the configured pair. A preflight and a test token POST show CORS is open for the
+  configured origin; a fake code returns `invalid_grant`, as expected.
+- The callback route checks `error`, verifies `state`, exchanges the code, removes the
+  one-time verifier and state, and keeps the session only in `sessionStorage` (never in
+  `localStorage`, a URL or a log). The callback page shows the accounts, lets the user pick
+  the active account and sign out (token revoke + session clear).
+- The old legacy callback redirected to `<origin>bot/?account=...` without a slash. It now
+  goes to `<origin>/?account=...`.
+- The configured app id is written to `config.app_id` before the official legacy OIDC
+  client runs, but only for numeric ids.
+
+**Moving to the permanent domain**
+
+1. Register `https://your-domain/callback` in the Deriv application settings.
+2. Set `DERIV_REDIRECT_URI=https://your-domain/callback` in the build environment (and
+   `DERIV_APP_ID` if it changes), then rebuild and redeploy.
+3. Open the app on that same domain. A callback host that differs from the page host makes
+   the state check fail. The appearance panel shows this as a warning.
+
+**Current limits (not verified)**
+
+- No real Deriv login was done, because no Deriv account credentials were used. The
+  success screen and account switch were checked only with a synthetic session, not a real
+  token. Sign-out against the real revoke endpoint is untested.
+- The trading engine (bots, contracts, balance, account header) still uses Deriv's older
+  WebSocket login. A new-style Deriv API access token cannot start that session. The
+  callback page says this clearly. Trading with this app needs a later migration to the
+  new Deriv API OTP WebSocket and (as Deriv recommends) a small backend for the code
+  exchange.
+- The current Freebuff preview host is `pv-29bfab0bf640-a37l-aa373ecd-7eae-44f2-8428-c05d3b962dd5.freebuff.site`.
+  The registered callback is on `25pmonfvu1-3000.agent37.app`. The hosts differ, so a login
+  started on the preview host returns to the registered host and the state check fails.
+  Register a callback URL on the host that you open, or open the app from the registered
+  host.
 
 ### Phase 13 — Quality assurance and cleanup (done, partly verified)
 

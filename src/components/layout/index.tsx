@@ -9,6 +9,7 @@ import { useOfflineDetection } from '@/hooks/useOfflineDetection';
 import { useStore } from '@/hooks/useStore';
 import useTMB from '@/hooks/useTMB';
 import { handleOidcAuthFailure } from '@/utils/auth-utils';
+import { getOAuthConfig, getOAuthRedirectUri } from '@/utils/oauth-config';
 import { requestOidcAuthentication } from '@deriv-com/auth-client';
 import { useDevice } from '@deriv-com/ui';
 import { crypto_currencies_display_order, fiat_currencies_display_order } from '../shared';
@@ -154,14 +155,14 @@ const Layout = observer(() => {
         // Create an async IIFE to handle authentication
         (async () => {
             try {
-                // First, explicitly wait for TMB status to be determined
-                // This ensures we have the correct TMB status before proceeding
-                const tmbEnabled = await isTmbEnabled();
+                const oauth_config = getOAuthConfig();
+                // TMB (single sign-on) belongs to the legacy Deriv app flow only.
+                const tmbEnabled = oauth_config.is_legacy_app ? await isTmbEnabled() : false;
 
                 // Now use the result of the explicit check
                 if (tmbEnabled) {
                     await onRenderTMBCheck();
-                } else if (shouldAuthenticate) {
+                } else if (shouldAuthenticate && oauth_config.is_legacy_app) {
                     const query_param_currency = currency || sessionStorage.getItem('query_param_currency') || 'USD';
 
                     // Make sure we have the currency in session storage before redirecting
@@ -170,7 +171,7 @@ const Layout = observer(() => {
                     }
                     try {
                         await requestOidcAuthentication({
-                            redirectCallbackUri: `${window.location.origin}/callback`,
+                            redirectCallbackUri: getOAuthRedirectUri(),
                             ...(query_param_currency
                                 ? {
                                       state: {

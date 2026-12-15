@@ -4,8 +4,10 @@ import { generateDerivApiInstance } from '@/external/bot-skeleton/services/api/a
 import { observer as globalObserver } from '@/external/bot-skeleton/utils/observer';
 import useTMB from '@/hooks/useTMB';
 import { clearAuthData } from '@/utils/auth-utils';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { Callback } from '@deriv-com/auth-client';
 import { Button } from '@deriv-com/ui';
+import DerivOAuthCallbackPage from './deriv-callback-page';
 
 /**
  * Gets the selected currency or falls back to appropriate defaults
@@ -30,7 +32,7 @@ const getSelectedCurrency = (
     return firstAccountCurrency || 'USD';
 };
 
-const CallbackPage = () => {
+const LegacyCallbackPage = () => {
     return (
         <Callback
             onSignInSuccess={async (tokens: Record<string, string>, rawState: unknown) => {
@@ -102,7 +104,9 @@ const CallbackPage = () => {
                 // Determine the appropriate currency to use
                 const selected_currency = getSelectedCurrency(tokens, clientAccounts, state);
 
-                window.location.replace(window.location.origin + `bot/?account=${selected_currency}`);
+                window.location.replace(
+                    `${window.location.origin}/?account=${encodeURIComponent(selected_currency)}`
+                );
             }}
             renderReturnButton={() => {
                 return (
@@ -118,6 +122,13 @@ const CallbackPage = () => {
             }}
         />
     );
+};
+
+const CallbackPage = () => {
+    // Legacy (numeric) app ids use Deriv's older OIDC login and the existing
+    // auth-client callback. New-style app ids use Deriv OAuth 2.0 with PKCE.
+    if (getOAuthConfig().is_legacy_app) return <LegacyCallbackPage />;
+    return <DerivOAuthCallbackPage />;
 };
 
 export default CallbackPage;

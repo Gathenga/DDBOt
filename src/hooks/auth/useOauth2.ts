@@ -5,7 +5,8 @@ import RootStore from '@/stores/root-store';
 import { handleOidcAuthFailure } from '@/utils/auth-utils';
 import { Analytics } from '@deriv-com/analytics';
 import { OAuth2Logout, requestOidcAuthentication } from '@deriv-com/auth-client';
-import { getOAuthRedirectUri } from '@/utils/oauth-config';
+import { getOAuthConfig, getOAuthRedirectUri, syncLegacyOAuthAppId } from '@/utils/oauth-config';
+import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
 
 /**
  * Provides an object with properties: `oAuthLogout`, `retriggerOAuth2Login`, and `isSingleLoggingIn`.
@@ -57,6 +58,7 @@ export const useOauth2 = ({
     }, [isClientAccountsPopulated, loggedState, isSilentLoginExcluded]);
 
     const logoutHandler = async () => {
+        syncLegacyOAuthAppId();
         client?.setIsLoggingOut(true);
         try {
             await OAuth2Logout({
@@ -79,6 +81,16 @@ export const useOauth2 = ({
         }
     };
     const retriggerOAuth2Login = async () => {
+        if (!getOAuthConfig().is_legacy_app) {
+            try {
+                await startDerivOAuthLogin();
+            } catch (error) {
+                // eslint-disable-next-line no-console
+                console.error(error);
+            }
+            return;
+        }
+        syncLegacyOAuthAppId();
         try {
             await requestOidcAuthentication({
                 redirectCallbackUri: getOAuthRedirectUri(),

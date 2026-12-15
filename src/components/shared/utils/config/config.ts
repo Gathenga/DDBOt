@@ -80,16 +80,23 @@ export const getDefaultAppIdAndUrl = () => {
 
 // Set at build time with the DERIV_APP_ID environment variable.
 // This lets the owner use their own registered Deriv application later.
+// A numeric value is a legacy application and is used for the WebSocket
+// connection. A new-style (alphanumeric) value is the Deriv OAuth client id
+// and must not be sent to the legacy WebSocket API.
 const env_app_id = process.env.DERIV_APP_ID;
+const env_ws_app_id = process.env.DERIV_WS_APP_ID;
+const is_numeric_app_id = (value: string | null | undefined): value is string => !!value && /^[0-9]+$/.test(value);
 
 export const getAppId = () => {
     let app_id = null;
     const config_app_id = window.localStorage.getItem('config.app_id');
     const current_domain = getCurrentProductionDomain() ?? '';
 
-    if (env_app_id) {
+    if (is_numeric_app_id(env_ws_app_id)) {
+        app_id = env_ws_app_id;
+    } else if (is_numeric_app_id(env_app_id)) {
         app_id = env_app_id;
-    } else if (config_app_id) {
+    } else if (is_numeric_app_id(config_app_id)) {
         app_id = config_app_id;
     } else if (isStaging()) {
         app_id = APP_IDS.STAGING;

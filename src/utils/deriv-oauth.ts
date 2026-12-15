@@ -1,0 +1,327 @@
+/**
+ * Deriv OAuth 2.0 Authorization Code flow with PKCE for new-style Deriv API
+ * applications (client_id from developers.deriv.com, auth.deriv.com).
+ *
+ * Flow:
+ *   1. startDerivOAuthLogin(): create PKCE verifier + state, save them in
+ *      sessionStorage, go to https://auth.deriv.com/oauth2/auth.
+ *   2. Deriv returns to the registered callback URL with ?code=...&state=...
+ *   3. handleOAuthCallback(): verify state, exchange the code for an access
+ *      token, read the account list, keep the session in sessionStorage.
+ *
+ * The access token is never put in a URL, never logged and never written to
+ * localStorage. It is cleared on sign-out and when the tab closes.
+ * Deriv recommends a backend for the code exchange in production. This app has
+ * no backend, so the exchange happens here with PKCE as a public client.
+ */
+import { getOAuthConfig, TOAuthConfig } from './oauth-config';
+
+const VERIFIER_KEY = 'davies-deriv-oauth-verifier';
+const STATE_KEY = 'davies-deriv-oauth-state';
+const ACCOUNT_KEY = 'davies-deriv-oauth-account';
+const SESSION_KEY = 'davies-deriv-oauth-session';
+
+export type TDerivOAuthAccount = {
+    account_id: string;
+    balance: number;
+    currency: string;
+    group: string;
+    status: string;
+    account_type: string;
+};
+
+export type TDerivOAuthSession = {
+    access_token: string;
+    expires_at: number;
+    accounts: TDerivOAuthAccount[];
+    active_account_id: string;
+};
+
+export type TOAuthCallbackResult =
+    | { ok: true; session: TDerivOAuthSession }
+    | { ok: false; message: string };
+
+type TFetch = typeof fetch;
+
+type TOAuthDeps = {
+    fetchImpl?: TFetch;
+    config?: TOAuthConfig;
+    storage?: Storage;
+    now?: () => number;
+};
+
+const getStorage = (storage?: Storage): Storage => storage ?? window.sessionStorage;
+
+const to_base64url = (bytes: Uint8Array): string => {
+    let binary = '';
+    bytes.forEach(byte => {
+        binary += String.fromCharCode(byte);
+    });
+    return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+};
+
+export const createCodeVerifier = (): string => {
+    const bytes = new Uint8Array(64);
+    window.crypto.getRandomValues(bytes);
+    return to_base64url(bytes);
+};
+
+export const createOAuthState = (): string => {
+    const bytes = new Uint8Array(24);
+    window.crypto.getRandomValues(bytes);
+    return to_base64url(bytes);
+};
+
+export const createCodeChallenge = async (verifier: string): Promise<string> => {
+    const subtle = window.crypto?.subtle;
+    if (!subtle) {
+        throw new Error('Sign-in needs a secure browser connection (HTTPS).');
+    }
+    const digest = await subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return to_base64url(new Uint8Array(digest));
+};
+
+export const buildOAuthLoginUrl = (config: TOAuthConfig, state: string, challenge: string): string => {
+    const url = new URL(config.authorize_endpoint);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('client_id', config.app_id);
+    url.searchParams.set('redirect_uri', config.redirect_uri);
+    url.searchParams.set('scope', config.scope);
+    url.searchParams.set('state', state);
+    url.searchParams.set('code_challenge', challenge);
+    url.searchParams.set('code_challenge_method', 'S256');
+    return url.toString();
+};
+
+export const startDerivOAuthLogin = async (options: {
+    account?: string;
+    storage?: Storage;
+    config?: TOAuthConfig;
+} = {}): Promise<void> => {
+    const config = options.config ?? getOAuthConfig();
+    if (!config.configured) {
+        throw new Error(config.problems.join(' '));
+    }
+    const storage = getStorage(options.storage);
+    const verifier = createCodeVerifier();
+    const state = createOAuthState();
+    const challenge = await createCodeChallenge(verifier);
+
+    storage.setItem(VERIFIER_KEY, verifier);
+    storage.setItem(STATE_KEY, state);
+    if (options.account) storage.setItem(ACCOUNT_KEY, options.account);
+
+    window.location.assign(buildOAuthLoginUrl(config, state, challenge));
+};
+
+type TTokenResponse = {
+    access_token?: string;
+    expires_in?: number;
+    error?: string;
+    error_description?: string;
+};
+
+const exchangeCode = async (
+    config: TOAuthConfig,
+    code: string,
+    verifier: string,
+    fetchImpl: TFetch
+): Promise<{ access_token: string; expires_in: number }> => {
+    const response = await fetchImpl(config.token_endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+            grant_type: 'authorization_code',
+            client_id: config.app_id,
+            code,
+            code_verifier: verifier,
+            redirect_uri: config.redirect_uri,
+        }).toString(),
+        credentials: 'omit',
+        cache: 'no-store',
+    });
+
+    let body: TTokenResponse = {};
+    try {
+        body = (await response.json()) as TTokenResponse;
+    } catch {
+        body = {};
+    }
+
+    if (!response.ok || !body.access_token || typeof body.expires_in !== 'number' || body.expires_in <= 0) {
+        const reason =
+            body.error_description ||
+            body.error ||
+            `The token exchange failed (HTTP ${response.status}). Start the sign-in again.`;
+        throw new Error(reason);
+    }
+
+    return { access_token: body.access_token, expires_in: body.expires_in };
+};
+
+const fetchAccounts = async (
+    config: TOAuthConfig,
+    access_token: string,
+    fetchImpl: TFetch
+): Promise<TDerivOAuthAccount[]> => {
+    const response = await fetchImpl(`${config.api_base}/trading/v1/options/accounts`, {
+        method: 'GET',
+        headers: {
+            Authorization: `Bearer ${access_token}`,
+            Accept: 'application/json',
+        },
+        credentials: 'omit',
+        cache: 'no-store',
+    });
+
+    if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+            throw new Error('Deriv rejected the access token. Start the sign-in again.');
+        }
+        throw new Error(`Deriv returned an error when loading the accounts (HTTP ${response.status}).`);
+    }
+
+    const body = (await response.json()) as { data?: TDerivOAuthAccount[] };
+    if (!body || !Array.isArray(body.data)) {
+        throw new Error('Deriv returned an unexpected account list.');
+    }
+    return body.data;
+};
+
+export const getOAuthSession = (storage?: Storage): TDerivOAuthSession | null => {
+    try {
+        const raw = getStorage(storage).getItem(SESSION_KEY);
+        if (!raw) return null;
+        const session = JSON.parse(raw) as TDerivOAuthSession;
+        if (!session?.access_token || !Array.isArray(session.accounts)) return null;
+        if (typeof session.expires_at === 'number' && session.expires_at <= Date.now()) {
+            getStorage(storage).removeItem(SESSION_KEY);
+            return null;
+        }
+        return session;
+    } catch {
+        return null;
+    }
+};
+
+export const clearOAuthSession = (storage?: Storage): void => {
+    const store = getStorage(storage);
+    store.removeItem(SESSION_KEY);
+    store.removeItem(ACCOUNT_KEY);
+};
+
+export const setActiveOAuthAccount = (account_id: string, storage?: Storage): TDerivOAuthSession | null => {
+    const store = getStorage(storage);
+    const session = getOAuthSession(store);
+    if (!session) return null;
+    if (!session.accounts.some(account => account.account_id === account_id)) return session;
+    const next = { ...session, active_account_id: account_id };
+    store.setItem(SESSION_KEY, JSON.stringify(next));
+    return next;
+};
+
+export const handleOAuthCallback = async (
+    search: string = window.location.search,
+    deps: TOAuthDeps = {}
+): Promise<TOAuthCallbackResult> => {
+    const config = deps.config ?? getOAuthConfig();
+    const storage = getStorage(deps.storage);
+    const now = deps.now ?? (() => Date.now());
+    const params = new URLSearchParams(search);
+
+    const error = params.get('error');
+    if (error) {
+        const description = params.get('error_description');
+        return { ok: false, message: description || error };
+    }
+
+    if (!config.configured) {
+        return { ok: false, message: config.problems.join(' ') };
+    }
+
+    const fetchImpl: TFetch = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    const state = params.get('state');
+    const stored_state = storage.getItem(STATE_KEY);
+    if (!state || !stored_state || state !== stored_state) {
+        return {
+            ok: false,
+            message: 'The sign-in response did not match this window. Start the Deriv sign-in again.',
+        };
+    }
+
+    const code = params.get('code');
+    const verifier = storage.getItem(VERIFIER_KEY);
+    if (!code) {
+        return { ok: false, message: 'Deriv did not return an authorization code. Start the sign-in again.' };
+    }
+    if (!verifier) {
+        return {
+            ok: false,
+            message: 'The sign-in started in another tab or expired. Start the Deriv sign-in again.',
+        };
+    }
+
+    try {
+        const token = await exchangeCode(config, code, verifier, fetchImpl);
+        const accounts = await fetchAccounts(config, token.access_token, fetchImpl);
+
+        const wanted_account = storage.getItem(ACCOUNT_KEY);
+        const matched = accounts.find(account => account.account_id === wanted_account);
+        const active_account_id = matched?.account_id ?? accounts[0]?.account_id ?? '';
+
+        const session: TDerivOAuthSession = {
+            access_token: token.access_token,
+            expires_at: now() + token.expires_in * 1000,
+            accounts,
+            active_account_id,
+        };
+        storage.setItem(SESSION_KEY, JSON.stringify(session));
+        storage.removeItem(VERIFIER_KEY);
+        storage.removeItem(STATE_KEY);
+        storage.removeItem(ACCOUNT_KEY);
+
+        return { ok: true, session };
+    } catch (error) {
+        const message =
+            error instanceof Error ? error.message : 'Deriv sign-in failed. Start the sign-in again.';
+        return { ok: false, message };
+    }
+};
+
+export const signOutDerivOAuth = async (deps: TOAuthDeps = {}): Promise<void> => {
+    const config = deps.config ?? getOAuthConfig();
+    const fetchImpl: TFetch = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    const storage = getStorage(deps.storage);
+    const session = getOAuthSession(storage);
+
+    if (session && config.app_id) {
+        try {
+            await fetchImpl(config.revoke_endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: new URLSearchParams({
+                    token: session.access_token,
+                    token_type_hint: 'access_token',
+                    client_id: config.app_id,
+                }).toString(),
+                credentials: 'omit',
+                cache: 'no-store',
+            });
+        } catch {
+            // The local session is still cleared when the revoke call fails.
+        }
+    }
+
+    clearOAuthSession(storage);
+    storage.removeItem(VERIFIER_KEY);
+    storage.removeItem(STATE_KEY);
+};
+
+/** Format a Deriv account balance with the currency of that account. */
+export const formatAccountBalance = (balance: number, currency: string): string => {
+    try {
+        return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(balance);
+    } catch {
+        return `${balance} ${currency}`;
+    }
+};
