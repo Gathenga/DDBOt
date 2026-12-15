@@ -9,15 +9,15 @@ Items are marked **verified** only when they were seen working in a browser.
 
 ## 1. Environment
 
-| Need | Status |
-| --- | --- |
-| Clone of Deriv DBot (`Gathenga/DDBOt`) | In place, original engine kept |
-| Node | v24 in this environment. `package.json` asks for 20.x |
-| Install | `npm ci` |
-| Dev server | `npx rsbuild dev --port 3000` |
-| Production build | `npx rsbuild build` (writes `dist/`) |
-| Tests | `npx jest` |
-| Type check | `npx tsc --noEmit` (does not block the build) |
+| Need                                   | Status                                                |
+| -------------------------------------- | ----------------------------------------------------- |
+| Clone of Deriv DBot (`Gathenga/DDBOt`) | In place, original engine kept                        |
+| Node                                   | v24 in this environment. `package.json` asks for 20.x |
+| Install                                | `npm ci`                                              |
+| Dev server                             | `npx rsbuild dev --port 3000`                         |
+| Production build                       | `npx rsbuild build` (writes `dist/`)                  |
+| Tests                                  | `npx jest`                                            |
+| Type check                             | `npx tsc --noEmit` (does not block the build)         |
 
 ### Environment variables
 
@@ -46,8 +46,9 @@ Two application types are supported:
 - Digits only (`65555`): legacy Deriv app. Login uses the old Deriv OIDC client and the
   legacy WebSocket `authorize` call. TMB single sign-on stays active for this type.
 - Letters and digits (`35eTzf6avhXdXL8mYjJQE`): new Deriv API OAuth 2.0 app. Login uses
-  `https://auth.deriv.com/oauth2/auth` with PKCE (S256), state and the scopes
-  `trade account_manage`. The callback exchanges the code at
+  `https://auth.deriv.com/oauth2/auth` with PKCE (S256), state and the scope
+  `trade` (the app does not create accounts, so it does not ask for `account_manage`).
+  The callback exchanges the code at
   `https://auth.deriv.com/oauth2/token` and reads the accounts from
   `https://api.derivws.com/trading/v1/options/accounts` with a Bearer token.
 
@@ -71,49 +72,49 @@ numeric id only when you need a specific legacy WebSocket app id.
 Changes kept the original components, stores, Blockly and API layer.
 
 1. **Loading timeout, both paths** (`src/app/app-content.jsx`)
-   - A 10 second watchdog now starts on mount, so it also covers the case where the
-     Deriv socket never opens.
-   - The same watchdog runs inside `changeActiveSymbolLoadingState()`, which serves the
-     logged-out and the logged-in paths.
-   - A timeout or an API error opens the app shell. It does **not** set
-     `common.setSocketOpened(true)`, so it is not reported as a live connection.
-   - A status banner shows: connecting, timeout, error, lost connection, or offline.
+    - A 10 second watchdog now starts on mount, so it also covers the case where the
+      Deriv socket never opens.
+    - The same watchdog runs inside `changeActiveSymbolLoadingState()`, which serves the
+      logged-out and the logged-in paths.
+    - A timeout or an API error opens the app shell. It does **not** set
+      `common.setSocketOpened(true)`, so it is not reported as a live connection.
+    - A status banner shows: connecting, timeout, error, lost connection, or offline.
 
 2. **Free Bots null store** (`src/pages/free-bots/index.tsx`)
-   - The store can be `null` on the first render. The page now reads `store?.dashboard`
-     and loads the bot when the store is ready.
+    - The store can be `null` on the first render. The page now reads `store?.dashboard`
+      and loads the bot when the store is ready.
 
 3. **Loading error state**
-   - `is_eu_error_loading` starts `false`, so the loader always shows text.
-   - The blank loader message is gone.
+    - `is_eu_error_loading` starts `false`, so the loader always shows text.
+    - The blank loader message is gone.
 
 4. **`isTmbEnabled()` misuse**
-   - `header.tsx`: the Promise result is now stored in React state, resolved once per mount.
-   - `use-mobile-menu-config.tsx` and `auth-loading-wrapper/index.tsx`: they read the hook
-     boolean state instead of calling the Promise during render.
-   - No new Firebase request per render. Authentication code is unchanged.
+    - `header.tsx`: the Promise result is now stored in React state, resolved once per mount.
+    - `use-mobile-menu-config.tsx` and `auth-loading-wrapper/index.tsx`: they read the hook
+      boolean state instead of calling the Promise during render.
+    - No new Firebase request per render. Authentication code is unchanged.
 
 5. **Hash and tab navigation** (`src/pages/main/main.tsx`)
-   - Listens to `hashchange` and to the router hash.
-   - Browser Back and Forward move between tabs.
-   - An empty hash means Dashboard.
-   - No duplicate history entries when the URL is already correct.
+    - Listens to `hashchange` and to the router hash.
+    - Browser Back and Forward move between tabs.
+    - An empty hash means Dashboard.
+    - No duplicate history entries when the URL is already correct.
 
 **Browser checks (this environment):**
 
-| Check | Result |
-| --- | --- |
-| App leaves the loader and shows the shell without Deriv | Yes, after the timeout |
-| Six tabs visible: Dashboard, Bot Builder, Charts, Tutorials, Free Bots, Analysis Tool | Yes |
-| Dashboard renders | Yes |
-| Bot Builder renders and Blockly workspace exists | Yes |
-| Charts opens | Yes. It shows "Retrieving Market Symbols..." because Deriv is blocked here |
-| Tutorials opens | Yes |
-| Free Bots opens, no crash, 12 bot cards | Yes |
-| Analysis Tool opens | Yes, iframe loads |
-| Tab switch does not restart the app | Yes |
-| Back and Forward switch tabs | Yes |
-| Usable when Deriv is unavailable | Yes, limited mode banner shown |
+| Check                                                                                 | Result                                                                     |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| App leaves the loader and shows the shell without Deriv                               | Yes, after the timeout                                                     |
+| Six tabs visible: Dashboard, Bot Builder, Charts, Tutorials, Free Bots, Analysis Tool | Yes                                                                        |
+| Dashboard renders                                                                     | Yes                                                                        |
+| Bot Builder renders and Blockly workspace exists                                      | Yes                                                                        |
+| Charts opens                                                                          | Yes. It shows "Retrieving Market Symbols..." because Deriv is blocked here |
+| Tutorials opens                                                                       | Yes                                                                        |
+| Free Bots opens, no crash, 12 bot cards                                               | Yes                                                                        |
+| Analysis Tool opens                                                                   | Yes, iframe loads                                                          |
+| Tab switch does not restart the app                                                   | Yes                                                                        |
+| Back and Forward switch tabs                                                          | Yes                                                                        |
+| Usable when Deriv is unavailable                                                      | Yes, limited mode banner shown                                             |
 
 **Not verified:** live Deriv connection, market data, trading, and reconnection after the
 network returns. Deriv WebSocket is blocked from this sandbox (`blue.derivws.com`
@@ -139,24 +140,24 @@ DBot CSS variables, so no page or component styles were removed.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/appearance/appearance-store.ts` | Settings type, defaults, validation, localStorage save/load, DOM apply, subscribe |
-| `src/appearance/use-appearance.ts` | React hook (`useSyncExternalStore`) with set/reset actions |
-| `src/appearance/appearance-background.tsx` | CSS-only ambient background layers |
-| `src/appearance/appearance-panel.tsx` | Appearance settings panel |
-| `src/appearance/appearance.scss` | Theme tokens, glass surfaces, navigation accents, panel and responsive styles |
-| `src/appearance/__tests__/appearance-store.spec.ts` | 8 tests: defaults, bad data, glow range, apply, persistence, reset |
+| File                                                | Purpose                                                                           |
+| --------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `src/appearance/appearance-store.ts`                | Settings type, defaults, validation, localStorage save/load, DOM apply, subscribe |
+| `src/appearance/use-appearance.ts`                  | React hook (`useSyncExternalStore`) with set/reset actions                        |
+| `src/appearance/appearance-background.tsx`          | CSS-only ambient background layers                                                |
+| `src/appearance/appearance-panel.tsx`               | Appearance settings panel                                                         |
+| `src/appearance/appearance.scss`                    | Theme tokens, glass surfaces, navigation accents, panel and responsive styles     |
+| `src/appearance/__tests__/appearance-store.spec.ts` | 8 tests: defaults, bad data, glow range, apply, persistence, reset                |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/app/App.tsx` | Renders the background layer and the appearance panel around the router |
-| `src/hooks/useThemeSwitcher.tsx` | Existing footer/mobile theme toggle now uses the new store |
-| `src/components/layout/main-body/index.tsx` | Removed the old body-class effect; the engine owns it now |
-| `jest.config.ts` | Added the `@/appearance` module alias for tests |
-| `index.html` | Unchanged; old `theme--light` body class still supported |
+| File                                        | Change                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------- |
+| `src/app/App.tsx`                           | Renders the background layer and the appearance panel around the router |
+| `src/hooks/useThemeSwitcher.tsx`            | Existing footer/mobile theme toggle now uses the new store              |
+| `src/components/layout/main-body/index.tsx` | Removed the old body-class effect; the engine owns it now               |
+| `jest.config.ts`                            | Added the `@/appearance` module alias for tests                         |
+| `index.html`                                | Unchanged; old `theme--light` body class still supported                |
 
 **Themes**
 
@@ -189,20 +190,20 @@ account data or login data. The old `theme` key is kept in step for older code.
 
 **Browser checks (this environment, 12 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Panel opens from the gear button | Yes |
-| Dark, Light, Glass Neon, Full Glass switch at once | Yes |
-| Normal / Glass interface switch | Yes |
-| Navigation accent changes navigation only | Yes (body variables unchanged) |
-| Glow slider changes `--nav-glow` | Yes, 60% to 20% and 50% |
-| Settings saved and still applied after reload | Yes |
-| Free Bots page: 12 cards, glass card style | Yes |
-| Tutorials page renders with theme | Yes |
-| Desktop 1280px: no horizontal overflow | Yes |
-| Mobile 390px: no horizontal overflow, panel fits | Yes (panel 390px wide, bottom sheet) |
-| Reduced-motion setting stops background animation | Yes (`animation-name: none`) |
-| Build and tests | Build PASS, jest 51/51 PASS |
+| Check                                              | Result                               |
+| -------------------------------------------------- | ------------------------------------ |
+| Panel opens from the gear button                   | Yes                                  |
+| Dark, Light, Glass Neon, Full Glass switch at once | Yes                                  |
+| Normal / Glass interface switch                    | Yes                                  |
+| Navigation accent changes navigation only          | Yes (body variables unchanged)       |
+| Glow slider changes `--nav-glow`                   | Yes, 60% to 20% and 50%              |
+| Settings saved and still applied after reload      | Yes                                  |
+| Free Bots page: 12 cards, glass card style         | Yes                                  |
+| Tutorials page renders with theme                  | Yes                                  |
+| Desktop 1280px: no horizontal overflow             | Yes                                  |
+| Mobile 390px: no horizontal overflow, panel fits   | Yes (panel 390px wide, bottom sheet) |
+| Reduced-motion setting stops background animation  | Yes (`animation-name: none`)         |
+| Build and tests                                    | Build PASS, jest 51/51 PASS          |
 
 **Outstanding issues**
 
@@ -221,45 +222,45 @@ committed on top of it.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/pages/dashboard/command-centre/index.tsx` | Command centre, widget grid, layout controls and actions |
-| `src/pages/dashboard/command-centre/command-centre-widgets.tsx` | The nine dashboard widgets |
-| `src/pages/dashboard/command-centre/use-command-centre-data.ts` | Ticks, markets, favourites, exchange rates, balance history, session events, trades |
-| `src/pages/dashboard/command-centre/command-centre-utils.ts` | Statistics, date ranges, drawdown, conversion, chart data, freshness |
-| `src/pages/dashboard/command-centre/command-centre-layout.ts` | Widget order, hidden widgets, spacing, saved layout |
-| `src/pages/dashboard/command-centre/command-centre.scss` | Dashboard styles for all themes and screen sizes |
-| `src/pages/dashboard/command-centre/__tests__/command-centre-utils.spec.ts` | 13 tests for the calculations and the saved layout |
-| `src/components/layout/platform-nav/platform-nav.tsx` | Grouped platform navigation, collapse and mobile drawer |
-| `src/components/layout/platform-nav/platform-nav.scss` | Navigation styles and glass support |
+| File                                                                        | Purpose                                                                             |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `src/pages/dashboard/command-centre/index.tsx`                              | Command centre, widget grid, layout controls and actions                            |
+| `src/pages/dashboard/command-centre/command-centre-widgets.tsx`             | The nine dashboard widgets                                                          |
+| `src/pages/dashboard/command-centre/use-command-centre-data.ts`             | Ticks, markets, favourites, exchange rates, balance history, session events, trades |
+| `src/pages/dashboard/command-centre/command-centre-utils.ts`                | Statistics, date ranges, drawdown, conversion, chart data, freshness                |
+| `src/pages/dashboard/command-centre/command-centre-layout.ts`               | Widget order, hidden widgets, spacing, saved layout                                 |
+| `src/pages/dashboard/command-centre/command-centre.scss`                    | Dashboard styles for all themes and screen sizes                                    |
+| `src/pages/dashboard/command-centre/__tests__/command-centre-utils.spec.ts` | 13 tests for the calculations and the saved layout                                  |
+| `src/components/layout/platform-nav/platform-nav.tsx`                       | Grouped platform navigation, collapse and mobile drawer                             |
+| `src/components/layout/platform-nav/platform-nav.scss`                      | Navigation styles and glass support                                                 |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/pages/dashboard/dashboard.tsx` | Command centre added above the existing bot workspace |
-| `src/pages/dashboard/dashboard.scss` | Scroll area and workspace layout for the new dashboard |
-| `src/components/layout/index.tsx` | Navigation rail placed beside the page body |
-| `src/components/layout/layout.scss` | Flex layout for the rail and the page |
-| `src/appearance/appearance-panel.tsx` | Opens when the dashboard or navigation asks for it |
-| `src/appearance/appearance.scss` | Hides the inactive Blockly workspace in glass modes |
+| File                                  | Change                                                 |
+| ------------------------------------- | ------------------------------------------------------ |
+| `src/pages/dashboard/dashboard.tsx`   | Command centre added above the existing bot workspace  |
+| `src/pages/dashboard/dashboard.scss`  | Scroll area and workspace layout for the new dashboard |
+| `src/components/layout/index.tsx`     | Navigation rail placed beside the page body            |
+| `src/components/layout/layout.scss`   | Flex layout for the rail and the page                  |
+| `src/appearance/appearance-panel.tsx` | Opens when the dashboard or navigation asks for it     |
+| `src/appearance/appearance.scss`      | Hides the inactive Blockly workspace in glass modes    |
 
 **Dashboard widgets**
 
 1. Account overview: balance, currency, account type, connected account, connection status,
-session and today profit/loss, account status, residence, display currency selector.
+   session and today profit/loss, account status, residence, display currency selector.
 2. Trading performance: total, wins, losses, win rate, net, gross profit, gross loss,
-largest win, largest loss, maximum session drawdown.
+   largest win, largest loss, maximum session drawdown.
 3. Live market centre: 16 standard Deriv synthetic and derived markets, live prices from
-real tick subscriptions, movement, status, search, favourites and quick use.
+   real tick subscriptions, movement, status, search, favourites and quick use.
 4. Performance charts: balance history, profit/loss curve, daily performance, win/loss
-distribution, trading activity, with Today, 7 days, 30 days and All filters.
+   distribution, trading activity, with Today, 7 days, 30 days and All filters.
 5. Bot activity: real bot state, stage, open, stop, saved bots and open bot.
 6. Recent trading activity: time, market, contract, stake, payout, profit/loss, result,
-plus a link to Deriv reports.
+   plus a link to Deriv reports.
 7. Quick access: 6 working shortcuts and 8 planned tools marked "Coming soon".
 8. Market intelligence: available markets, markets receiving ticks, last tick, freshness,
-connection health.
+   connection health.
 9. Recent system activity: observed connection and bot changes plus journal messages.
 
 **Data rules kept**
@@ -293,29 +294,29 @@ connection health.
 
 **Browser checks (this environment, 12 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Command centre renders on the Dashboard | Yes, 9 widgets |
-| Dashboard also renders when Deriv is disconnected | Yes, with clear empty states |
-| Navigation: 4 groups, 7 items | Yes |
-| Navigation switches page and active highlight follows | Yes (Trading Bots, Charts, Dashboard) |
-| Desktop rail collapse to 6rem and remember | Yes |
-| Mobile drawer opens, closes and navigates | Yes |
-| Hide a widget and compact spacing | Yes: 8 widgets, saved |
-| Restore default layout | Yes: 9 widgets |
-| Layout and market favourites survive reload | Yes |
-| Market search | Yes: “volatility 100” gives 2 real markets |
-| Favourite a market | Yes: saved `1HZ100V` |
-| Quick access: 6 live, 8 marked coming soon | Yes |
-| Charts shortcut | Yes, opens Charts |
-| TradingView shortcut | Yes, panel opens on desktop |
-| Import XML shortcut | Yes, opens the Load strategy dialog |
-| Settings shortcut opens the appearance panel | Yes |
-| Currency selector: select and remember KES | Yes |
-| Themes: Light, Dark, Glass Neon, Full Glass | Yes, dashboard cards follow every theme |
-| Theme and layout after reload | Yes |
-| No horizontal overflow: 1440, 960 and 390 px | Yes |
-| Build and tests | Build PASS, jest 64/64 PASS |
+| Check                                                 | Result                                     |
+| ----------------------------------------------------- | ------------------------------------------ |
+| Command centre renders on the Dashboard               | Yes, 9 widgets                             |
+| Dashboard also renders when Deriv is disconnected     | Yes, with clear empty states               |
+| Navigation: 4 groups, 7 items                         | Yes                                        |
+| Navigation switches page and active highlight follows | Yes (Trading Bots, Charts, Dashboard)      |
+| Desktop rail collapse to 6rem and remember            | Yes                                        |
+| Mobile drawer opens, closes and navigates             | Yes                                        |
+| Hide a widget and compact spacing                     | Yes: 8 widgets, saved                      |
+| Restore default layout                                | Yes: 9 widgets                             |
+| Layout and market favourites survive reload           | Yes                                        |
+| Market search                                         | Yes: “volatility 100” gives 2 real markets |
+| Favourite a market                                    | Yes: saved `1HZ100V`                       |
+| Quick access: 6 live, 8 marked coming soon            | Yes                                        |
+| Charts shortcut                                       | Yes, opens Charts                          |
+| TradingView shortcut                                  | Yes, panel opens on desktop                |
+| Import XML shortcut                                   | Yes, opens the Load strategy dialog        |
+| Settings shortcut opens the appearance panel          | Yes                                        |
+| Currency selector: select and remember KES            | Yes                                        |
+| Themes: Light, Dark, Glass Neon, Full Glass           | Yes, dashboard cards follow every theme    |
+| Theme and layout after reload                         | Yes                                        |
+| No horizontal overflow: 1440, 960 and 390 px          | Yes                                        |
+| Build and tests                                       | Build PASS, jest 64/64 PASS                |
 
 **Awaiting a real Deriv connection**
 
@@ -344,26 +345,26 @@ most 10 markets.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/pages/bot-builder/xml-import/xml-validator.ts` | File checks: size, XML, root, blocks, unsupported blocks, contract types, safety |
-| `src/pages/bot-builder/xml-import/xml-import-modal.tsx` | Upload, drop zone, preview and import actions |
-| `src/pages/bot-builder/xml-import/xml-import-modal.scss` | Import dialog styles for all themes and phones |
-| `src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts` | 9 tests for valid, invalid and unsafe files |
-| `src/pages/bot-builder/my-bots/bot-library.ts` | Per-account bot library: save, rename, copy, delete, favourite, seed, export name |
-| `src/pages/bot-builder/my-bots/my-bots-modal.tsx` | My Bots library dialog |
-| `src/pages/bot-builder/my-bots/my-bots-modal.scss` | Library cards and controls for all themes and phones |
-| `src/pages/bot-builder/my-bots/__tests__/bot-library.spec.ts` | 8 tests for the library storage |
-| `src/pages/bot-builder/blockly-access.ts` | Small typed access point for the global Blockly instance |
+| File                                                               | Purpose                                                                           |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `src/pages/bot-builder/xml-import/xml-validator.ts`                | File checks: size, XML, root, blocks, unsupported blocks, contract types, safety  |
+| `src/pages/bot-builder/xml-import/xml-import-modal.tsx`            | Upload, drop zone, preview and import actions                                     |
+| `src/pages/bot-builder/xml-import/xml-import-modal.scss`           | Import dialog styles for all themes and phones                                    |
+| `src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts` | 9 tests for valid, invalid and unsafe files                                       |
+| `src/pages/bot-builder/my-bots/bot-library.ts`                     | Per-account bot library: save, rename, copy, delete, favourite, seed, export name |
+| `src/pages/bot-builder/my-bots/my-bots-modal.tsx`                  | My Bots library dialog                                                            |
+| `src/pages/bot-builder/my-bots/my-bots-modal.scss`                 | Library cards and controls for all themes and phones                              |
+| `src/pages/bot-builder/my-bots/__tests__/bot-library.spec.ts`      | 8 tests for the library storage                                                   |
+| `src/pages/bot-builder/blockly-access.ts`                          | Small typed access point for the global Blockly instance                          |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/pages/bot-builder/toolbar/workspace-group.tsx` | My bots, Import XML, Clear and Full screen actions |
-| `src/pages/bot-builder/toolbar/toolbar.scss` | Compact desktop spacing, action chips, phone layout |
-| `src/pages/bot-builder/workspace-wrapper.tsx` | Loading state and read-only bot status bar |
-| `src/pages/bot-builder/workspace.scss` | Full screen mode, status bar, loading state |
+| File                                                | Change                                              |
+| --------------------------------------------------- | --------------------------------------------------- |
+| `src/pages/bot-builder/toolbar/workspace-group.tsx` | My bots, Import XML, Clear and Full screen actions  |
+| `src/pages/bot-builder/toolbar/toolbar.scss`        | Compact desktop spacing, action chips, phone layout |
+| `src/pages/bot-builder/workspace-wrapper.tsx`       | Loading state and read-only bot status bar          |
+| `src/pages/bot-builder/workspace.scss`              | Full screen mode, status bar, loading state         |
 
 **XML import**
 
@@ -399,29 +400,29 @@ most 10 markets.
 
 **Browser checks (this environment, 13 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Save the current workspace to My Bots | Yes, one card, saved under `davies-bot-library:guest` |
-| Rename a bot | Yes |
-| Duplicate a bot | Yes, “Renamed bot copy” |
-| Favourite a bot | Yes, star active after reload |
-| Delete a bot | Yes, with a confirm step |
-| Export XML | Yes, download `Renamed-bot-copy.xml` |
-| Reload the page | Yes, both bots and the favourite stay |
-| Open a saved bot | Yes, 17 blocks loaded, dialog closed, status shows “Renamed bot” |
-| Import a valid XML file | Yes, preview showed 1.6 KB, 9 blocks, 3 top-level, Rise/Fall |
-| Load the imported blocks | Yes, all 9 block types loaded |
-| Keep block connections | Yes, purchase and trade again stayed in their stacks |
-| Reject an incompatible file | Yes, unknown block listed, import button disabled |
-| Reject an invalid file | Yes, “The file is not valid XML.” |
-| Clear the workspace | Yes, dialog, then 0 blocks |
-| Reset to the default strategy | Yes, 17 blocks |
-| Full screen | Yes, builder filled 1440×900; Escape and the button exit |
-| Phone file selection | Yes, 390 px import dialog showed the preview |
-| Phone My Bots dialog | Yes, one card, fits and scrolls |
-| Glass theme | Yes, toolbar, status and both dialogs follow the theme |
-| Horizontal overflow | None at 1440, 960 and 390 px |
-| Build and tests | Build PASS, jest 81/81 PASS |
+| Check                                 | Result                                                           |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| Save the current workspace to My Bots | Yes, one card, saved under `davies-bot-library:guest`            |
+| Rename a bot                          | Yes                                                              |
+| Duplicate a bot                       | Yes, “Renamed bot copy”                                          |
+| Favourite a bot                       | Yes, star active after reload                                    |
+| Delete a bot                          | Yes, with a confirm step                                         |
+| Export XML                            | Yes, download `Renamed-bot-copy.xml`                             |
+| Reload the page                       | Yes, both bots and the favourite stay                            |
+| Open a saved bot                      | Yes, 17 blocks loaded, dialog closed, status shows “Renamed bot” |
+| Import a valid XML file               | Yes, preview showed 1.6 KB, 9 blocks, 3 top-level, Rise/Fall     |
+| Load the imported blocks              | Yes, all 9 block types loaded                                    |
+| Keep block connections                | Yes, purchase and trade again stayed in their stacks             |
+| Reject an incompatible file           | Yes, unknown block listed, import button disabled                |
+| Reject an invalid file                | Yes, “The file is not valid XML.”                                |
+| Clear the workspace                   | Yes, dialog, then 0 blocks                                       |
+| Reset to the default strategy         | Yes, 17 blocks                                                   |
+| Full screen                           | Yes, builder filled 1440×900; Escape and the button exit         |
+| Phone file selection                  | Yes, 390 px import dialog showed the preview                     |
+| Phone My Bots dialog                  | Yes, one card, fits and scrolls                                  |
+| Glass theme                           | Yes, toolbar, status and both dialogs follow the theme           |
+| Horizontal overflow                   | None at 1440, 960 and 390 px                                     |
+| Build and tests                       | Build PASS, jest 81/81 PASS                                      |
 
 **Not verified**
 
@@ -458,25 +459,25 @@ most 10 markets.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/pages/chart/chart-centre/index.tsx` | Charts workspace: toolbar, market panel, chart, info panel, full screen |
-| `src/pages/chart/chart-centre/chart-markets-panel.tsx` | Search, category filter, favourites and market selection |
-| `src/pages/chart/chart-centre/chart-info-panel.tsx` | Symbol, market, timeframe, chart type, status and last tick |
-| `src/pages/chart/chart-centre/chart-utils.ts` | Market list, search, favourites, timeframes, chart types, status text |
-| `src/pages/chart/chart-centre/chart-centre.scss` | Layout for desktop, tablet and phone, all four themes |
-| `src/pages/chart/chart-centre/__tests__/chart-utils.spec.ts` | 9 tests for search, favourites, timeframes, chart types and states |
+| File                                                         | Purpose                                                                 |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| `src/pages/chart/chart-centre/index.tsx`                     | Charts workspace: toolbar, market panel, chart, info panel, full screen |
+| `src/pages/chart/chart-centre/chart-markets-panel.tsx`       | Search, category filter, favourites and market selection                |
+| `src/pages/chart/chart-centre/chart-info-panel.tsx`          | Symbol, market, timeframe, chart type, status and last tick             |
+| `src/pages/chart/chart-centre/chart-utils.ts`                | Market list, search, favourites, timeframes, chart types, status text   |
+| `src/pages/chart/chart-centre/chart-centre.scss`             | Layout for desktop, tablet and phone, all four themes                   |
+| `src/pages/chart/chart-centre/__tests__/chart-utils.spec.ts` | 9 tests for search, favourites, timeframes, chart types and states      |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/pages/main/main.tsx` | The Charts tab now loads the new Charts workspace |
-| `src/pages/chart/chart.tsx` | Theme follows the appearance store; debug log removed |
-| `src/stores/chart-store.ts` | The `na` placeholder is replaced by a real market when possible |
-| `src/pages/dashboard/command-centre/command-centre-widgets.tsx` | Each market row has a Chart action |
-| `src/pages/dashboard/command-centre/index.tsx` | The Chart action opens Charts with that market selected |
-| `src/pages/dashboard/command-centre/command-centre.scss` | Row action spacing |
+| File                                                            | Change                                                          |
+| --------------------------------------------------------------- | --------------------------------------------------------------- |
+| `src/pages/main/main.tsx`                                       | The Charts tab now loads the new Charts workspace               |
+| `src/pages/chart/chart.tsx`                                     | Theme follows the appearance store; debug log removed           |
+| `src/stores/chart-store.ts`                                     | The `na` placeholder is replaced by a real market when possible |
+| `src/pages/dashboard/command-centre/command-centre-widgets.tsx` | Each market row has a Chart action                              |
+| `src/pages/dashboard/command-centre/index.tsx`                  | The Chart action opens Charts with that market selected         |
+| `src/pages/dashboard/command-centre/command-centre.scss`        | Row action spacing                                              |
 
 **Charts workspace**
 
@@ -504,23 +505,23 @@ most 10 markets.
 
 **Browser checks (this environment, 14 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Charts page opens from the tab and from `#chart` | Yes |
-| Market list, search, categories and favourites | Unit tested; the live list stayed empty because the WebSocket is blocked |
-| Timeframe change (15m) | Yes, button active and information panel shows 15m |
-| Chart type control | Yes, the active button changes and is saved in `chart_store` |
-| Reset | Yes, returns the controls to Candles and 1m |
-| Full screen | Yes, fills the workspace; the button and Escape exit |
-| Disconnected state | Yes, clear banner, no prices, no candles, no fake market list |
-| Light theme | Yes, full page follows the theme |
-| Glass Neon and Full Glass | Yes, the page frame and panels follow both themes |
-| Desktop 1440 px | Yes, no horizontal overflow |
-| Tablet 960 px | Yes, no horizontal overflow |
-| Phone 390 px | Yes, no page overflow; the Markets button opens the drawer |
-| Console errors | Only the known `wss://blue.derivws.com` HTTP 520 failures |
-| Build | PASS |
-| New tests | 9/9 PASS |
+| Check                                            | Result                                                                   |
+| ------------------------------------------------ | ------------------------------------------------------------------------ |
+| Charts page opens from the tab and from `#chart` | Yes                                                                      |
+| Market list, search, categories and favourites   | Unit tested; the live list stayed empty because the WebSocket is blocked |
+| Timeframe change (15m)                           | Yes, button active and information panel shows 15m                       |
+| Chart type control                               | Yes, the active button changes and is saved in `chart_store`             |
+| Reset                                            | Yes, returns the controls to Candles and 1m                              |
+| Full screen                                      | Yes, fills the workspace; the button and Escape exit                     |
+| Disconnected state                               | Yes, clear banner, no prices, no candles, no fake market list            |
+| Light theme                                      | Yes, full page follows the theme                                         |
+| Glass Neon and Full Glass                        | Yes, the page frame and panels follow both themes                        |
+| Desktop 1440 px                                  | Yes, no horizontal overflow                                              |
+| Tablet 960 px                                    | Yes, no horizontal overflow                                              |
+| Phone 390 px                                     | Yes, no page overflow; the Markets button opens the drawer               |
+| Console errors                                   | Only the known `wss://blue.derivws.com` HTTP 520 failures                |
+| Build                                            | PASS                                                                     |
+| New tests                                        | 9/9 PASS                                                                 |
 
 **Not verified**
 
@@ -554,30 +555,30 @@ most 10 markets.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/pages/trading-tools/index.tsx` | Tab shell, sub-navigation, safety note |
-| `src/pages/trading-tools/trading-tools-utils.ts` | Contract types, validation, bulk helpers, risk maths, purchase guard |
-| `src/pages/trading-tools/trading-api.ts` | Real Deriv proposal request and purchase call |
-| `src/pages/trading-tools/use-trading-session.ts` | Connection, account, balance and market list from the existing stores |
-| `src/pages/trading-tools/use-contract-status.ts` | Contract updates from the existing `proposal_open_contract` messages |
-| `src/pages/trading-tools/components/market-select.tsx` | Searchable market picker |
-| `src/pages/trading-tools/components/trade-controls.tsx` | Contract, stake, duration, prediction, account strip, dialog and status pills |
-| `src/pages/trading-tools/bulk-trader/index.tsx` | Multi-trade preparation, quoting, confirmation and sequential purchase |
-| `src/pages/trading-tools/risk-calculator/index.tsx` | Risk profiles, stake and loss limits, live payout quote |
-| `src/pages/trading-tools/manual-trader/index.tsx` | Single trade quote, confirmation, purchase and contract result |
-| `src/pages/trading-tools/trading-tools.scss` | Cards, forms, tables, dialog; four themes; desktop, tablet and phone |
-| `src/pages/trading-tools/__tests__/trading-tools-utils.spec.ts` | 39 tests |
+| File                                                            | Purpose                                                                       |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `src/pages/trading-tools/index.tsx`                             | Tab shell, sub-navigation, safety note                                        |
+| `src/pages/trading-tools/trading-tools-utils.ts`                | Contract types, validation, bulk helpers, risk maths, purchase guard          |
+| `src/pages/trading-tools/trading-api.ts`                        | Real Deriv proposal request and purchase call                                 |
+| `src/pages/trading-tools/use-trading-session.ts`                | Connection, account, balance and market list from the existing stores         |
+| `src/pages/trading-tools/use-contract-status.ts`                | Contract updates from the existing `proposal_open_contract` messages          |
+| `src/pages/trading-tools/components/market-select.tsx`          | Searchable market picker                                                      |
+| `src/pages/trading-tools/components/trade-controls.tsx`         | Contract, stake, duration, prediction, account strip, dialog and status pills |
+| `src/pages/trading-tools/bulk-trader/index.tsx`                 | Multi-trade preparation, quoting, confirmation and sequential purchase        |
+| `src/pages/trading-tools/risk-calculator/index.tsx`             | Risk profiles, stake and loss limits, live payout quote                       |
+| `src/pages/trading-tools/manual-trader/index.tsx`               | Single trade quote, confirmation, purchase and contract result                |
+| `src/pages/trading-tools/trading-tools.scss`                    | Cards, forms, tables, dialog; four themes; desktop, tablet and phone          |
+| `src/pages/trading-tools/__tests__/trading-tools-utils.spec.ts` | 39 tests                                                                      |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/constants/bot-contents.ts` | `TRADING_TOOLS` tab index and `id-trading-tools` |
-| `src/pages/main/main.tsx` | New tab, lazy page load, `#trading_tools` hash |
-| `src/components/layout/platform-nav/platform-nav.tsx` | Trading Tools navigation item |
-| `src/utils/getActiveTabUrl.ts` | `trading_tools` URL name |
-| `DAVIES-TRADING-HUB-IMPLEMENTATION.md` | This report |
+| File                                                  | Change                                           |
+| ----------------------------------------------------- | ------------------------------------------------ |
+| `src/constants/bot-contents.ts`                       | `TRADING_TOOLS` tab index and `id-trading-tools` |
+| `src/pages/main/main.tsx`                             | New tab, lazy page load, `#trading_tools` hash   |
+| `src/components/layout/platform-nav/platform-nav.tsx` | Trading Tools navigation item                    |
+| `src/utils/getActiveTabUrl.ts`                        | `trading_tools` URL name                         |
+| `DAVIES-TRADING-HUB-IMPLEMENTATION.md`                | This report                                      |
 
 **Bulk Trader**
 
@@ -643,26 +644,26 @@ most 10 markets.
 
 **Browser checks (this environment, 14 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Trading Tools tab opens from the tab bar and from `#trading_tools` | Yes |
-| Platform navigation has Trading Tools and opens the tab | Yes |
-| Bulk add, duplicate and remove | Yes: 1 → 2 → 3 → 2 entries; totals followed |
-| Bulk validation in preparation mode | Yes: entry error "Select a market", batch errors for login and connection |
+| Check                                                                          | Result                                                                              |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Trading Tools tab opens from the tab bar and from `#trading_tools`             | Yes                                                                                 |
+| Platform navigation has Trading Tools and opens the tab                        | Yes                                                                                 |
+| Bulk add, duplicate and remove                                                 | Yes: 1 → 2 → 3 → 2 entries; totals followed                                         |
+| Bulk validation in preparation mode                                            | Yes: entry error "Select a market", batch errors for login and connection           |
 | Risk calculation with balance 1000, available 500, 2%, payout 190, max loss 40 | Yes: stake 20, budget 20, profit 170, loss 20, ratio 1 : 8.5, 2 losses, exposure 2% |
-| Risk profile buttons and stake method | Yes, each profile sets its percentage |
-| Manual Trades page fields and disabled quote and buy buttons while offline | Yes |
-| Dark theme | Yes |
-| Light theme | Yes, full page follows the theme |
-| Glass Neon theme | Yes, translucent cards with backdrop blur |
-| Full Glass theme | Yes |
-| Desktop 1440 px | Yes, no horizontal overflow |
-| Tablet 960 px | Yes, no horizontal overflow |
-| Phone 390 px | Yes, no horizontal overflow; tabs and tiles fit |
-| Console errors | Only the known 403s, 503s and `wss://blue.derivws.com` HTTP 520 failures |
-| Production build | PASS |
-| Tests | 129/129 PASS in 19 suites (39 new) |
-| TypeScript | 683 errors, the same count as before Phase 7; no new error |
+| Risk profile buttons and stake method                                          | Yes, each profile sets its percentage                                               |
+| Manual Trades page fields and disabled quote and buy buttons while offline     | Yes                                                                                 |
+| Dark theme                                                                     | Yes                                                                                 |
+| Light theme                                                                    | Yes, full page follows the theme                                                    |
+| Glass Neon theme                                                               | Yes, translucent cards with backdrop blur                                           |
+| Full Glass theme                                                               | Yes                                                                                 |
+| Desktop 1440 px                                                                | Yes, no horizontal overflow                                                         |
+| Tablet 960 px                                                                  | Yes, no horizontal overflow                                                         |
+| Phone 390 px                                                                   | Yes, no horizontal overflow; tabs and tiles fit                                     |
+| Console errors                                                                 | Only the known 403s, 503s and `wss://blue.derivws.com` HTTP 520 failures            |
+| Production build                                                               | PASS                                                                                |
+| Tests                                                                          | 129/129 PASS in 19 suites (39 new)                                                  |
+| TypeScript                                                                     | 683 errors, the same count as before Phase 7; no new error                          |
 
 **Not verified**
 
@@ -703,32 +704,32 @@ started.
 
 **Files created**
 
-| File | Purpose |
-| --- | --- |
-| `src/pages/trading-journal/index.tsx` | Page: overview, active session, filters, analytics, trade history, session history, exports |
-| `src/pages/trading-journal/journal-utils.ts` | Types, safe parsing, metrics, sessions, filters, series, CSV, contract merge |
-| `src/pages/trading-journal/journal-store.ts` | Browser storage, sessions, purchases, manual entries, notes, delete guards |
-| `src/pages/trading-journal/journal-capture.ts` | Bot purchase event, contract update listener, open-contract reconciliation |
-| `src/pages/trading-journal/journal-charts.tsx` | Cumulative line, daily bars, win/loss bars, group tables, session bars |
-| `src/pages/trading-journal/journal-dialogs.tsx` | Start, end, manual entry, notes and session detail dialogs |
-| `src/pages/trading-journal/journal.scss` | Layout, tables, cards, charts and all four themes |
-| `src/pages/trading-journal/__tests__/journal-utils.spec.ts` | 37 tests for parsing, sessions, metrics, filters, series and CSV |
-| `src/pages/trading-journal/__tests__/journal-store.spec.ts` | 24 tests for session rules, capture, dedupe, isolation and manual entries |
+| File                                                        | Purpose                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `src/pages/trading-journal/index.tsx`                       | Page: overview, active session, filters, analytics, trade history, session history, exports |
+| `src/pages/trading-journal/journal-utils.ts`                | Types, safe parsing, metrics, sessions, filters, series, CSV, contract merge                |
+| `src/pages/trading-journal/journal-store.ts`                | Browser storage, sessions, purchases, manual entries, notes, delete guards                  |
+| `src/pages/trading-journal/journal-capture.ts`              | Bot purchase event, contract update listener, open-contract reconciliation                  |
+| `src/pages/trading-journal/journal-charts.tsx`              | Cumulative line, daily bars, win/loss bars, group tables, session bars                      |
+| `src/pages/trading-journal/journal-dialogs.tsx`             | Start, end, manual entry, notes and session detail dialogs                                  |
+| `src/pages/trading-journal/journal.scss`                    | Layout, tables, cards, charts and all four themes                                           |
+| `src/pages/trading-journal/__tests__/journal-utils.spec.ts` | 37 tests for parsing, sessions, metrics, filters, series and CSV                            |
+| `src/pages/trading-journal/__tests__/journal-store.spec.ts` | 24 tests for session rules, capture, dedupe, isolation and manual entries                   |
 
 **Files modified**
 
-| File | Change |
-| --- | --- |
-| `src/constants/bot-contents.ts` | `JOURNAL` tab index and `id-trading-journal` |
-| `src/pages/main/main.tsx` | New tab, lazy page load and `#journal` hash |
-| `src/components/layout/platform-nav/platform-nav.tsx` | "Trading Journal" navigation item |
-| `src/utils/getActiveTabUrl.ts` | `journal` URL name |
-| `src/app/App.tsx` | Starts the journal capture once |
-| `src/pages/trading-tools/trading-api.ts` | A real purchase is written to the journal; source and account are passed in |
-| `src/pages/trading-tools/manual-trader/index.tsx` | Tags purchases as Manual Trader |
-| `src/pages/trading-tools/bulk-trader/index.tsx` | Tags purchases as Bulk Trader |
-| `src/external/bot-skeleton/services/tradeEngine/trade/Purchase.js` | Sends one local event after a real bot purchase |
-| `DAVIES-TRADING-HUB-IMPLEMENTATION.md` | This report |
+| File                                                               | Change                                                                      |
+| ------------------------------------------------------------------ | --------------------------------------------------------------------------- |
+| `src/constants/bot-contents.ts`                                    | `JOURNAL` tab index and `id-trading-journal`                                |
+| `src/pages/main/main.tsx`                                          | New tab, lazy page load and `#journal` hash                                 |
+| `src/components/layout/platform-nav/platform-nav.tsx`              | "Trading Journal" navigation item                                           |
+| `src/utils/getActiveTabUrl.ts`                                     | `journal` URL name                                                          |
+| `src/app/App.tsx`                                                  | Starts the journal capture once                                             |
+| `src/pages/trading-tools/trading-api.ts`                           | A real purchase is written to the journal; source and account are passed in |
+| `src/pages/trading-tools/manual-trader/index.tsx`                  | Tags purchases as Manual Trader                                             |
+| `src/pages/trading-tools/bulk-trader/index.tsx`                    | Tags purchases as Bulk Trader                                               |
+| `src/external/bot-skeleton/services/tradeEngine/trade/Purchase.js` | Sends one local event after a real bot purchase                             |
+| `DAVIES-TRADING-HUB-IMPLEMENTATION.md`                             | This report                                                                 |
 
 **Session rules**
 
@@ -786,29 +787,29 @@ started.
 
 **Browser checks (this environment, 14 Dec 2026)**
 
-| Check | Result |
-| --- | --- |
-| Journal opens from the tab bar, from `#journal` and from the side navigation | Yes |
-| Empty journal state | Yes, with Start session and Add manual entry |
-| Start session with a typed balance | Yes; session became Active with "Entered by you" and "Deriv did not send a balance" |
-| Add a won and a lost manual entry | Yes; 2 rows, 50% win rate, net −A$1.00, average win A$9.00, average loss −A$10.00 |
-| Analytics from those records | Cumulative chart, one daily bar, win/loss bars, market and contract tables |
-| Filters: source and market | Yes; source with no match showed 0 rows and the empty message |
-| Notes edit on a record | Yes |
-| Delete a manual record after confirmation | Yes; 2 → 1 rows |
-| CSV export | Yes; correct headers, ISO times, currency and source in the captured file text |
-| End session with "I do not know the balance" | Yes; session Completed, closing balance Unavailable, growth empty |
-| Session detail dialog | Yes; times, balances, result, 100% win rate and its trades |
-| Reload | Yes; the record and the completed session were still there |
-| Dark, Light, Glass Neon, Full Glass | Yes |
-| Desktop 1440 px | Yes, no horizontal overflow |
-| Tablet 960 px | Yes, no horizontal overflow; the trade table becomes cards |
-| Phone 390 px | Yes, no horizontal overflow; two-column filters and tiles |
-| Existing tabs after the change | Dashboard, Bot Builder, Trading Tools, Free Bots, Analysis Tool and Journal all open |
-| Console errors | Only the known 520 WebSocket, 403 and CORS failures |
-| Production build | PASS |
-| Tests | 190/190 PASS in 21 suites (61 new) |
-| TypeScript | 683 errors, the same count as the Phase 7 baseline |
+| Check                                                                        | Result                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Journal opens from the tab bar, from `#journal` and from the side navigation | Yes                                                                                  |
+| Empty journal state                                                          | Yes, with Start session and Add manual entry                                         |
+| Start session with a typed balance                                           | Yes; session became Active with "Entered by you" and "Deriv did not send a balance"  |
+| Add a won and a lost manual entry                                            | Yes; 2 rows, 50% win rate, net −A$1.00, average win A$9.00, average loss −A$10.00    |
+| Analytics from those records                                                 | Cumulative chart, one daily bar, win/loss bars, market and contract tables           |
+| Filters: source and market                                                   | Yes; source with no match showed 0 rows and the empty message                        |
+| Notes edit on a record                                                       | Yes                                                                                  |
+| Delete a manual record after confirmation                                    | Yes; 2 → 1 rows                                                                      |
+| CSV export                                                                   | Yes; correct headers, ISO times, currency and source in the captured file text       |
+| End session with "I do not know the balance"                                 | Yes; session Completed, closing balance Unavailable, growth empty                    |
+| Session detail dialog                                                        | Yes; times, balances, result, 100% win rate and its trades                           |
+| Reload                                                                       | Yes; the record and the completed session were still there                           |
+| Dark, Light, Glass Neon, Full Glass                                          | Yes                                                                                  |
+| Desktop 1440 px                                                              | Yes, no horizontal overflow                                                          |
+| Tablet 960 px                                                                | Yes, no horizontal overflow; the trade table becomes cards                           |
+| Phone 390 px                                                                 | Yes, no horizontal overflow; two-column filters and tiles                            |
+| Existing tabs after the change                                               | Dashboard, Bot Builder, Trading Tools, Free Bots, Analysis Tool and Journal all open |
+| Console errors                                                               | Only the known 520 WebSocket, 403 and CORS failures                                  |
+| Production build                                                             | PASS                                                                                 |
+| Tests                                                                        | 190/190 PASS in 21 suites (61 new)                                                   |
+| TypeScript                                                                   | 683 errors, the same count as the Phase 7 baseline                                   |
 
 **Not verified**
 
@@ -987,13 +988,14 @@ token exchange, add a small backend endpoint and keep the secret there.
 - `.env.example` documents both values and the optional `DERIV_WS_APP_ID`.
 - The app type is "Deriv API OAuth 2.0 app (PKCE)". TMB single sign-on is skipped for this
   type because TMB belongs to the legacy Deriv login.
-- Login URL verified with a real request to Deriv: `auth.deriv.com/oauth2/auth` received
-  `response_type=code`, the registered `client_id`, the registered `redirect_uri`, scope
-  `trade account_manage`, a 32-character state and an S256 challenge. The official Deriv
-  login page opened.
-- Deriv answers a wrong `redirect_uri` or unknown `client_id` with an error, and accepts
-  the configured pair. A preflight and a test token POST show CORS is open for the
-  configured origin; a fake code returns `invalid_grant`, as expected.
+- Login URL verified with a real request to Deriv: `auth.deriv.com/oauth2/auth` receives
+  `response_type=code`, `client_id`, `redirect_uri`, the scope `trade account_manage`, a 32-character
+  state and an S256 challenge. See Phase 15 for the callback registration result.
+- Deriv answers a wrong `redirect_uri` or unknown `client_id` with an error. The only
+  registered callback found for this app is the old
+  `https://25pmonfvu1-3000.agent37.app/callback` host. The current preview callback is not
+  registered. A preflight and a test token POST show CORS is open for the configured
+  origin; a fake code returns `invalid_grant`, as expected.
 - The callback route checks `error`, verifies `state`, exchanges the code, removes the
   one-time verifier and state, and keeps the session only in `sessionStorage` (never in
   `localStorage`, a URL or a log). The callback page shows the accounts, lets the user pick
@@ -1073,12 +1075,12 @@ token exchange, add a small backend endpoint and keep the secret there.
 - Legacy numeric app IDs still use the old WebSocket path, unchanged.
 - The adapter maps old request/response fields so existing modules (trading engine,
   bot blocks, tools, scanners, journal, charts, SmartCharts) reuse one connection:
-  - request: proposal `symbol` -> `underlying_symbol`, buy parameters, balance account removal.
-  - response: active symbols (`symbol`, `pip`, display names, subgroup name),
-    contracts_for (`barrier_category`, `start_type`), proposal (`contract_type`,
-    `symbol`, `passthrough`), proposal_open_contract (`symbol`, `loginid`, entry/exit
-    spots, boolean flags), transaction `symbol`, trading_times `symbol` and default
-    `events`/`trading_days` arrays (SmartCharts requires them), candles/history `pip`.
+    - request: proposal `symbol` -> `underlying_symbol`, buy parameters, balance account removal.
+    - response: active symbols (`symbol`, `pip`, display names, subgroup name),
+      contracts_for (`barrier_category`, `start_type`), proposal (`contract_type`,
+      `symbol`, `passthrough`), proposal_open_contract (`symbol`, `loginid`, entry/exit
+      spots, boolean flags), transaction `symbol`, trading_times `symbol` and default
+      `events`/`trading_days` arrays (SmartCharts requires them), candles/history `pip`.
 - Reconnect uses backoff, a new OTP for logged-in accounts, a 30 s heartbeat, one
   subscription per channel, and closes on logout/account switch. No token is logged or
   placed in a URL by this app.
@@ -1142,6 +1144,89 @@ Not verified live (no user credentials and no permitted test purchase):
   still needs a public HTTPS host with the same `/callback` path.
 - Live authenticated checks need real Deriv credentials and an approved test purchase.
 - Unrelated existing console error: Google Drive client ID is not configured.
+
+### Phase 15 — Deriv OAuth login experience investigation (code fixed, real login blocked by callback registration)
+
+#### What actually happens when the user clicks Log in
+
+Tested in the cloud browser on the active preview host
+(`pv-29bfab0bf640-a37l-f524252b-2ce0-48d0-94ea-38d3072ab418.freebuff.site`):
+
+1. The app stores PKCE verifier, state and the chosen account in `sessionStorage`.
+2. It sends the user to: `https://auth.deriv.com/oauth2/auth` with `response_type=code`,
+   `client_id=35eTzf6avhXdXL8mYjJQE`, `redirect_uri=<preview host>/callback`, scope and
+   S256 challenge.
+3. Deriv returns HTTP 302 to
+   `https://home.deriv.com/dashboard/error?error=invalid_request&...redirect_uri...does not
+match any of the OAuth 2.0 Client's pre-registered redirect urls`.
+4. That error page returns HTTP 307 to `/dashboard/login?session_absent=1`. The browser
+   shows the official Deriv login form.
+
+So the login page appears because Deriv rejects the callback URL, not because the login
+endpoint is wrong. No login, consent screen or authorization code happens with this
+callback.
+
+#### Callback registration check
+
+A direct authorization request was tried for each preview host used in this project. Deriv
+rejects all current Freebuff preview hosts with `redirect_uri` mismatch. It accepts only
+`https://25pmonfvu1-3000.agent37.app/callback` (old preview host; it answers 401 without
+an Agent37 key). That old host is not usable now. The active preview callback must be added
+in the Deriv app settings, or the app must move to a stable public HTTPS domain and that
+`/callback` URL must be registered.
+
+#### Other findings
+
+- Authorization URL construction is correct: standard OAuth 2.0 + PKCE parameters, no
+  `prompt`, no `redirect_uri` or scope mistakes. `window.location.assign` keeps a top-level
+  login in the same tab, so Deriv's existing browser session cookies are used.
+- Embedded preview frames cannot show Deriv login because Deriv sends
+  `X-Frame-Options: DENY`. The login now opens in a new top-level tab when the app is in a
+  frame; the new tab keeps a copy of `sessionStorage` for PKCE and state.
+- Registered scopes accepted by Deriv: `trade`, `account_manage` and both together.
+  `payment` is rejected with `invalid_scope`. The app does not create accounts, so it now
+  requests only `trade`. `GET /trading/v1/options/accounts` and the OTP endpoint both
+  require the `trade` scope.
+- Previously granted permissions and consent are managed by Deriv. The app must not add
+  unsupported OAuth parameters to skip login or consent. The consent screen shows the
+  scopes in the request; with only `trade` it asks for the minimum.
+- Freebuff private preview sign-in is separate from Deriv. Freebuff protects the preview
+  URL (`__freebuff_preview` / 403 or 401 pages). Deriv protects the trading account at
+  `auth.deriv.com` and `home.deriv.com`. The cloud browser is a separate browser without
+  the user's Deriv session, so it shows the login form. A user's own browser with an
+  active Deriv session should keep that session because the app does not clear Deriv
+  cookies and navigates in the same top-level context.
+- Token exchange remains browser-side PKCE because this app has no backend. Deriv
+  recommends a backend exchange.
+
+#### Changes
+
+- `src/utils/oauth-config.ts`: scope set to `trade account_manage` to match the Deriv App ID scopes (Trade and Account management).
+- `src/utils/deriv-oauth.ts`: added `openOAuthLogin` to use a top-level tab when embedded;
+  kept same-tab navigation otherwise; documented that no prompt/consent parameters are added.
+- Tests updated and added for the minimal scope, no `prompt` parameter, and the embedded
+  tab behavior.
+
+#### Not verified / blocked
+
+- Real login, consent screen, authorization code exchange and authenticated WebSocket were
+  not reached. Deriv rejects the current preview callback before login.
+- Need the owner to register the active callback URL in Deriv app settings (or a public
+  HTTPS deployment URL), then set `DERIV_REDIRECT_URI` to the same exact URL, rebuild and
+  test with real credentials. Do not change `DERIV_APP_ID`.
+
+---
+
+## Phase 16 - Public deployment preparation
+
+- OAuth scope is now `trade account_manage`. This matches the scopes enabled on Deriv
+  App ID `35eTzf6avhXdXL8mYjJQE` (Trade and Account management).
+- `public/_redirects` contains `/*  /index.html  200` for Cloudflare Pages and Netlify.
+  It is copied to `dist/_redirects` by the `output.copy` rule in `rsbuild.config.ts`.
+- `vercel.json` contains a rewrite from `/(.*)` to `/index.html` so Vercel serves the SPA
+  on routes such as `/callback`.
+- `/callback` still needs its exact public URL registered in the Deriv app settings
+  before a real sign-in can complete.
 
 ---
 

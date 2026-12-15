@@ -37,9 +37,7 @@ export type TDerivOAuthSession = {
     active_account_id: string;
 };
 
-export type TOAuthCallbackResult =
-    | { ok: true; session: TDerivOAuthSession }
-    | { ok: false; message: string };
+export type TOAuthCallbackResult = { ok: true; session: TDerivOAuthSession } | { ok: false; message: string };
 
 type TFetch = typeof fetch;
 
@@ -81,6 +79,11 @@ export const createCodeChallenge = async (verifier: string): Promise<string> => 
     return to_base64url(new Uint8Array(digest));
 };
 
+/**
+ * Build the official authorization URL. Do not add prompt or consent parameters:
+ * Deriv manages the login, existing session and consent screens. Login uses the
+ * standard OAuth2 + PKCE parameters with no additions.
+ */
 export const buildOAuthLoginUrl = (config: TOAuthConfig, state: string, challenge: string): string => {
     const url = new URL(config.authorize_endpoint);
     url.searchParams.set('response_type', 'code');
@@ -93,11 +96,49 @@ export const buildOAuthLoginUrl = (config: TOAuthConfig, state: string, challeng
     return url.toString();
 };
 
-export const startDerivOAuthLogin = async (options: {
-    account?: string;
-    storage?: Storage;
-    config?: TOAuthConfig;
-} = {}): Promise<void> => {
+type TLoginNavigation = {
+    embedded: boolean;
+    openWindow: (url: string, target: string) => Window | null;
+    navigate: (url: string) => void;
+};
+
+/**
+ * Embedded previews cannot show Deriv's login page: Deriv sends
+ * X-Frame-Options: DENY. Open the login in a new top-level tab instead. The new
+ * tab keeps a copy of this tab's sessionStorage, so the PKCE values arrive with
+ * it. A normal top-level page stays in the same tab and keeps the Deriv session
+ * cookies in the same browser context.
+ */
+export const openOAuthLogin = (auth_url: string, navigation: TLoginNavigation): void => {
+    if (navigation.embedded) {
+        const login_tab = navigation.openWindow(auth_url, '_blank');
+        if (login_tab) {
+            try {
+                login_tab.opener = null;
+            } catch {
+                // The tab still opens when the browser blocks the opener change.
+            }
+            return;
+        }
+    }
+    navigation.navigate(auth_url);
+};
+
+const isEmbedded = (): boolean => {
+    try {
+        return window.top !== window.self;
+    } catch {
+        return true;
+    }
+};
+
+export const startDerivOAuthLogin = async (
+    options: {
+        account?: string;
+        storage?: Storage;
+        config?: TOAuthConfig;
+    } = {}
+): Promise<void> => {
     const config = options.config ?? getOAuthConfig();
     if (!config.configured) {
         throw new Error(config.problems.join(' '));
@@ -111,7 +152,11 @@ export const startDerivOAuthLogin = async (options: {
     storage.setItem(STATE_KEY, state);
     if (options.account) storage.setItem(ACCOUNT_KEY, options.account);
 
-    window.location.assign(buildOAuthLoginUrl(config, state, challenge));
+    openOAuthLogin(buildOAuthLoginUrl(config, state, challenge), {
+        embedded: isEmbedded(),
+        openWindow: (url, target) => window.open(url, target),
+        navigate: url => window.location.assign(url),
+    });
 };
 
 type TTokenResponse = {
@@ -282,8 +327,7 @@ export const handleOAuthCallback = async (
 
         return { ok: true, session };
     } catch (error) {
-        const message =
-            error instanceof Error ? error.message : 'Deriv sign-in failed. Start the sign-in again.';
+        const message = error instanceof Error ? error.message : 'Deriv sign-in failed. Start the sign-in again.';
         return { ok: false, message };
     }
 };

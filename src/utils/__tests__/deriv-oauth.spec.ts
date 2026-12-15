@@ -6,6 +6,7 @@ import {
     createOAuthState,
     getOAuthSession,
     handleOAuthCallback,
+    openOAuthLogin,
     setActiveOAuthAccount,
     signOutDerivOAuth,
 } from '../deriv-oauth';
@@ -34,7 +35,14 @@ const jsonResponse = (status: number, body: unknown) =>
     }) as Response;
 
 const ACCOUNTS = [
-    { account_id: 'DOT90004580', balance: 10000, currency: 'USD', group: 'row', status: 'active', account_type: 'demo' },
+    {
+        account_id: 'DOT90004580',
+        balance: 10000,
+        currency: 'USD',
+        group: 'row',
+        status: 'active',
+        account_type: 'demo',
+    },
     { account_id: 'CR1234', balance: 25.5, currency: 'USD', group: 'row', status: 'active', account_type: 'real' },
 ];
 
@@ -70,6 +78,45 @@ describe('Deriv OAuth 2.0 (PKCE) flow', () => {
         expect(url.searchParams.get('state')).toBe('state-1234');
         expect(url.searchParams.get('code_challenge')).toBe('challenge-abc');
         expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+        // Login uses the standard parameters only. Deriv manages consent.
+        expect(url.searchParams.has('prompt')).toBe(false);
+    });
+
+    it('keeps a top-level login in the same tab and browser context', () => {
+        const openWindow = jest.fn();
+        const navigate = jest.fn();
+        openOAuthLogin('https://auth.deriv.com/oauth2/auth?x=1', {
+            embedded: false,
+            openWindow,
+            navigate,
+        });
+        expect(openWindow).not.toHaveBeenCalled();
+        expect(navigate).toHaveBeenCalledWith('https://auth.deriv.com/oauth2/auth?x=1');
+    });
+
+    it('opens login in a new top-level tab when the app runs inside a preview frame', () => {
+        const login_tab = { opener: window } as Window;
+        const openWindow = jest.fn(() => login_tab);
+        const navigate = jest.fn();
+        openOAuthLogin('https://auth.deriv.com/oauth2/auth?x=1', {
+            embedded: true,
+            openWindow,
+            navigate,
+        });
+        expect(openWindow).toHaveBeenCalledWith('https://auth.deriv.com/oauth2/auth?x=1', '_blank');
+        expect(login_tab.opener).toBeNull();
+        expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the current tab when the browser blocks the new login tab', () => {
+        const openWindow = jest.fn(() => null);
+        const navigate = jest.fn();
+        openOAuthLogin('https://auth.deriv.com/oauth2/auth?x=1', {
+            embedded: true,
+            openWindow,
+            navigate,
+        });
+        expect(navigate).toHaveBeenCalledWith('https://auth.deriv.com/oauth2/auth?x=1');
     });
 
     it('creates a PKCE verifier and state with enough entropy', () => {
@@ -87,10 +134,10 @@ describe('Deriv OAuth 2.0 (PKCE) flow', () => {
 
     it('reports an error from Deriv without calling the token endpoint', async () => {
         const fetchImpl = jest.fn();
-        const result = await handleOAuthCallback(
-            '?error=access_denied&error_description=User+cancelled',
-            { fetchImpl: fetchImpl as unknown as typeof fetch, config: makeConfig() }
-        );
+        const result = await handleOAuthCallback('?error=access_denied&error_description=User+cancelled', {
+            fetchImpl: fetchImpl as unknown as typeof fetch,
+            config: makeConfig(),
+        });
         expect(result).toEqual({ ok: false, message: 'User cancelled' });
         expect(fetchImpl).not.toHaveBeenCalled();
     });
@@ -165,9 +212,11 @@ describe('Deriv OAuth 2.0 (PKCE) flow', () => {
     it('returns a clear error when the token endpoint rejects the code', async () => {
         window.sessionStorage.setItem('davies-deriv-oauth-state', 'state-1234');
         window.sessionStorage.setItem('davies-deriv-oauth-verifier', 'verifier-1234');
-        const fetchImpl = jest.fn().mockResolvedValueOnce(
-            jsonResponse(400, { error: 'invalid_grant', error_description: 'The code is invalid or expired' })
-        );
+        const fetchImpl = jest
+            .fn()
+            .mockResolvedValueOnce(
+                jsonResponse(400, { error: 'invalid_grant', error_description: 'The code is invalid or expired' })
+            );
 
         const result = await handleOAuthCallback('?code=code-1&state=state-1234', {
             fetchImpl: fetchImpl as unknown as typeof fetch,

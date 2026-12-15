@@ -13,7 +13,8 @@
  *     client (oauth.deriv.com) and the WebSocket `authorize` call.
  *   - New Derivi API app (letters and digits, for example 35eTzf6...): uses
  *     Deriv OAuth 2.0 with PKCE at auth.deriv.com, scopes `trade account_manage`
- *     and the REST API at api.derivws.com.
+ *     and the REST API at api.derivws.com. These scopes match the Deriv App ID
+ *     settings (Trade and Account management).
  *
  * A frontend-only app cannot keep a client secret. Do not add one here.
  */
