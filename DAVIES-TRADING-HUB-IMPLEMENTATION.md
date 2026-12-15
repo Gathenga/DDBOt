@@ -983,7 +983,7 @@ token exchange, add a small backend endpoint and keep the secret there.
 **Configured application (owner supplied)**
 
 - `DERIV_APP_ID=35eTzf6avhXdXL8mYjJQE` in `.env` (local, not committed).
-- `DERIV_REDIRECT_URI=https://25pmonfvu1-3000.agent37.app/callback` in `.env`.
+- `DERIV_REDIRECT_URI=https://pv-29bfab0bf640-a37l-f524252b-2ce0-48d0-94ea-38d3072ab418.freebuff.site/callback` in `.env` (local, not committed). This is the current active Freebuff preview host for this chat. The old `25pmonfvu1-3000.agent37.app` host requires an Agent37 key and is not usable.
 - `.env.example` documents both values and the optional `DERIV_WS_APP_ID`.
 - The app type is "Deriv API OAuth 2.0 app (PKCE)". TMB single sign-on is skipped for this
   type because TMB belongs to the legacy Deriv login.
@@ -1021,11 +1021,13 @@ token exchange, add a small backend endpoint and keep the secret there.
   callback page says this clearly. Trading with this app needs a later migration to the
   new Deriv API OTP WebSocket and (as Deriv recommends) a small backend for the code
   exchange.
-- The current Freebuff preview host is `pv-29bfab0bf640-a37l-aa373ecd-7eae-44f2-8428-c05d3b962dd5.freebuff.site`.
-  The registered callback is on `25pmonfvu1-3000.agent37.app`. The hosts differ, so a login
-  started on the preview host returns to the registered host and the state check fails.
-  Register a callback URL on the host that you open, or open the app from the registered
-  host.
+- The current Freebuff preview host is `pv-29bfab0bf640-a37l-f524252b-2ce0-48d0-94ea-38d3072ab418.freebuff.site`.
+  This preview is private: it opens only from the Freebuff Browser panel signed in as the
+  project owner. An outside request gets 403, so a real Deriv callback cannot reach it from
+  a normal browser. It also changes when the preview session changes. The old
+  `25pmonfvu1-3000.agent37.app` host returns 401 (an Agent37 key is required). For real
+  OAuth login, deploy to a public HTTPS domain, register `https://<domain>/callback` in
+  Deriv, set `DERIV_REDIRECT_URI` to that exact URL and open the app on that domain.
 
 ### Phase 13 — Quality assurance and cleanup (done, partly verified)
 
@@ -1133,8 +1135,11 @@ Not verified live (no user credentials and no permitted test purchase):
 #### Remaining blockers
 
 - No backend for token exchange; Deriv recommends one.
-- Registered callback host (`25pmonfvu1-3000.agent37.app`) differs from the preview host, so a
-  login started on the preview host fails the state check on return.
+- The active preview (`pv-29bfab0bf640-a37l-f524252b-2ce0-48d0-94ea-38d3072ab418.freebuff.site`)
+  is private (Freebuff owner sign-in only, 403 from outside) and changes with the preview
+  session. `.env` now uses `https://pv-29bfab0bf640-a37l-f524252b-2ce0-48d0-94ea-38d3072ab418.freebuff.site/callback`
+  and the bundle no longer contains the old `25pmonfvu1-3000.agent37.app` URL. Real login
+  still needs a public HTTPS host with the same `/callback` path.
 - Live authenticated checks need real Deriv credentials and an approved test purchase.
 - Unrelated existing console error: Google Drive client ID is not configured.
 
