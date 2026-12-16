@@ -5,6 +5,7 @@ export type TChartMarket = {
     market_label: string;
     submarket: string;
     is_open: boolean;
+    is_suspended?: boolean;
     pip: number;
 };
 
@@ -40,26 +41,43 @@ const MARKET_LABELS: Record<string, string> = {
 export const marketLabel = (market: string): string =>
     MARKET_LABELS[market] ?? market.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 
+/** Remove a symbol code that is stuck to the end of a market name, e.g. AUD BasketWLDAUD. */
+export const cleanMarketName = (name: unknown, symbol: unknown): string => {
+    const text = typeof name === 'string' ? name.trim() : '';
+    const code = typeof symbol === 'string' ? symbol.trim() : '';
+    if (!code || !text) return text || code;
+    if (text.length > code.length && text.toLowerCase().endsWith(code.toLowerCase())) {
+        const stripped = text.slice(0, -code.length).trim();
+        if (stripped) return stripped;
+    }
+    return text;
+};
+
 export const normaliseMarkets = (active_symbols: unknown[] | null | undefined): TChartMarket[] => {
     if (!Array.isArray(active_symbols)) return [];
-    return active_symbols
-        .filter(
-            (item): item is Record<string, unknown> =>
-                !!item && typeof item === 'object' && typeof (item as { symbol?: unknown }).symbol === 'string'
-        )
-        .map(item => {
-            const market = String(item.market ?? '');
-            return {
-                symbol: String(item.symbol),
-                name: String(item.display_name ?? item.symbol),
-                market,
-                market_label: marketLabel(market),
-                submarket: String(item.submarket ?? ''),
-                is_open: item.exchange_is_open === true || item.exchange_is_open === 1,
-                pip: Number(item.pip ?? 0),
-            };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
+    const by_symbol = new Map<string, TChartMarket>();
+    active_symbols.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const record = item as Record<string, unknown>;
+        const raw_symbol = record.symbol ?? record.underlying_symbol;
+        if (typeof raw_symbol !== 'string' || !raw_symbol.trim()) return;
+        const symbol = raw_symbol.trim();
+        const raw_name = record.display_name ?? record.underlying_symbol_name ?? symbol;
+        const name = cleanMarketName(raw_name, symbol) || symbol;
+        const market = String(record.market ?? '');
+        const pip = Number(record.pip ?? record.pip_size ?? 0);
+        by_symbol.set(symbol, {
+            symbol,
+            name,
+            market,
+            market_label: marketLabel(market),
+            submarket: String(record.submarket ?? ''),
+            is_open: record.exchange_is_open === true || record.exchange_is_open === 1,
+            is_suspended: record.is_trading_suspended === true || record.is_trading_suspended === 1,
+            pip: Number.isFinite(pip) ? pip : 0,
+        });
+    });
+    return Array.from(by_symbol.values()).sort((a, b) => a.name.localeCompare(b.name));
 };
 
 export const getMarketGroups = (markets: TChartMarket[]): Array<{ value: string; label: string; count: number }> => {

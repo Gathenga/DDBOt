@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type ClientStore from '@/stores/client-store';
 import type JournalStore from '@/stores/journal-store';
 import type LoadModalStore from '@/stores/load-modal-store';
@@ -22,25 +22,22 @@ import {
 } from './command-centre-utils';
 import type { TMarket, TDashboardTrade, TTick, TSessionEvent } from './use-command-centre-data';
 import { DISPLAY_CURRENCY_KEY } from './use-command-centre-data';
-
-const DISPLAY_CURRENCIES = ['KES', 'USD', 'EUR', 'USDT', 'BTC'] as const;
-
-const DISPLAY_CURRENCY_SYMBOLS: Record<string, string> = {
-    KES: 'KSh',
-    USD: '$',
-    EUR: '€',
-    USDT: '₮',
-    BTC: '₿',
-};
+import {
+    DISPLAY_CURRENCIES,
+    DISPLAY_CURRENCY_SYMBOLS,
+    DISPLAY_CURRENCY_EVENT,
+    isDisplayCurrency,
+    setDisplayCurrency as setSharedDisplayCurrency,
+} from '@/utils/display-currency';
 
 const readDisplayCurrency = (fallback: string) => {
     try {
         const stored = window.localStorage.getItem(DISPLAY_CURRENCY_KEY);
-        if (stored && (DISPLAY_CURRENCIES as readonly string[]).includes(stored)) return stored;
+        if (isDisplayCurrency(stored)) return stored;
     } catch {
         // Storage can be blocked.
     }
-    return (DISPLAY_CURRENCIES as readonly string[]).includes(fallback) ? fallback : 'USD';
+    return isDisplayCurrency(fallback) ? fallback : 'USD';
 };
 
 const connectionLabel = (status: CONNECTION_STATUS) => {
@@ -65,6 +62,15 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
         readDisplayCurrency(client.currency || 'USD')
     );
 
+    useEffect(() => {
+        const on_currency = (event: Event) => {
+            const detail = (event as CustomEvent<string>).detail;
+            setDisplayCurrency(isDisplayCurrency(detail) ? detail : readDisplayCurrency(client.currency || 'USD'));
+        };
+        window.addEventListener(DISPLAY_CURRENCY_EVENT, on_currency);
+        return () => window.removeEventListener(DISPLAY_CURRENCY_EVENT, on_currency);
+    }, [client.currency]);
+
     const account_currency = client.currency || 'USD';
     const balance_number = Number(client.balance);
     const has_balance = client.is_logged_in && Number.isFinite(balance_number);
@@ -77,12 +83,9 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
         : null;
 
     const onCurrencyChange = (currency: string) => {
+        if (!isDisplayCurrency(currency)) return;
         setDisplayCurrency(currency);
-        try {
-            window.localStorage.setItem(DISPLAY_CURRENCY_KEY, currency);
-        } catch {
-            // Storage can be blocked.
-        }
+        setSharedDisplayCurrency(currency);
     };
 
     return (
@@ -132,6 +135,11 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                     {estimate !== null ? (
                         <>
                             <strong>Estimated:</strong> {formatAmount(estimate, display_currency, 2)}.{' '}
+                        </>
+                    ) : rates.status === 'loading' || rates.status === 'idle' ? (
+                        <>
+                            <strong>Loading</strong> the live {display_currency} rate. The balance stays in{' '}
+                            {account_currency} until the rate arrives.{' '}
                         </>
                     ) : (
                         <>
@@ -249,6 +257,7 @@ export const PerformanceWidget = ({ stats }: { stats: TSessionStats }) => {
 type TMarketCentreProps = {
     markets: TMarket[];
     ticks: Record<string, TTick>;
+    unavailable: Record<string, string>;
     favourites: string[];
     toggle_favourite: (symbol: string) => void;
     status: CONNECTION_STATUS;
@@ -259,6 +268,7 @@ type TMarketCentreProps = {
 export const MarketCentre = ({
     markets,
     ticks,
+    unavailable,
     favourites,
     toggle_favourite,
     status,
@@ -350,8 +360,17 @@ export const MarketCentre = ({
                                         {tick ? (tick.direction === 'up' ? '▲' : tick.direction === 'down' ? '▼' : '•') : '—'}
                                     </td>
                                     <td>
-                                        <span className={`cc-pill ${tick ? 'cc-pill--live' : 'cc-pill--idle'}`}>
-                                            {tick ? describeTickAge(tick.epoch) : 'Waiting'}
+                                        <span
+                                            className={`cc-pill ${
+                                                tick ? 'cc-pill--live' : unavailable[market.symbol] ? 'cc-pill--bad' : 'cc-pill--idle'
+                                            }`}
+                                            title={unavailable[market.symbol] || undefined}
+                                        >
+                                            {tick
+                                                ? describeTickAge(tick.epoch)
+                                                : unavailable[market.symbol]
+                                                  ? 'Unavailable'
+                                                  : 'Waiting'}
                                         </span>
                                     </td>
                                     <td className='cc-market-actions'>

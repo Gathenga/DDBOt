@@ -160,15 +160,27 @@ const titleCase = (value: string): string =>
 
 const boolFlag = (value: unknown): boolean => value === true || value === 1;
 
+export const cleanMarketDisplayName = (name: unknown, symbol: unknown): string => {
+    const text = typeof name === 'string' ? name.trim() : '';
+    const code = typeof symbol === 'string' ? symbol.trim() : '';
+    if (!code || !text) return text || code;
+    if (text.length > code.length && text.toLowerCase().endsWith(code.toLowerCase())) {
+        const stripped = text.slice(0, -code.length).trim();
+        if (stripped) return stripped;
+    }
+    return text;
+};
+
 const normaliseSymbol = (item: unknown): unknown => {
     if (!item || typeof item !== 'object') return item;
     const record = item as Record<string, unknown>;
     const market = String(record.market ?? '');
     const submarket = String(record.submarket ?? '');
+    const symbol = record.symbol ?? record.underlying_symbol;
     return {
         ...record,
-        symbol: record.symbol ?? record.underlying_symbol,
-        display_name: record.display_name ?? record.underlying_symbol_name,
+        symbol,
+        display_name: cleanMarketDisplayName(record.display_name ?? record.underlying_symbol_name, symbol),
         pip: record.pip ?? record.pip_size,
         market_display_name: record.market_display_name ?? (MARKET_LABELS[market] ?? titleCase(market)),
         submarket_display_name:
@@ -176,6 +188,7 @@ const normaliseSymbol = (item: unknown): unknown => {
         subgroup_display_name:
             record.subgroup_display_name ?? (record.subgroup ? titleCase(String(record.subgroup)) : ''),
         exchange_is_open: boolFlag(record.exchange_is_open) ? 1 : 0,
+        is_trading_suspended: boolFlag(record.is_trading_suspended) ? 1 : 0,
     };
 };
 

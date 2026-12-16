@@ -3,6 +3,15 @@ import { api_base } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useStore } from '@/hooks/useStore';
 import type { TContractInfo } from '@/components/summary/summary-card.types';
+import { normaliseMarkets } from '@/pages/chart/chart-centre/chart-utils';
+import {
+    DISPLAY_CURRENCY_KEY as SHARED_DISPLAY_CURRENCY_KEY,
+    FX_CACHE_KEY as SHARED_FX_CACHE_KEY,
+    FX_RATES_EVENT,
+    fetchRates,
+    getCachedRates,
+} from '@/utils/display-currency';
+import { subscribeToLiveTicks } from '@/utils/live-ticks';
 import {
     appendBalanceSample,
     loadBalanceHistory,
@@ -32,18 +41,40 @@ export const DEFAULT_MARKETS: TMarket[] = [
     { symbol: '1HZ50V', name: 'Volatility 50 (1s) Index' },
     { symbol: '1HZ75V', name: 'Volatility 75 (1s) Index' },
     { symbol: '1HZ100V', name: 'Volatility 100 (1s) Index' },
+    { symbol: 'BOOM50', name: 'Boom 50 Index' },
+    { symbol: 'BOOM100', name: 'Boom 100 Index' },
+    { symbol: 'BOOM150N', name: 'Boom 150 Index' },
+    { symbol: 'BOOM200', name: 'Boom 200 Index' },
     { symbol: 'BOOM300N', name: 'Boom 300 Index' },
     { symbol: 'BOOM500', name: 'Boom 500 Index' },
+    { symbol: 'BOOM600', name: 'Boom 600 Index' },
+    { symbol: 'BOOM900', name: 'Boom 900 Index' },
     { symbol: 'BOOM1000', name: 'Boom 1000 Index' },
+    { symbol: 'CRASH50', name: 'Crash 50 Index' },
+    { symbol: 'CRASH100', name: 'Crash 100 Index' },
+    { symbol: 'CRASH150N', name: 'Crash 150 Index' },
+    { symbol: 'CRASH200', name: 'Crash 200 Index' },
     { symbol: 'CRASH300N', name: 'Crash 300 Index' },
     { symbol: 'CRASH500', name: 'Crash 500 Index' },
+    { symbol: 'CRASH600', name: 'Crash 600 Index' },
+    { symbol: 'CRASH900', name: 'Crash 900 Index' },
     { symbol: 'CRASH1000', name: 'Crash 1000 Index' },
 ];
 
 export const MARKET_FAVOURITES_KEY = 'davies-market-favourites';
-export const DISPLAY_CURRENCY_KEY = 'davies-display-currency';
-export const FX_CACHE_KEY = 'davies-fx-rates';
-const FX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+export const DISPLAY_CURRENCY_KEY = SHARED_DISPLAY_CURRENCY_KEY;
+export const FX_CACHE_KEY = SHARED_FX_CACHE_KEY;
+
+/** Active synthetic markets only. Retired or closed symbols never get a subscription. */
+export const buildSyntheticCatalogue = (
+    active_symbols: unknown[] | null | undefined,
+    fallback: TMarket[] = DEFAULT_MARKETS
+): TMarket[] => {
+    if (!Array.isArray(active_symbols) || active_symbols.length === 0) return fallback;
+    return normaliseMarkets(active_symbols)
+        .filter(market => market.market === 'synthetic_index' && market.is_open && !market.is_suspended)
+        .map(market => ({ symbol: market.symbol, name: market.name }));
+};
 
 const readFavourites = (): string[] => {
     if (typeof window === 'undefined') return [];
@@ -77,39 +108,26 @@ export const useMarketFavourites = () => {
 
 /** Use the live symbol list when it is there, and the standard names when not. */
 export const useMarketCatalogue = (connection_status: CONNECTION_STATUS): TMarket[] => {
-    const [symbols, setSymbols] = useState<TMarket[]>(() => {
-        const live = (api_base.active_symbols ?? []) as Array<{
-            symbol?: string;
-            display_name?: string;
-            market?: string;
-            is_trading_suspended?: boolean;
-        }>;
-        return live.length
-            ? live
-                  .filter(item => item.market === 'synthetic_index' && item.symbol && item.display_name)
-                  .map(item => ({ symbol: item.symbol as string, name: item.display_name as string }))
-            : DEFAULT_MARKETS;
-    });
+    const [symbols, setSymbols] = useState<TMarket[]>(() =>
+        buildSyntheticCatalogue(api_base.active_symbols as unknown[] | null | undefined)
+    );
 
     useEffect(() => {
-        if (connection_status !== CONNECTION_STATUS.OPENED) return;
-
+        let cancelled = false;
         const readSymbols = () => {
-            const live = (api_base.active_symbols ?? []) as Array<{
-                symbol?: string;
-                display_name?: string;
-                market?: string;
-            }>;
-            if (!live.length) return;
-            const mapped = live
-                .filter(item => item.market === 'synthetic_index' && item.symbol && item.display_name)
-                .map(item => ({ symbol: item.symbol as string, name: item.display_name as string }));
-            if (mapped.length) setSymbols(mapped.slice(0, 24));
+            if (cancelled) return;
+            const live = api_base.active_symbols as unknown[] | null | undefined;
+            if (!Array.isArray(live) || live.length === 0) return;
+            setSymbols(buildSyntheticCatalogue(live));
         };
 
         readSymbols();
+        api_base.active_symbols_promise?.then(readSymbols).catch(() => undefined);
         const timer = window.setTimeout(readSymbols, 2500);
-        return () => window.clearTimeout(timer);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
     }, [connection_status]);
 
     return symbols;
@@ -127,102 +145,69 @@ export type TTick = {
  * Each subscription is removed on unmount. The chart's own subscriptions are
  * not touched.
  */
-export const useMarketTicks = (symbols: string[], enabled: boolean) => {
+export const useMarketTicks = (
+    symbols: string[],
+    enabled: boolean
+): { ticks: Record<string, TTick>; unavailable: Record<string, string> } => {
     const [ticks, setTicks] = useState<Record<string, TTick>>({});
-    const symbols_key = symbols.join(',');
-    const symbols_ref = useRef(symbols);
-    symbols_ref.current = symbols;
+    const [unavailable, setUnavailable] = useState<Record<string, string>>({});
+    const symbols_key = Array.from(new Set(symbols.filter(Boolean))).sort().join(',');
 
     useEffect(() => {
         setTicks({});
-        if (!enabled) return;
+        setUnavailable({});
+        if (!enabled || !symbols_key) return;
 
-        const api = api_base.api as (NonNullable<typeof api_base.api> & {
-            subscribe?: (request: { ticks: string }) => Promise<{ subscription?: { id: string } }>;
-            forget?: (id: string) => Promise<unknown> | void;
-        }) | null;
-        if (!api || typeof api.subscribe !== 'function') return;
-
-        let cancelled = false;
         let dirty = false;
-        const subscription_ids: string[] = [];
         const buffer: Record<string, TTick> = {};
         const last_quotes: Record<string, number> = {};
 
-        const listener = api.onMessage().subscribe((message: unknown) => {
-            const response = message as { data?: { msg_type?: string; tick?: { symbol?: string; quote?: string; epoch?: number } } };
-            const tick = response?.data?.tick;
-            if (response?.data?.msg_type !== 'tick' || !tick?.symbol) return;
-
-            const quote = Number(tick.quote);
-            if (!Number.isFinite(quote)) return;
-
-            const previous = last_quotes[tick.symbol];
-            last_quotes[tick.symbol] = quote;
-            buffer[tick.symbol] = {
-                quote,
-                epoch: Number(tick.epoch) || Math.floor(Date.now() / 1000),
-                direction: previous === undefined || quote === previous ? 'flat' : quote > previous ? 'up' : 'down',
-            };
-            dirty = true;
+        const cleanup = subscribeToLiveTicks(symbols_key.split(','), {
+            onTick: tick => {
+                const previous = last_quotes[tick.symbol];
+                last_quotes[tick.symbol] = tick.price;
+                buffer[tick.symbol] = {
+                    quote: tick.price,
+                    epoch: tick.epoch,
+                    direction:
+                        previous === undefined || tick.price === previous
+                            ? 'flat'
+                            : tick.price > previous
+                              ? 'up'
+                              : 'down',
+                };
+                dirty = true;
+            },
+            onError: (symbol, message) => {
+                setUnavailable(current => ({ ...current, [symbol]: message }));
+            },
         });
 
         const flush = window.setInterval(() => {
             if (!dirty) return;
             dirty = false;
             setTicks(current => ({ ...current, ...buffer }));
-        }, 700);
-
-        symbols_ref.current.forEach(symbol => {
-            Promise.resolve(api.subscribe?.({ ticks: symbol }))
-                .then(response => {
-                    const id = response?.subscription?.id;
-                    if (id && !cancelled) subscription_ids.push(id);
-                })
-                .catch(() => {
-                    // A closed or blocked connection leaves the market empty.
-                });
-        });
+        }, 500);
 
         return () => {
-            cancelled = true;
             window.clearInterval(flush);
-            listener.unsubscribe();
-            subscription_ids.forEach(id => {
-                try {
-                    api.forget?.(id);
-                } catch {
-                    // The socket may already be closed.
-                }
-            });
+            cleanup();
         };
     }, [enabled, symbols_key]);
 
-    return ticks;
-};
-
-const readRatesCache = (): { per_usd: Record<string, number>; updated_at: number } | null => {
-    try {
-        const parsed = JSON.parse(window.localStorage.getItem(FX_CACHE_KEY) ?? 'null');
-        if (!parsed || typeof parsed !== 'object') return null;
-        if (typeof parsed.updated_at !== 'number' || typeof parsed.per_usd !== 'object') return null;
-        if (Date.now() - parsed.updated_at > FX_CACHE_TTL_MS) return null;
-        return parsed;
-    } catch {
-        return null;
-    }
+    return { ticks, unavailable };
 };
 
 /**
  * Real exchange rates for the display currency selector.
  *
- * Fiat rates come from the Frankfurter API (European Central Bank data).
- * The BTC rate comes from Coinbase. USDT is shown at the USD rate and is
- * marked as an estimate. When the network is blocked, no rate is invented.
+ * The shared fetcher tries Deriv first and then falls back to
+ * ExchangeRate-API and Frankfurter. The BTC rate comes from Coinbase.
+ * USDT is shown at the USD rate and is marked as an estimate.
  */
 export const useFxRates = (): TRates => {
     const [rates, setRates] = useState<TRates>(() => {
-        const cached = readRatesCache();
+        const cached = getCachedRates();
         return cached
             ? { per_usd: cached.per_usd, updated_at: cached.updated_at, status: 'ready' }
             : { per_usd: { USD: 1, USDT: 1 }, updated_at: null, status: 'idle' };
@@ -230,66 +215,37 @@ export const useFxRates = (): TRates => {
 
     useEffect(() => {
         let cancelled = false;
-        const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), 7000);
-
-        setRates(current => ({ ...current, status: current.updated_at ? 'ready' : 'loading' }));
-
-        const load = async () => {
-            const per_usd: Record<string, number> = { USD: 1, USDT: 1 };
-
-            const [fiat, btc] = await Promise.allSettled([
-                fetch('https://api.frankfurter.app/latest?from=USD', { signal: controller.signal }).then(response =>
-                    response.json()
-                ),
-                fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: controller.signal }).then(response =>
-                    response.json()
-                ),
-            ]);
-
-            if (fiat.status === 'fulfilled' && fiat.value?.rates && typeof fiat.value.rates === 'object') {
-                Object.entries(fiat.value.rates as Record<string, unknown>).forEach(([code, value]) => {
-                    if (typeof value === 'number' && Number.isFinite(value) && value > 0) per_usd[code] = value;
-                });
-            }
-
-            if (btc.status === 'fulfilled') {
-                const amount = Number(btc.value?.data?.amount);
-                if (Number.isFinite(amount) && amount > 0) per_usd.BTC = 1 / amount;
-            }
-
+        const apply = (next: { per_usd: Record<string, number>; updated_at: number | null }) => {
             if (cancelled) return;
-
-            const has_real_rates = Object.keys(per_usd).length > 3;
-            const next: TRates = {
-                per_usd,
-                updated_at: has_real_rates ? Date.now() : null,
-                status: has_real_rates ? 'ready' : 'unavailable',
-            };
-            setRates(next);
-
-            if (has_real_rates) {
-                try {
-                    window.localStorage.setItem(
-                        FX_CACHE_KEY,
-                        JSON.stringify({ per_usd, updated_at: next.updated_at })
-                    );
-                } catch {
-                    // Storage can be blocked.
-                }
-            }
+            setRates({
+                per_usd: next.per_usd,
+                updated_at: next.updated_at,
+                status: 'ready',
+            });
+        };
+        const on_rates = (event: Event) => {
+            const detail = (event as CustomEvent<{ per_usd?: Record<string, number>; updated_at?: number | null }>)
+                .detail;
+            if (detail?.per_usd) apply({ per_usd: detail.per_usd, updated_at: detail.updated_at ?? Date.now() });
         };
 
-        load()
+        window.addEventListener(FX_RATES_EVENT, on_rates);
+        setRates(current => ({ ...current, status: current.updated_at ? 'ready' : 'loading' }));
+
+        fetchRates({ api: api_base.api as { send?: (request: Record<string, unknown>) => Promise<unknown> } | null })
+            .then(apply)
             .catch(() => {
-                if (!cancelled) setRates(current => ({ ...current, status: 'unavailable' }));
-            })
-            .finally(() => window.clearTimeout(timeout));
+                if (!cancelled) {
+                    setRates(current => ({
+                        ...current,
+                        status: current.updated_at ? 'ready' : 'unavailable',
+                    }));
+                }
+            });
 
         return () => {
             cancelled = true;
-            window.clearTimeout(timeout);
-            controller.abort();
+            window.removeEventListener(FX_RATES_EVENT, on_rates);
         };
     }, []);
 

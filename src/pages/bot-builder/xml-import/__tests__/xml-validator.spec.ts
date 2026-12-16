@@ -1,4 +1,4 @@
-import { formatFileSize, MAX_XML_FILE_SIZE, validateBotXml } from '../xml-validator';
+import { formatFileSize, MAX_XML_FILE_SIZE, normaliseLegacyBotXml, validateBotXml } from '../xml-validator';
 
 const KNOWN = [
     'trade_definition',
@@ -86,6 +86,18 @@ describe('validateBotXml', () => {
         expect(result.ok).toBe(true);
         expect(result.warnings.join(' ')).toMatch(/not marked/);
         expect(result.warnings.join(' ')).toMatch(/No trade definition/);
+    });
+
+    it('maps legacy block names to compatible blocks', () => {
+        const legacy =
+            '<xml><block type="apollo_purchase"/><block type="btnotify"/><block type="set_tp"/><block type="set_sl"/></xml>';
+        const cleaned = normaliseLegacyBotXml(legacy);
+        expect(cleaned).toContain('type="purchase"');
+        expect(cleaned).toContain('type="notify"');
+        expect(cleaned.match(/type="useless_block"/g)).toHaveLength(2);
+        expect(normaliseLegacyBotXml('<block collapsed="true" type="btnotify"></block>')).toContain(
+            'type="notify"'
+        );
     });
 
     it('formats file sizes', () => {

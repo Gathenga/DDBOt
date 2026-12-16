@@ -1,13 +1,25 @@
 import {
     convertAmount,
     DISPLAY_CURRENCY_KEY,
+    fetchRates,
     formatDisplayAmount,
+    FX_BTC_URL,
+    FX_CACHE_KEY,
+    FX_FALLBACK_URL,
+    FX_PRIMARY_URL,
     getDisplayCurrency,
     isDisplayCurrency,
     setDisplayCurrency,
 } from '../display-currency';
 
-const rates = { USD: 1, KES: 130, EUR: 0.9, USDT: 1, BTC: 0.00002 };
+const rates = { USD: 1, GBP: 0.78, KES: 130, EUR: 0.93, USDT: 1, BTC: 0.00002 };
+
+const jsonResponse = (body: unknown, ok = true, status = 200) =>
+    ({
+        ok,
+        status,
+        json: async () => body,
+    }) as Response;
 
 describe('display currency preference', () => {
     beforeEach(() => window.localStorage.clear());
@@ -16,16 +28,18 @@ describe('display currency preference', () => {
         expect(getDisplayCurrency()).toBe('USD');
     });
 
-    it('accepts only the five supported codes', () => {
+    it('accepts the supported codes including GBP', () => {
         expect(isDisplayCurrency('KES')).toBe(true);
-        expect(isDisplayCurrency('GBP')).toBe(false);
+        expect(isDisplayCurrency('GBP')).toBe(true);
+        expect(isDisplayCurrency('EUR')).toBe(true);
+        expect(isDisplayCurrency('XYZ')).toBe(false);
         expect(isDisplayCurrency(null)).toBe(false);
     });
 
     it('saves the choice', () => {
-        setDisplayCurrency('KES');
-        expect(window.localStorage.getItem(DISPLAY_CURRENCY_KEY)).toBe('KES');
-        expect(getDisplayCurrency()).toBe('KES');
+        setDisplayCurrency('GBP');
+        expect(window.localStorage.getItem(DISPLAY_CURRENCY_KEY)).toBe('GBP');
+        expect(getDisplayCurrency()).toBe('GBP');
     });
 
     it('ignores a broken stored value', () => {
@@ -36,9 +50,10 @@ describe('display currency preference', () => {
 
 describe('conversion', () => {
     it('converts between real rates', () => {
+        expect(convertAmount(10, 'USD', 'GBP', rates)).toBeCloseTo(7.8);
         expect(convertAmount(10, 'USD', 'KES', rates)).toBe(1300);
         expect(convertAmount(130, 'KES', 'USD', rates)).toBeCloseTo(1);
-        expect(convertAmount(10, 'USD', 'EUR', rates)).toBeCloseTo(9);
+        expect(convertAmount(10, 'USD', 'EUR', rates)).toBeCloseTo(9.3);
     });
 
     it('returns the same amount for the same currency', () => {
@@ -54,5 +69,94 @@ describe('conversion', () => {
     it('formats the display amount', () => {
         expect(formatDisplayAmount(1300, 'KES')).toContain('1,300');
         expect(formatDisplayAmount(Number.NaN, 'USD')).toBe('—');
+    });
+});
+
+describe('live exchange rates', () => {
+    const original_fetch = global.fetch;
+
+    beforeEach(() => {
+        window.localStorage.clear();
+        jest.restoreAllMocks();
+    });
+
+    afterAll(() => {
+        global.fetch = original_fetch;
+    });
+
+    it('uses ExchangeRate-API first and caches the rates', async () => {
+        const fetch_mock = jest.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url === FX_PRIMARY_URL) {
+                return jsonResponse({
+                    result: 'success',
+                    base_code: 'USD',
+                    rates: { EUR: 0.93, GBP: 0.78, KES: 130 },
+                });
+            }
+            if (url === FX_BTC_URL) return jsonResponse({ data: { amount: '50000' } });
+            return jsonResponse({}, false, 404);
+        });
+        global.fetch = fetch_mock as unknown as typeof fetch;
+
+        const first = await fetchRates();
+        expect(first.per_usd.GBP).toBeCloseTo(0.78);
+        expect(first.per_usd.KES).toBeCloseTo(130);
+        expect(first.per_usd.BTC).toBeCloseTo(1 / 50000);
+        expect(first.source).toContain('ExchangeRate-API');
+        expect(fetch_mock).toHaveBeenCalledWith(FX_PRIMARY_URL, expect.any(Object));
+
+        const second = await fetchRates();
+        expect(second.per_usd).toEqual(first.per_usd);
+        expect(fetch_mock).toHaveBeenCalledTimes(2);
+        expect(window.localStorage.getItem(FX_CACHE_KEY)).toContain('GBP');
+    });
+
+    it('falls back to Frankfurter when the primary endpoint fails', async () => {
+        const fetch_mock = jest.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url === FX_PRIMARY_URL) return jsonResponse({}, false, 500);
+            if (url === FX_FALLBACK_URL) {
+                return jsonResponse({ base: 'USD', rates: { EUR: 0.93, GBP: 0.78, KES: 130 } });
+            }
+            if (url === FX_BTC_URL) return jsonResponse({ data: { amount: '50000' } });
+            return jsonResponse({}, false, 404);
+        });
+        global.fetch = fetch_mock as unknown as typeof fetch;
+
+        const result = await fetchRates();
+        expect(result.per_usd.EUR).toBeCloseTo(0.93);
+        expect(result.per_usd.GBP).toBeCloseTo(0.78);
+        expect(result.source).toContain('Frankfurter');
+        const urls = fetch_mock.mock.calls.map(call => String(call[0]));
+        expect(urls).toContain(FX_PRIMARY_URL);
+        expect(urls).toContain(FX_FALLBACK_URL);
+    });
+
+    it('uses public rates when Deriv rejects the legacy exchange_rates request', async () => {
+        const fetch_mock = jest.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url === FX_PRIMARY_URL) {
+                return jsonResponse({
+                    result: 'success',
+                    base_code: 'USD',
+                    rates: { EUR: 0.93, GBP: 0.78, KES: 130 },
+                });
+            }
+            return jsonResponse({ data: { amount: '50000' } });
+        });
+        global.fetch = fetch_mock as unknown as typeof fetch;
+
+        const deriv_api = {
+            send: jest.fn(async () => ({
+                msg_type: 'error',
+                error: { code: 'UnknownMethod', message: 'no recognized method in request' },
+            })),
+        };
+
+        const result = await fetchRates({ api: deriv_api });
+        expect(result.per_usd.GBP).toBeCloseTo(0.78);
+        expect(result.source).not.toBe('Deriv');
+        expect(fetch_mock).toHaveBeenCalledWith(FX_PRIMARY_URL, expect.any(Object));
     });
 });

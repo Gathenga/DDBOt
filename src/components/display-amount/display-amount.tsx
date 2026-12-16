@@ -12,11 +12,16 @@ type TDisplayAmount = {
  * The real amount and the Deriv account are never changed.
  */
 const DisplayAmount = ({ amount, currency, className }: TDisplayAmount) => {
-    const { currency: display_currency, rates, error } = useDisplayCurrency();
+    const { currency: display_currency, rates, error, loading } = useDisplayCurrency();
     if (!currency || display_currency === currency) return null;
 
     const converted = convertAmount(amount, currency, display_currency, rates?.per_usd ?? null);
-    const text = converted === null ? `${display_currency} rate unavailable` : `≈ ${formatDisplayAmount(converted, display_currency)}`;
+    const text =
+        converted !== null
+            ? `≈ ${formatDisplayAmount(converted, display_currency)}`
+            : loading
+              ? `Loading ${display_currency} rate…`
+              : `${display_currency} rate unavailable`;
 
     return (
         <span

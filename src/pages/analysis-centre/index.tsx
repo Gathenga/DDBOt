@@ -3,9 +3,10 @@ import { observer } from 'mobx-react-lite';
 import { getMarketGroups } from '@/pages/chart/chart-centre/chart-utils';
 import MarketSelect from '@/pages/trading-tools/components/market-select';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
-import { fetchTicks } from './analysis-api';
+import { fetchTicks, useLiveTickFeed, useLiveTicks, type TTickData } from './analysis-api';
 import {
     analyseMarket,
+    appendTickToSeries,
     calculateDigitStats,
     calculateOverUnder,
     DIGIT_CATEGORIES,
@@ -20,7 +21,6 @@ import {
     SIGNAL_TYPES,
     TDigitStats,
     TMarketScan,
-    TSignalResult,
     WINDOW_OPTIONS,
 } from './analysis-utils';
 import DigitScanner from './digit-scanner';
@@ -76,43 +76,26 @@ const DigitBars = ({ stats }: { stats: TDigitStats }) => (
 const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['markets'] }) => {
     const [symbol, setSymbol] = React.useState('');
     const [window_size, setWindow] = React.useState(500);
-    const [stats, setStats] = React.useState<TDigitStats | null>(null);
-    const [loading, setLoading] = React.useState(false);
-    const [error, setError] = React.useState('');
-    const [refresh_key, setRefreshKey] = React.useState(0);
+    const { data, loading, error, is_live, subscription_error, refresh } = useLiveTicks(symbol, window_size, !!symbol);
 
     React.useEffect(() => {
-        if (symbol || !markets.length) return;
+        if (!markets.length) return;
+        if (symbol && markets.some(item => item.symbol === symbol)) return;
         const preferred = markets.find(item => item.market === 'synthetic_index' && item.is_open) ?? markets[0];
         setSymbol(preferred.symbol);
     }, [markets, symbol]);
 
-    React.useEffect(() => {
-        if (!symbol) return;
-        let cancelled = false;
-        setLoading(true);
-        setError('');
-        fetchTicks(symbol, window_size)
-            .then(data => {
-                if (cancelled) return;
-                setStats(calculateDigitStats(digitsFromPrices(data.prices, data.decimals), data.times));
-            })
-            .catch((err: Error) => {
-                if (!cancelled) {
-                    setStats(null);
-                    setError(err.message);
-                }
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [symbol, window_size, refresh_key]);
+    const stats = React.useMemo<TDigitStats | null>(() => {
+        if (!data) return null;
+        return calculateDigitStats(digitsFromPrices(data.prices, data.decimals), data.times);
+    }, [data]);
 
     const selected = markets.find(item => item.symbol === symbol);
-    const over_under = stats ? calculateOverUnder(stats.counts.flatMap((count, digit) => new Array(count).fill(digit)), 4, 6) : null;
+    const over_under = React.useMemo(() => {
+        if (!stats) return null;
+        const digits = stats.counts.flatMap((count, digit) => new Array(count).fill(digit) as number[]);
+        return calculateOverUnder(digits, 4, 6);
+    }, [stats]);
 
     return (
         <section className='ac-panel'>
@@ -134,14 +117,18 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                 <button
                     type='button'
                     className='ac-btn ac-btn--primary'
-                    onClick={() => setRefreshKey(key => key + 1)}
+                    onClick={refresh}
                     disabled={loading || !symbol}
                 >
-                    {loading ? 'Scanning…' : 'Refresh and rescan'}
+                    {loading ? 'Reading ticks…' : 'Refresh ticks'}
                 </button>
+                {is_live && !loading && <span className='ac-muted'>Live tick stream active</span>}
             </div>
 
             {error && <p className='ac-alert ac-alert--error'>{error}</p>}
+            {subscription_error && (
+                <p className='ac-alert ac-alert--warn'>Live updates paused: {subscription_error}</p>
+            )}
 
             {!error && !stats && loading && <p className='ac-empty'>Reading real ticks from Deriv…</p>}
 
@@ -223,6 +210,13 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
     );
 };
 
+type TScannedEntry = {
+    name: string;
+    market: string;
+    submarket: string;
+    data: TTickData;
+};
+
 const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>['markets'] }) => {
     const groups = React.useMemo(() => getMarketGroups(markets), [markets]);
     const [categories, setCategories] = React.useState<string[]>(['synthetic_index']);
@@ -230,8 +224,7 @@ const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>[
     const [window_size, setWindow] = React.useState(500);
     const [min_sample, setMinSample] = React.useState(200);
     const [min_edge, setMinEdge] = React.useState(3);
-    const [scans, setScans] = React.useState<TMarketScan[]>([]);
-    const [best, setBest] = React.useState<TMarketScan | null>(null);
+    const [series, setSeries] = React.useState<Record<string, TScannedEntry>>({});
     const [scanned_at, setScannedAt] = React.useState<number | null>(null);
     const [loading, setLoading] = React.useState(false);
     const [progress, setProgress] = React.useState('');
@@ -245,54 +238,83 @@ const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>[
     };
 
     const runScan = async () => {
-        const category = getDigitCategory(category_id) ?? DIGIT_CATEGORIES[0];
-        const pool = markets.filter(market => categories.includes(market.market) && market.is_open).slice(0, 24);
+        const pool = markets
+            .filter(market => categories.includes(market.market) && market.is_open && market.symbol)
+            .slice(0, 24);
         if (!pool.length) {
             setError('No open markets in the selected categories. Choose another category or check the connection.');
             return;
         }
         setLoading(true);
         setError('');
-        setScans([]);
-        setBest(null);
+        setSeries({});
         setHasScanned(false);
         let done = 0;
+        const next: Record<string, TScannedEntry> = {};
         try {
-            const results = await mapLimit(pool, 3, async market => {
+            await mapLimit(pool, 3, async market => {
                 try {
                     const data = await fetchTicks(market.symbol, window_size);
                     const digits = digitsFromPrices(data.prices, data.decimals);
-                    return analyseMarket(
-                        {
-                            symbol: market.symbol,
-                            name: market.name,
-                            market: market.market,
-                            submarket: market.submarket,
-                            digits,
-                            times: data.times,
-                            last_price: data.prices[data.prices.length - 1],
-                        },
-                        category.over,
-                        category.under
-                    );
+                    if (!digits.length) return;
+                    next[market.symbol] = {
+                        name: market.name,
+                        market: market.market,
+                        submarket: market.submarket,
+                        data,
+                    };
                 } catch {
-                    return null;
+                    // A market without ticks is skipped. It is never invented.
                 } finally {
                     done += 1;
                     setProgress(`${done} of ${pool.length} markets checked`);
                 }
             });
-            const valid = results.filter((item): item is TMarketScan => item !== null);
-            setScans(valid.sort((a, b) => b.evidence - a.evidence));
-            setBest(pickBestMarket(valid, min_sample, min_edge / 100));
+            setSeries(next);
             setScannedAt(Date.now());
             setHasScanned(true);
-            if (!valid.length) setError('Deriv returned no tick data for the selected markets.');
+            if (!Object.keys(next).length) setError('Deriv returned no tick data for the selected markets.');
         } finally {
             setLoading(false);
             setProgress('');
         }
     };
+
+    const category = getDigitCategory(category_id) ?? DIGIT_CATEGORIES[0];
+    const scans = React.useMemo<TMarketScan[]>(() => {
+        return Object.entries(series)
+            .map(([symbol, entry]) =>
+                analyseMarket(
+                    {
+                        symbol,
+                        name: entry.name,
+                        market: entry.market,
+                        submarket: entry.submarket,
+                        digits: digitsFromPrices(entry.data.prices, entry.data.decimals),
+                        times: entry.data.times,
+                        last_price: entry.data.prices[entry.data.prices.length - 1],
+                    },
+                    category.over,
+                    category.under
+                )
+            )
+            .sort((a, b) => b.evidence - a.evidence);
+    }, [series, category.over, category.under]);
+
+    const best = React.useMemo(
+        () => pickBestMarket(scans, min_sample, min_edge / 100),
+        [scans, min_sample, min_edge]
+    );
+
+    const { live_count } = useLiveTickFeed(has_scanned ? Object.keys(series) : [], has_scanned, tick => {
+        setSeries(current => {
+            const entry = current[tick.symbol];
+            if (!entry) return current;
+            const next_data = appendTickToSeries(entry.data, tick.price, tick.time, window_size);
+            if (next_data === entry.data) return current;
+            return { ...current, [tick.symbol]: { ...entry, data: next_data } };
+        });
+    });
 
     return (
         <section className='ac-panel'>
@@ -360,6 +382,9 @@ const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>[
                 {loading && <span className='ac-muted'>{progress}</span>}
                 {scanned_at && !loading && (
                     <span className='ac-muted'>Last scan: {new Date(scanned_at).toLocaleTimeString()}</span>
+                )}
+                {has_scanned && !loading && (
+                    <span className='ac-muted'>Live tick streams: {live_count} of {Object.keys(series).length}</span>
                 )}
             </div>
 
@@ -444,38 +469,22 @@ const SignalScanner = ({ markets }: { markets: ReturnType<typeof useTradingSessi
     const [contract_type, setContractType] = React.useState('DIGITOVER');
     const [barrier, setBarrier] = React.useState(4);
     const [window_size, setWindow] = React.useState(500);
-    const [result, setResult] = React.useState<TSignalResult | null>(null);
-    const [loading, setLoading] = React.useState(false);
-    const [error, setError] = React.useState('');
+    const { data, loading, error, is_live, subscription_error, refresh } = useLiveTicks(symbol, window_size, !!symbol);
 
     React.useEffect(() => {
-        if (symbol || !markets.length) return;
+        if (!markets.length) return;
+        if (symbol && markets.some(item => item.symbol === symbol)) return;
         const preferred = markets.find(item => item.market === 'synthetic_index' && item.is_open) ?? markets[0];
         setSymbol(preferred.symbol);
     }, [markets, symbol]);
 
     const type = getSignalType(contract_type);
-
-    const runScan = async () => {
-        if (!symbol) return;
-        setLoading(true);
-        setError('');
-        setResult(null);
-        try {
-            const data = await fetchTicks(symbol, window_size);
-            const digits = digitsFromPrices(data.prices, data.decimals);
-            const next = evaluateSignal({ digits, contract_type, barrier });
-            if (!next) {
-                setError('Deriv returned no usable ticks for this market.');
-            } else {
-                setResult(next);
-            }
-        } catch (err) {
-            setError((err as Error).message);
-        } finally {
-            setLoading(false);
-        }
-    };
+    const result = React.useMemo(() => {
+        if (!data) return null;
+        const digits = digitsFromPrices(data.prices, data.decimals);
+        return evaluateSignal({ digits, contract_type, barrier });
+    }, [data, contract_type, barrier]);
+    const display_error = error || (data && !result ? 'Deriv returned no usable ticks for this market.' : '');
 
     return (
         <section className='ac-panel'>
@@ -516,12 +525,16 @@ const SignalScanner = ({ markets }: { markets: ReturnType<typeof useTradingSessi
                         ))}
                     </select>
                 </label>
-                <button type='button' className='ac-btn ac-btn--primary' onClick={runScan} disabled={loading || !symbol}>
-                    {loading ? 'Analysing…' : 'Analyse'}
+                <button type='button' className='ac-btn ac-btn--primary' onClick={refresh} disabled={loading || !symbol}>
+                    {loading ? 'Loading ticks…' : 'Refresh ticks'}
                 </button>
+                {is_live && !loading && <span className='ac-muted'>Live tick stream active</span>}
             </div>
 
-            {error && <p className='ac-alert ac-alert--error'>{error}</p>}
+            {display_error && <p className='ac-alert ac-alert--error'>{display_error}</p>}
+            {subscription_error && (
+                <p className='ac-alert ac-alert--warn'>Live updates paused: {subscription_error}</p>
+            )}
 
             {result && (
                 <div className='ac-grid'>
@@ -551,9 +564,9 @@ const SignalScanner = ({ markets }: { markets: ReturnType<typeof useTradingSessi
                 </div>
             )}
 
-            {!result && !error && (
+            {!result && !display_error && (
                 <p className='ac-empty'>
-                    Pick a market and a contract type, then analyse. The result uses real recent ticks only.
+                    Pick a market and a contract type. The result uses real recent ticks and updates live.
                 </p>
             )}
         </section>
@@ -609,6 +622,17 @@ const AnalysisCentre = observer(() => {
                             allow='accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture'
                             allowFullScreen
                         />
+                        <p className='ac-note'>
+                            If the external site does not open inside this page,{' '}
+                            <a
+                                href='https://bot-analysis-tool-belex.web.app'
+                                target='_blank'
+                                rel='noopener noreferrer'
+                            >
+                                open it in a new tab
+                            </a>
+                            .
+                        </p>
                     </section>
                 )}
             </div>

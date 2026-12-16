@@ -1,4 +1,5 @@
 import {
+    cleanMarketName,
     filterMarkets,
     formatPrice,
     getConnectionText,
@@ -57,6 +58,46 @@ describe('chart market helpers', () => {
         expect(result).toHaveLength(1);
         expect(result[0]).toMatchObject({ symbol: 'R_10', name: 'Volatility 10 Index' });
         expect(normaliseMarkets(null)).toEqual([]);
+    });
+
+    it('maps Options API symbol fields and removes a duplicated symbol suffix', () => {
+        const result = normaliseMarkets([
+            {
+                underlying_symbol: 'WLDAUD',
+                underlying_symbol_name: 'AUD BasketWLDAUD',
+                market: 'synthetic_index',
+                pip_size: 0.001,
+                exchange_is_open: 1,
+                is_trading_suspended: 0,
+            },
+            {
+                underlying_symbol: 'WLDAUD',
+                underlying_symbol_name: 'AUD Basket',
+                market: 'synthetic_index',
+                pip_size: 0.001,
+                exchange_is_open: 1,
+                is_trading_suspended: 0,
+            },
+            {
+                underlying_symbol: 'BOOM150N',
+                underlying_symbol_name: 'Boom 150 Index',
+                market: 'synthetic_index',
+                exchange_is_open: 1,
+                is_trading_suspended: 1,
+            },
+        ]);
+        expect(result).toHaveLength(2);
+        expect(result.find(item => item.symbol === 'WLDAUD')).toMatchObject({
+            name: 'AUD Basket',
+            pip: 0.001,
+            is_open: true,
+            is_suspended: false,
+        });
+        expect(result.find(item => item.symbol === 'BOOM150N')).toMatchObject({
+            name: 'Boom 150 Index',
+            is_suspended: true,
+        });
+        expect(cleanMarketName('EUR BasketWLDEUR', 'WLDEUR')).toBe('EUR Basket');
     });
 
     it('searches by name, symbol or market and keeps favourites first', () => {

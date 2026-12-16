@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { observer } from 'mobx-react-lite';
+import { botNotification } from '@/components/bot-notification/bot-notification';
 import { useStore } from '@/hooks/useStore';
-import { load, save_types } from '@/external/bot-skeleton';
+import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { addBot, getLibraryScope } from '@/pages/bot-builder/my-bots/bot-library';
 import './free-bots.scss';
 
@@ -210,7 +211,7 @@ const FreeBots = observer(() => {
     }, [query, selectedCategory, sort]);
 
     const fetchXml = async (bot: Bot) => {
-        const response = await fetch(`/bots/${bot.fileName}`);
+        const response = await fetch(`/bots/${encodeURIComponent(bot.fileName)}`);
         if (!response.ok) throw new Error('The bot file could not be read.');
         return response.text();
     };
@@ -221,20 +222,26 @@ const FreeBots = observer(() => {
             setMessage('');
             const xmlContent = await fetchXml(bot);
 
-            await load({
-                block_string: xmlContent,
-                file_name: bot.name,
-                workspace: (window as any).Blockly?.derivWorkspace,
-                from: save_types.LOCAL,
-                drop_event: null,
-                strategy_id: null,
-                showIncompatibleStrategyDialog: null,
+            const result = await loadXmlIntoBotBuilder({
+                xml: xmlContent,
+                file_name: bot.fileName,
+                display_name: bot.name,
             });
+            if (!result.ok) {
+                setMessage(result.error);
+                botNotification(result.error, undefined, { type: 'error', autoClose: 5000 });
+                return;
+            }
 
             dashboard?.setActiveTab(1);
-            window.location.hash = 'bot_builder';
+            if (window.location.hash !== '#bot_builder') window.location.hash = '#bot_builder';
+            const success = `Loaded "${bot.name}" in the Bot Builder. It has not started.`;
+            setMessage(success);
+            botNotification(success, undefined, { type: 'success', autoClose: 4000 });
         } catch (error) {
-            setMessage((error as Error)?.message || 'The bot could not be loaded.');
+            const message = (error as Error)?.message || 'The bot could not be loaded.';
+            setMessage(message);
+            botNotification(message, undefined, { type: 'error', autoClose: 5000 });
         } finally {
             setLoadingBotId(null);
         }
@@ -251,9 +258,19 @@ const FreeBots = observer(() => {
                 description: bot.description,
                 category: bot.category,
             });
-            setMessage(saved ? `Saved "${saved.name}" to My Bots.` : 'The bot could not be saved. Device storage may be full.');
+            if (saved) {
+                const message = `Saved "${saved.name}" to My Bots.`;
+                setMessage(message);
+                botNotification(message, undefined, { type: 'success', autoClose: 4000 });
+            } else {
+                const message = 'The bot could not be saved. Device storage may be full.';
+                setMessage(message);
+                botNotification(message, undefined, { type: 'error', autoClose: 5000 });
+            }
         } catch (error) {
-            setMessage((error as Error)?.message || 'The bot could not be saved.');
+            const message = (error as Error)?.message || 'The bot could not be saved.';
+            setMessage(message);
+            botNotification(message, undefined, { type: 'error', autoClose: 5000 });
         } finally {
             setSavingBotId(null);
         }

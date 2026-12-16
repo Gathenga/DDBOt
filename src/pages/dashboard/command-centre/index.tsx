@@ -58,10 +58,15 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
 
     const watched_symbols = useMemo(() => {
         const all_symbols = markets.map(market => market.symbol);
-        return [...new Set([...favourites, ...all_symbols])].slice(0, 10);
+        const valid = new Set(all_symbols);
+        const valid_favourites = favourites.filter(symbol => valid.has(symbol));
+        return [...new Set([...valid_favourites, ...all_symbols])];
     }, [favourites, markets]);
 
-    const ticks = useMarketTicks(watched_symbols, connectionStatus === CONNECTION_STATUS.OPENED);
+    const { ticks, unavailable } = useMarketTicks(
+        watched_symbols,
+        connectionStatus === CONNECTION_STATUS.OPENED
+    );
     const balance_history = useBalanceHistory(client.loginid, Number(client.balance), client.is_logged_in);
     const session_events = useSessionEvents(connectionStatus, run_panel.is_running);
 
@@ -126,6 +131,7 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
                     <MarketCentre
                         markets={markets}
                         ticks={ticks}
+                        unavailable={unavailable}
                         favourites={favourites}
                         toggle_favourite={toggleFavourite}
                         status={connectionStatus}

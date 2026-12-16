@@ -57,7 +57,7 @@ const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect)
                 <span>
                     {selected ? selected.name : markets.length ? localize('Select a market') : localize('No markets available')}
                 </span>
-                <small>{selected ? selected.symbol : '—'}</small>
+                <small>{selected ? `· ${selected.symbol}` : '—'}</small>
             </button>
 
             {is_open && (

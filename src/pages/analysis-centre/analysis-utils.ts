@@ -42,6 +42,31 @@ export const digitsFromPrices = (prices: number[], decimals: number): number[] =
     return digits;
 };
 
+export type TTickSeries = {
+    prices: number[];
+    times: number[];
+    decimals: number;
+};
+
+/** Add one real tick to a rolling series and keep the newest window_size ticks. */
+export const appendTickToSeries = (
+    series: TTickSeries,
+    price: number,
+    time: number,
+    window_size: number
+): TTickSeries => {
+    if (!Number.isFinite(price) || price <= 0) return series;
+    const limit = Math.max(1, Math.round(window_size));
+    const last_time = series.times.length ? series.times[series.times.length - 1] : 0;
+    if (Number.isFinite(time) && time > 0 && last_time && time <= last_time) return series;
+    const next_time = Number.isFinite(time) && time > 0 ? time : last_time + 1;
+    return {
+        ...series,
+        prices: [...series.prices, price].slice(-limit),
+        times: [...series.times, next_time].slice(-limit),
+    };
+};
+
 export type TDigitStats = {
     sample_size: number;
     counts: number[];

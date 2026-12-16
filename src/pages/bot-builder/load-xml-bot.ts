@@ -1,0 +1,79 @@
+import { load, save_types } from '@/external/bot-skeleton';
+import { getBotBlockly } from './blockly-access';
+import { normaliseLegacyBotXml, validateBotXml } from './xml-import/xml-validator';
+
+export type TLoadXmlBotOptions = {
+    xml: string;
+    file_name: string;
+    display_name?: string;
+    timeout_ms?: number;
+};
+
+export type TLoadXmlBotResult = { ok: true } | { ok: false; error: string };
+
+const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+const waitForBotBuilder = async (timeout_ms: number) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout_ms) {
+        const blockly = getBotBlockly();
+        const has_blocks = Object.keys(blockly?.Blocks ?? {}).length > 0;
+        if (blockly?.derivWorkspace && has_blocks) return blockly;
+        await wait(60);
+    }
+    return getBotBlockly();
+};
+
+/**
+ * Validate a Deriv XML bot and load it into the real Bot Builder workspace.
+ * It never starts a bot. The caller switches the tab and shows the toast.
+ */
+export const loadXmlIntoBotBuilder = async ({
+    xml,
+    file_name,
+    display_name,
+    timeout_ms = 6000,
+}: TLoadXmlBotOptions): Promise<TLoadXmlBotResult> => {
+    const blockly = await waitForBotBuilder(timeout_ms);
+    const workspace = blockly?.derivWorkspace;
+    const known_blocks = Object.keys(blockly?.Blocks ?? {});
+
+    if (!workspace || known_blocks.length === 0) {
+        return { ok: false, error: 'The Bot Builder is still loading. Wait a moment and try again.' };
+    }
+
+    const prepared_xml = normaliseLegacyBotXml(xml);
+    const validation = validateBotXml(
+        { name: file_name, size: prepared_xml.length, text: prepared_xml },
+        known_blocks
+    );
+    if (!validation.ok) {
+        return { ok: false, error: validation.errors[0] || 'This bot file is not valid.' };
+    }
+
+    try {
+        const result = (await load({
+            block_string: prepared_xml,
+            file_name: display_name || validation.bot_name || file_name,
+            workspace,
+            from: save_types.LOCAL,
+            strategy_id: null,
+            drop_event: {},
+            showIncompatibleStrategyDialog: false,
+            show_snackbar: false,
+        })) as { error?: string } | undefined;
+
+        if (result?.error) return { ok: false, error: result.error };
+
+        const top_blocks = workspace.getTopBlocks(false);
+        if (!top_blocks.length) {
+            return { ok: false, error: 'The bot did not load any blocks. The workspace was not changed.' };
+        }
+        return { ok: true };
+    } catch (error) {
+        return {
+            ok: false,
+            error: (error as Error)?.message || 'The bot could not be loaded. The workspace was not changed.',
+        };
+    }
+};

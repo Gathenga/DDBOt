@@ -114,6 +114,28 @@ describe('normaliseOptionsResponse', () => {
         });
     });
 
+    it('removes a duplicated symbol suffix and normalises suspended flags', () => {
+        const result = response({
+            msg_type: 'active_symbols',
+            active_symbols: [
+                {
+                    underlying_symbol: 'WLDAUD',
+                    underlying_symbol_name: 'AUD BasketWLDAUD',
+                    pip_size: 0.001,
+                    market: 'synthetic_index',
+                    exchange_is_open: 1,
+                    is_trading_suspended: 1,
+                },
+            ],
+        });
+        expect(result.active_symbols[0]).toMatchObject({
+            symbol: 'WLDAUD',
+            display_name: 'AUD Basket',
+            is_trading_suspended: 1,
+            exchange_is_open: 1,
+        });
+    });
+
     it('adds contract type and symbol to a proposal from echo_req', () => {
         const result = response({
             msg_type: 'proposal',

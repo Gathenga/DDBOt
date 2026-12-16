@@ -1,11 +1,13 @@
 import React from 'react';
-import { load, save_types } from '@/external/bot-skeleton';
+import { botNotification } from '@/components/bot-notification/bot-notification';
 import { useStore } from '@/hooks/useStore';
+import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
-import { fetchTicks } from './analysis-api';
+import { fetchTicks, useLiveTickFeed, type TTickData } from './analysis-api';
 import {
     analyseMarket,
+    appendTickToSeries,
     buildDigitBotXml,
     DIGIT_CATEGORIES,
     digitsFromPrices,
@@ -22,24 +24,46 @@ type TDigitScanner = {
     onClose: () => void;
 };
 
+type TScannedMarket = {
+    name: string;
+    market: string;
+    submarket: string;
+    data: TTickData;
+};
+
+const SCAN_WINDOW = 500;
+
+const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
+    const results: R[] = new Array(items.length);
+    let index = 0;
+    const workers = new Array(Math.min(limit, items.length)).fill(null).map(async () => {
+        while (index < items.length) {
+            const current = index;
+            index += 1;
+            results[current] = await fn(items[current]);
+        }
+    });
+    await Promise.all(workers);
+    return results;
+};
+
 const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
     const { currency } = useTradingSession();
     const store = useStore();
     const dashboard = store?.dashboard;
 
     const [category_id, setCategory] = React.useState(DIGIT_CATEGORIES[0].id);
-    const [best, setBest] = React.useState<TMarketScan | null>(null);
+    const [series, setSeries] = React.useState<Record<string, TScannedMarket>>({});
     const [scanned_at, setScannedAt] = React.useState<number | null>(null);
     const [loading, setLoading] = React.useState(false);
+    const [progress, setProgress] = React.useState('');
     const [error, setError] = React.useState('');
     const [has_scanned, setHasScanned] = React.useState(false);
 
     const [stake, setStake] = React.useState('1');
-    const [take_profit, setTakeProfit] = React.useState('');
-    const [stop_loss, setStopLoss] = React.useState('');
     const [duration, setDuration] = React.useState('5');
     const [load_error, setLoadError] = React.useState('');
-    const [loaded, setLoaded] = React.useState(false);
+    const [is_loading_bot, setLoadingBot] = React.useState(false);
 
     const close_ref = React.useRef<HTMLButtonElement>(null);
     const category = getDigitCategory(category_id) ?? DIGIT_CATEGORIES[0];
@@ -58,59 +82,92 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
         };
     }, [onClose]);
 
+    const scans = React.useMemo<TMarketScan[]>(() => {
+        return Object.entries(series)
+            .map(([symbol, entry]) =>
+                analyseMarket(
+                    {
+                        symbol,
+                        name: entry.name,
+                        market: entry.market,
+                        submarket: entry.submarket,
+                        digits: digitsFromPrices(entry.data.prices, entry.data.decimals),
+                        times: entry.data.times,
+                        last_price: entry.data.prices[entry.data.prices.length - 1],
+                    },
+                    category.over,
+                    category.under
+                )
+            )
+            .sort((a, b) => b.evidence - a.evidence);
+    }, [series, category.over, category.under]);
+
+    const best = React.useMemo(() => pickBestMarket(scans, 200, 0.03), [scans]);
+
+    const { live_count } = useLiveTickFeed(has_scanned ? Object.keys(series) : [], has_scanned, tick => {
+        setSeries(current => {
+            const entry = current[tick.symbol];
+            if (!entry) return current;
+            const next_data = appendTickToSeries(entry.data, tick.price, tick.time, SCAN_WINDOW);
+            if (next_data === entry.data) return current;
+            return { ...current, [tick.symbol]: { ...entry, data: next_data } };
+        });
+    });
+
     const scan = async () => {
-        const pool = markets.filter(market => market.is_open).slice(0, 18);
+        const pool = markets.filter(market => market.is_open && market.symbol).slice(0, 18);
         if (!pool.length) {
             setError('No open markets are available. Check the Deriv connection.');
             return;
         }
         setLoading(true);
         setError('');
-        setBest(null);
-        setHasScanned(false);
-        setLoaded(false);
         setLoadError('');
+        setSeries({});
+        setHasScanned(false);
+        let done = 0;
+        const next: Record<string, TScannedMarket> = {};
         try {
-            const scans: TMarketScan[] = [];
-            for (const market of pool) {
+            await mapLimit(pool, 3, async market => {
                 try {
-                    const data = await fetchTicks(market.symbol, 500);
-                    scans.push(
-                        analyseMarket(
-                            {
-                                symbol: market.symbol,
-                                name: market.name,
-                                market: market.market,
-                                submarket: market.submarket,
-                                digits: digitsFromPrices(data.prices, data.decimals),
-                                times: data.times,
-                                last_price: data.prices[data.prices.length - 1],
-                            },
-                            category.over,
-                            category.under
-                        )
-                    );
+                    const data = await fetchTicks(market.symbol, SCAN_WINDOW);
+                    if (!digitsFromPrices(data.prices, data.decimals).length) return;
+                    next[market.symbol] = {
+                        name: market.name,
+                        market: market.market,
+                        submarket: market.submarket,
+                        data,
+                    };
                 } catch {
                     // A market without ticks is skipped. It is never invented.
+                } finally {
+                    done += 1;
+                    setProgress(`${done} of ${pool.length} markets checked`);
                 }
-            }
-            setBest(pickBestMarket(scans, 200, 0.03));
+            });
+            setSeries(next);
             setScannedAt(Date.now());
             setHasScanned(true);
-            if (!scans.length) setError('Deriv returned no tick data for the available markets.');
+            if (!Object.keys(next).length) setError('Deriv returned no tick data for the available markets.');
         } finally {
             setLoading(false);
+            setProgress('');
         }
     };
 
     const stake_value = Number(stake);
     const duration_value = Number(duration);
     const can_load =
-        !!best && Number.isFinite(stake_value) && stake_value > 0 && Number.isFinite(duration_value) && duration_value > 0;
+        !!best &&
+        Number.isFinite(stake_value) &&
+        stake_value > 0 &&
+        Number.isFinite(duration_value) &&
+        duration_value > 0;
 
     const loadBot = async () => {
-        if (!best || !can_load) return;
+        if (!best || !can_load || is_loading_bot) return;
         setLoadError('');
+        setLoadingBot(true);
         try {
             const xml = buildDigitBotXml({
                 symbol: best.symbol,
@@ -123,21 +180,25 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                 duration_unit: 't',
                 currency,
             });
-            await load({
-                block_string: xml,
-                file_name: `Digit Scanner ${best.name}`,
-                workspace: (window as any).Blockly?.derivWorkspace,
-                from: save_types.LOCAL,
-                drop_event: null,
-                strategy_id: null,
-                showIncompatibleStrategyDialog: null,
+            const name = `Digit Scanner ${best.name}`;
+            const result = await loadXmlIntoBotBuilder({
+                xml,
+                file_name: `${name}.xml`,
+                display_name: name,
             });
+            if (!result.ok) {
+                setLoadError(result.error);
+                return;
+            }
             dashboard?.setActiveTab(1);
-            window.location.hash = 'bot_builder';
-            setLoaded(true);
+            if (window.location.hash !== '#bot_builder') window.location.hash = '#bot_builder';
+            botNotification(`Loaded "${name}" in the Bot Builder. It has not started.`, undefined, {
+                type: 'success',
+                autoClose: 4000,
+            });
             onClose();
-        } catch (err) {
-            setLoadError((err as Error)?.message || 'The bot could not be loaded. Try another market.');
+        } finally {
+            setLoadingBot(false);
         }
     };
 
@@ -167,11 +228,7 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                                 type='button'
                                 className={`ac-category ${category_id === item.id ? 'is-active' : ''}`}
                                 aria-pressed={category_id === item.id}
-                                onClick={() => {
-                                    setCategory(item.id);
-                                    setBest(null);
-                                    setHasScanned(false);
-                                }}
+                                onClick={() => setCategory(item.id)}
                             >
                                 {item.label}
                             </button>
@@ -182,8 +239,14 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                         <button type='button' className='ac-btn ac-btn--primary' onClick={scan} disabled={loading}>
                             {loading ? 'Scanning…' : has_scanned ? 'Rescan' : 'Scan Best Market'}
                         </button>
+                        {loading && <span className='ac-muted'>{progress}</span>}
                         {scanned_at && !loading && (
                             <span className='ac-muted'>Last scan: {new Date(scanned_at).toLocaleTimeString()}</span>
+                        )}
+                        {has_scanned && !loading && (
+                            <span className='ac-muted'>
+                                Live tick streams: {live_count} of {Object.keys(series).length}
+                            </span>
                         )}
                     </div>
 
@@ -245,28 +308,6 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                                     onChange={event => setDuration(event.target.value)}
                                 />
                             </label>
-                            <label className='ac-field'>
-                                <span>Take profit (optional)</span>
-                                <input
-                                    type='number'
-                                    min='0'
-                                    step='0.01'
-                                    value={take_profit}
-                                    placeholder='Not added to the bot'
-                                    onChange={event => setTakeProfit(event.target.value)}
-                                />
-                            </label>
-                            <label className='ac-field'>
-                                <span>Stop loss (optional)</span>
-                                <input
-                                    type='number'
-                                    min='0'
-                                    step='0.01'
-                                    value={stop_loss}
-                                    placeholder='Not added to the bot'
-                                    onChange={event => setStopLoss(event.target.value)}
-                                />
-                            </label>
                         </div>
                         <p className='ac-note'>
                             The generated bot uses the stake and duration above. Take profit, stop loss and martingale are
@@ -276,7 +317,6 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                     </div>
 
                     {load_error && <p className='ac-alert ac-alert--error'>{load_error}</p>}
-                    {loaded && <p className='ac-alert ac-alert--ok'>Bot loaded in the Bot Builder. It has not started.</p>}
                 </div>
 
                 <footer className='ac-modal__foot'>
@@ -287,10 +327,10 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                         type='button'
                         className='ac-btn ac-btn--primary'
                         onClick={loadBot}
-                        disabled={!can_load}
+                        disabled={!can_load || is_loading_bot}
                         title={can_load ? 'Load the bot in the Bot Builder' : 'Scan a market first'}
                     >
-                        Load Bot and Trade
+                        {is_loading_bot ? 'Loading…' : 'Load Bot and Trade'}
                     </button>
                 </footer>
             </section>

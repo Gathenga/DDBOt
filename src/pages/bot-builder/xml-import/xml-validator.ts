@@ -42,6 +42,20 @@ const CONTRACT_LABELS: Record<string, string> = {
     vanillas: 'Vanillas',
 };
 
+const LEGACY_BLOCK_ALIASES: Record<string, string> = {
+    apollo_purchase: 'purchase',
+    btnotify: 'notify',
+    set_tp: 'useless_block',
+    set_sl: 'useless_block',
+};
+
+export const normaliseLegacyBotXml = (xml: string): string =>
+    xml.replace(
+        /(<block\b[^>]*\btype=)(["'])(apollo_purchase|btnotify|set_tp|set_sl)\2/g,
+        (_match, prefix: string, quote: string, type: string) =>
+            `${prefix}${quote}${LEGACY_BLOCK_ALIASES[type] ?? type}${quote}`
+    );
+
 const titleize = (value: string) =>
     value
         .replace(/[_-]+/g, ' ')

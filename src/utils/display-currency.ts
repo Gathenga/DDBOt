@@ -4,25 +4,86 @@ import React from 'react';
  * Display-currency conversion for information only.
  * It never changes the Deriv account balance, a stake or a payout.
  *
- * It uses the same preference key and the same rate cache as the dashboard,
- * so both selectors agree. Fiat rates come from Frankfurter (ECB data) and the
- * BTC rate comes from the Coinbase spot price.
+ * The Options API answers the legacy `exchange_rates` request with
+ * UnknownMethod, and the wallet exchange-rate route needs the payment scope.
+ * This module therefore falls back to public USD rate services:
+ * 1. https://open.er-api.com/v6/latest/USD
+ * 2. https://api.frankfurter.app/latest?from=USD
+ * The BTC rate comes from the Coinbase spot price.
  */
 
-export type TDisplayCurrency = 'KES' | 'USD' | 'EUR' | 'USDT' | 'BTC';
+export type TDisplayCurrency =
+    | 'USD'
+    | 'EUR'
+    | 'GBP'
+    | 'KES'
+    | 'NGN'
+    | 'ZAR'
+    | 'INR'
+    | 'CAD'
+    | 'AUD'
+    | 'JPY'
+    | 'USDT'
+    | 'BTC';
 
-export const DISPLAY_CURRENCIES: TDisplayCurrency[] = ['KES', 'USD', 'EUR', 'USDT', 'BTC'];
+export const DISPLAY_CURRENCIES: TDisplayCurrency[] = [
+    'USD',
+    'EUR',
+    'GBP',
+    'KES',
+    'NGN',
+    'ZAR',
+    'INR',
+    'CAD',
+    'AUD',
+    'JPY',
+    'USDT',
+    'BTC',
+];
+
+export const DISPLAY_CURRENCY_SYMBOLS: Record<TDisplayCurrency, string> = {
+    USD: '$',
+    EUR: '€',
+    GBP: '£',
+    KES: 'KSh',
+    NGN: '₦',
+    ZAR: 'R',
+    INR: '₹',
+    CAD: 'CA$',
+    AUD: 'A$',
+    JPY: '¥',
+    USDT: '₮',
+    BTC: '₿',
+};
 
 export const DISPLAY_CURRENCY_KEY = 'davies-display-currency';
 export const DISPLAY_CURRENCY_EVENT = 'davies:display-currency';
 export const FX_CACHE_KEY = 'davies-fx-rates';
+export const FX_RATES_EVENT = 'davies:fx-rates';
+export const FX_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
+export const FX_FALLBACK_URL = 'https://api.frankfurter.app/latest?from=USD';
+export const FX_BTC_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot';
 const FX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const FX_REQUEST_TIMEOUT_MS = 7000;
+const DERIV_RATE_TIMEOUT_MS = 2500;
 
 export type TRates = {
     per_usd: Record<string, number>;
     updated_at: number | null;
     source: string;
 };
+
+type TRatesCache = {
+    per_usd?: Record<string, number>;
+    updated_at?: number;
+    source?: string;
+};
+
+type TApiLike = {
+    send?: (request: Record<string, unknown>) => Promise<unknown> | unknown;
+};
+
+type TFetch = typeof fetch;
 
 export const isDisplayCurrency = (value: unknown): value is TDisplayCurrency =>
     typeof value === 'string' && (DISPLAY_CURRENCIES as string[]).includes(value);
@@ -47,63 +108,152 @@ export const setDisplayCurrency = (currency: TDisplayCurrency): void => {
 
 const readCachedRates = (): TRates | null => {
     try {
-        const parsed = JSON.parse(window.localStorage.getItem(FX_CACHE_KEY) ?? 'null') as {
-            per_usd?: Record<string, number>;
-            updated_at?: number;
-        } | null;
+        const parsed = JSON.parse(window.localStorage.getItem(FX_CACHE_KEY) ?? 'null') as TRatesCache | null;
         if (!parsed || typeof parsed.updated_at !== 'number' || typeof parsed.per_usd !== 'object') return null;
         if (Date.now() - parsed.updated_at > FX_CACHE_TTL_MS) return null;
-        return { per_usd: parsed.per_usd, updated_at: parsed.updated_at, source: 'Frankfurter and Coinbase' };
+        if (!parsed.per_usd || Object.keys(parsed.per_usd).length < 2) return null;
+        return {
+            per_usd: parsed.per_usd,
+            updated_at: parsed.updated_at,
+            source: parsed.source || 'ExchangeRate-API, Frankfurter and Coinbase',
+        };
     } catch {
         return null;
     }
 };
 
-export const fetchRates = async (): Promise<TRates> => {
-    const cached = readCachedRates();
-    if (cached) return cached;
+export const getCachedRates = (): TRates | null => readCachedRates();
 
+const extractRates = (body: unknown): Record<string, number> | null => {
+    if (!body || typeof body !== 'object') return null;
+    const record = body as {
+        result?: unknown;
+        base?: unknown;
+        base_code?: unknown;
+        rates?: unknown;
+    };
+    if (record.result !== undefined && record.result !== 'success') return null;
+    const base = String(record.base_code ?? record.base ?? 'USD').toUpperCase();
+    if (base !== 'USD') return null;
+    if (!record.rates || typeof record.rates !== 'object') return null;
+
+    const values: Record<string, number> = {};
+    Object.entries(record.rates as Record<string, unknown>).forEach(([code, value]) => {
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) values[code.toUpperCase()] = value;
+    });
+    return Object.keys(values).length > 0 ? values : null;
+};
+
+const fetchJsonWithTimeout = async (url: string, fetchImpl: TFetch, timeout_ms = FX_REQUEST_TIMEOUT_MS) => {
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 7000);
-    const per_usd: Record<string, number> = { USD: 1, USDT: 1 };
-
+    const timeout = window.setTimeout(() => controller.abort(), timeout_ms);
     try {
-        const [fiat, btc] = await Promise.allSettled([
-            fetch('https://api.frankfurter.app/latest?from=USD', { signal: controller.signal }).then(response =>
-                response.json()
-            ),
-            fetch('https://api.coinbase.com/v2/prices/BTC-USD/spot', { signal: controller.signal }).then(response =>
-                response.json()
-            ),
-        ]);
-
-        if (fiat.status === 'fulfilled' && fiat.value?.rates && typeof fiat.value.rates === 'object') {
-            Object.entries(fiat.value.rates as Record<string, unknown>).forEach(([code, value]) => {
-                if (typeof value === 'number' && Number.isFinite(value) && value > 0) per_usd[code] = value;
-            });
-        }
-
-        if (btc.status === 'fulfilled') {
-            const amount = Number(btc.value?.data?.amount);
-            if (Number.isFinite(amount) && amount > 0) per_usd.BTC = 1 / amount;
-        }
+        const response = await fetchImpl(url, {
+            signal: controller.signal,
+            headers: { Accept: 'application/json' },
+            cache: 'no-store',
+        });
+        if (!response?.ok) throw new Error(`HTTP ${response?.status ?? 'error'}`);
+        return await response.json();
     } finally {
         window.clearTimeout(timeout);
     }
+};
 
-    const has_real_rates = Object.keys(per_usd).length > 3;
-    if (!has_real_rates) throw new Error('The exchange-rate services did not answer.');
+const tryDerivRates = async (api?: TApiLike | null): Promise<Record<string, number> | null> => {
+    if (!api || typeof api.send !== 'function') return null;
 
-    const next: TRates = {
-        per_usd,
-        updated_at: Date.now(),
-        source: 'Frankfurter and Coinbase',
-    };
+    const request = Promise.resolve()
+        .then(() => api.send?.({ exchange_rates: 1, base_currency: 'USD' }))
+        .then(response => {
+            const record = response as {
+                error?: unknown;
+                exchange_rates?: { base_currency?: unknown; rates?: unknown };
+            };
+            if (!record || record.error) return null;
+            const rates = record.exchange_rates?.rates;
+            if (!rates || typeof rates !== 'object') return null;
+            const base = record.exchange_rates?.base_currency;
+            if (base !== undefined && String(base).toUpperCase() !== 'USD') return null;
+
+            const values: Record<string, number> = {};
+            Object.entries(rates as Record<string, unknown>).forEach(([code, value]) => {
+                if (typeof value === 'number' && Number.isFinite(value) && value > 0) values[code.toUpperCase()] = value;
+            });
+            return Object.keys(values).length > 0 ? values : null;
+        })
+        .catch(() => null);
+
+    const timeout = new Promise<null>(resolve => {
+        window.setTimeout(() => resolve(null), DERIV_RATE_TIMEOUT_MS);
+    });
+
+    return Promise.race([request, timeout]);
+};
+
+const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
+    const btc_promise = fetchJsonWithTimeout(FX_BTC_URL, fetchImpl)
+        .then(body => Number((body as { data?: { amount?: unknown } })?.data?.amount))
+        .catch(() => Number.NaN);
+
+    let fiat: Record<string, number> | null = null;
+    let source = 'ExchangeRate-API';
+
     try {
-        window.localStorage.setItem(FX_CACHE_KEY, JSON.stringify({ per_usd, updated_at: next.updated_at }));
+        fiat = extractRates(await fetchJsonWithTimeout(FX_PRIMARY_URL, fetchImpl));
+    } catch {
+        fiat = null;
+    }
+
+    if (!fiat) {
+        try {
+            fiat = extractRates(await fetchJsonWithTimeout(FX_FALLBACK_URL, fetchImpl));
+            if (fiat) source = 'Frankfurter';
+        } catch {
+            fiat = null;
+        }
+    }
+
+    const btc_amount = await btc_promise;
+    const per_usd: Record<string, number> = { USD: 1, USDT: 1 };
+    if (fiat) Object.assign(per_usd, fiat);
+    if (Number.isFinite(btc_amount) && btc_amount > 0) per_usd.BTC = 1 / btc_amount;
+
+    const has_fiat_rates = !!fiat && Object.keys(fiat).length > 0;
+    if (!has_fiat_rates) throw new Error('The exchange-rate services did not answer.');
+
+    const final_source = [source, 'Coinbase'].filter(Boolean).join(' and ');
+    return { per_usd, updated_at: Date.now(), source: final_source };
+};
+
+export const fetchRates = async (options?: { api?: TApiLike | null; fetchImpl?: TFetch }): Promise<TRates> => {
+    const cached = readCachedRates();
+    if (cached) return cached;
+
+    const deriv = await tryDerivRates(options?.api);
+    let next: TRates;
+
+    if (deriv && Object.keys(deriv).length > 2) {
+        next = {
+            per_usd: { USD: 1, USDT: 1, ...deriv },
+            updated_at: Date.now(),
+            source: 'Deriv',
+        };
+    } else {
+        const fetchImpl: TFetch = options?.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+        next = await fetchPublicRates(fetchImpl);
+    }
+
+    try {
+        window.localStorage.setItem(
+            FX_CACHE_KEY,
+            JSON.stringify({ per_usd: next.per_usd, updated_at: next.updated_at, source: next.source })
+        );
     } catch {
         // A full storage does not stop the conversion.
     }
+
+    window.dispatchEvent(new CustomEvent(FX_RATES_EVENT, { detail: next }));
     return next;
 };
 
@@ -127,7 +277,7 @@ export const convertAmount = (
 
 export const formatDisplayAmount = (amount: number, currency: TDisplayCurrency): string => {
     if (!Number.isFinite(amount)) return '—';
-    const digits = currency === 'BTC' ? 8 : 2;
+    const digits = currency === 'BTC' ? 8 : currency === 'JPY' ? 0 : 2;
     try {
         return new Intl.NumberFormat(undefined, {
             style: 'currency',
@@ -147,12 +297,24 @@ export const useDisplayCurrency = () => {
     const [error, setError] = React.useState('');
 
     React.useEffect(() => {
-        const on_change = (event: Event) => {
+        const on_currency_change = (event: Event) => {
             const detail = (event as CustomEvent<TDisplayCurrency>).detail;
             setCurrencyState(isDisplayCurrency(detail) ? detail : getDisplayCurrency());
         };
-        window.addEventListener(DISPLAY_CURRENCY_EVENT, on_change);
-        return () => window.removeEventListener(DISPLAY_CURRENCY_EVENT, on_change);
+        const on_rates_change = (event: Event) => {
+            const detail = (event as CustomEvent<TRates>).detail;
+            if (detail?.per_usd) {
+                setRates(detail);
+                setError('');
+                setLoading(false);
+            }
+        };
+        window.addEventListener(DISPLAY_CURRENCY_EVENT, on_currency_change);
+        window.addEventListener(FX_RATES_EVENT, on_rates_change);
+        return () => {
+            window.removeEventListener(DISPLAY_CURRENCY_EVENT, on_currency_change);
+            window.removeEventListener(FX_RATES_EVENT, on_rates_change);
+        };
     }, []);
 
     React.useEffect(() => {

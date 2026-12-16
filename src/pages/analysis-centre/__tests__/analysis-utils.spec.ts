@@ -1,5 +1,6 @@
 import {
     analyseMarket,
+    appendTickToSeries,
     buildDigitBotXml,
     calculateDigitStats,
     calculateOverUnder,
@@ -17,6 +18,21 @@ import {
 } from '../analysis-utils';
 
 const repeat = (digit: number, count: number) => new Array(count).fill(digit) as number[];
+
+describe('live tick series', () => {
+    it('appends a new tick and keeps the rolling window size', () => {
+        const series = { prices: [1.1, 1.2], times: [100, 101], decimals: 1 };
+        const next = appendTickToSeries(series, 1.3, 102, 2);
+        expect(next.prices).toEqual([1.2, 1.3]);
+        expect(next.times).toEqual([101, 102]);
+    });
+
+    it('ignores an old or invalid tick', () => {
+        const series = { prices: [1.1], times: [100], decimals: 1 };
+        expect(appendTickToSeries(series, 1.2, 100, 5)).toBe(series);
+        expect(appendTickToSeries(series, Number.NaN, 101, 5)).toBe(series);
+    });
+});
 
 describe('digit extraction', () => {
     it('reads the last digit with the pip size', () => {
