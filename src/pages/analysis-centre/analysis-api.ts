@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api_base } from '@/external/bot-skeleton';
 import { subscribeToLiveTicks, type TLiveTick, type TLiveTickStatus } from '@/utils/live-ticks';
 import { appendTickToSeries, type TTickSeries } from './analysis-utils';
+import type { TSignalContractType } from './signal-engine';
 
 export type TTickData = TTickSeries;
 
@@ -38,11 +39,11 @@ const withTimeout = <T>(promise: Promise<T>, timeout_ms: number, message: string
     });
 };
 
-export const fetchTicks = async (symbol: string, count = 500): Promise<TTickData> => {
+export const fetchTicks = async (symbol: string, count = 500, fresh = false): Promise<TTickData> => {
     const safe_count = Math.max(10, Math.min(1000, Math.round(count)));
     const key = `${symbol}:${safe_count}`;
     const cached = cache.get(key);
-    if (cached && Date.now() - cached.at < CACHE_MS) return cached.data;
+    if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.data;
 
     const api = api_base.api;
     if (!api) throw new Error('Deriv is not connected. Tick data is not available.');
@@ -91,6 +92,79 @@ export const fetchTicks = async (symbol: string, count = 500): Promise<TTickData
 };
 
 export const clearTickCache = () => cache.clear();
+
+const SCANNER_CONTRACT_TYPES: TSignalContractType[] = [
+    'DIGITOVER',
+    'DIGITUNDER',
+    'DIGITMATCH',
+    'DIGITDIFF',
+    'DIGITEVEN',
+    'DIGITODD',
+    'CALL',
+    'PUT',
+];
+const contracts_cache = new Map<string, { at: number; contracts: TSignalContractType[] }>();
+const CONTRACTS_CACHE_MS = 5 * 60 * 1000;
+
+/**
+ * Ask Deriv which scanner contract types are actually offered for a symbol.
+ * On error or timeout it returns an empty list so no unsupported signal is invented.
+ */
+export const fetchSupportedContractTypes = async (symbol: string): Promise<TSignalContractType[]> => {
+    const cached = contracts_cache.get(symbol);
+    if (cached && Date.now() - cached.at < CONTRACTS_CACHE_MS) return cached.contracts;
+    const api = api_base.api;
+    if (!api) return [];
+    try {
+        type TContractOffer = {
+            contract_type?: string;
+            min_contract_duration?: string;
+            max_contract_duration?: string;
+        };
+        const response = (await withTimeout(
+            Promise.resolve(api.send({ contracts_for: symbol })),
+            12000,
+            'Deriv did not return the contract list in time.'
+        )) as {
+            contracts_for?: TContractOffer[] | { available?: TContractOffer[] };
+            error?: { message?: string };
+        };
+        if (response?.error || !response?.contracts_for) return [];
+        const offers: TContractOffer[] = Array.isArray(response.contracts_for)
+            ? response.contracts_for
+            : Array.isArray(response.contracts_for.available)
+              ? response.contracts_for.available
+              : [];
+        const required_ticks: Record<TSignalContractType, number> = {
+            DIGITOVER: 1,
+            DIGITUNDER: 1,
+            DIGITMATCH: 1,
+            DIGITDIFF: 1,
+            DIGITEVEN: 1,
+            DIGITODD: 1,
+            CALL: 5,
+            PUT: 5,
+        };
+        const tick_count = (value?: string): number | null => {
+            const match = /^(\d+)t$/.exec(String(value || '').trim());
+            return match ? Number(match[1]) : null;
+        };
+        const offered = new Set<TSignalContractType>();
+        offers.forEach(offer => {
+            const type = String(offer.contract_type || '').toUpperCase() as TSignalContractType;
+            if (!SCANNER_CONTRACT_TYPES.includes(type)) return;
+            const min_ticks = tick_count(offer.min_contract_duration);
+            const max_ticks = tick_count(offer.max_contract_duration);
+            if (min_ticks === null || max_ticks === null) return;
+            if (required_ticks[type] >= min_ticks && required_ticks[type] <= max_ticks) offered.add(type);
+        });
+        const contracts = SCANNER_CONTRACT_TYPES.filter(type => offered.has(type));
+        contracts_cache.set(symbol, { at: Date.now(), contracts });
+        return contracts;
+    } catch {
+        return [];
+    }
+};
 
 export type TLiveTicksState = {
     data: TTickData | null;
@@ -216,7 +290,9 @@ export const useLiveTickFeed = (
     enabled: boolean,
     on_tick: (tick: TLiveTick) => void
 ): TLiveTickFeedState => {
-    const key = Array.from(new Set(symbols.map(symbol => symbol.trim()).filter(Boolean))).sort().join(',');
+    const key = Array.from(new Set(symbols.map(symbol => symbol.trim()).filter(Boolean)))
+        .sort()
+        .join(',');
     const callback_ref = useRef(on_tick);
     callback_ref.current = on_tick;
     const [live_count, setLiveCount] = useState(0);
