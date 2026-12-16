@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import { useEffect } from 'react';
 import { lazy, Suspense, useMemo } from 'react';
 import { observer } from 'mobx-react-lite';
 import { CurrencyIcon } from '@/components/currency/currency-icon';
@@ -9,8 +9,14 @@ import { useOauth2 } from '@/hooks/auth/useOauth2';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import { setActiveOAuthAccount } from '@/utils/deriv-oauth';
-import { getOAuthConfig } from '@/utils/oauth-config';
+import {
+    convertAmount,
+    DISPLAY_CURRENCY_FLAGS,
+    formatDisplayBalanceNumber,
+    useDisplayCurrency,
+} from '@/utils/display-currency';
 import { waitForDomElement } from '@/utils/dom-observer';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { Analytics } from '@deriv-com/analytics';
 import { localize } from '@deriv-com/translations';
 import { AccountSwitcher as UIAccountSwitcher, Loader, useDevice } from '@deriv-com/ui';
@@ -93,6 +99,23 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const { accountList } = useApiBase();
     const { ui, run_panel, client } = useStore();
     const { accounts } = client;
+    const { currency: display_currency, rates } = useDisplayCurrency();
+    const native_currency = String(client.currency || activeAccount?.currency || 'USD').toUpperCase();
+    const native_balance = Number(client.balance);
+    const converted = Number.isFinite(native_balance)
+        ? convertAmount(native_balance, native_currency, display_currency, rates?.per_usd ?? null)
+        : null;
+    const shown_balance =
+        converted !== null ? formatDisplayBalanceNumber(converted) : String(activeAccount?.balance ?? '0');
+    const shown_currency =
+        converted !== null ? `${DISPLAY_CURRENCY_FLAGS[display_currency]} ${display_currency}` : native_currency;
+    const shown_account = activeAccount
+        ? {
+              ...activeAccount,
+              balance: shown_balance,
+              currency: shown_currency,
+          }
+        : activeAccount;
     const { toggleAccountsDialog, is_accounts_switcher_on, account_switcher_disabled_message } = ui;
     const { is_stop_button_visible } = run_panel;
     const has_wallet = Object.keys(accounts).some(id => accounts[id].account_category === 'wallet');
@@ -134,9 +157,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     }, [modifiedAccountList]);
 
     const modifiedVRTCRAccountList = useMemo(() => {
-        return (
-            modifiedAccountList?.filter(account => account?.isVirtual || account?.loginid?.includes('VRT')) ?? []
-        );
+        return modifiedAccountList?.filter(account => account?.isVirtual || account?.loginid?.includes('VRT')) ?? [];
     }, [modifiedAccountList]);
 
     const switchAccount = async (loginId: number) => {
@@ -198,7 +219,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 zIndex='5'
             >
                 <UIAccountSwitcher
-                    activeAccount={activeAccount}
+                    activeAccount={shown_account as unknown as Parameters<typeof UIAccountSwitcher>[0]['activeAccount']}
                     isDisabled={is_stop_button_visible}
                     tabsLabels={tabs_labels}
                     modalContentStyle={{

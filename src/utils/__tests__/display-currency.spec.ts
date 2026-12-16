@@ -39,13 +39,13 @@ describe('display currency preference', () => {
         expect(isDisplayCurrency(null)).toBe(false);
     });
 
-    it('has a flag for every supported currency', () => {
-        expect(DISPLAY_CURRENCIES).toEqual(expect.arrayContaining(['USD', 'KES', 'EUR', 'GBP', 'ZAR']));
+    it('has exactly four currencies with matching flags', () => {
+        expect(DISPLAY_CURRENCIES).toEqual(['USD', 'GBP', 'KES', 'EUR']);
         expect(DISPLAY_CURRENCY_FLAGS.USD).toBe('🇺🇸');
         expect(DISPLAY_CURRENCY_FLAGS.KES).toBe('🇰🇪');
         expect(DISPLAY_CURRENCY_FLAGS.EUR).toBe('🇪🇺');
         expect(DISPLAY_CURRENCY_FLAGS.GBP).toBe('🇬🇧');
-        expect(DISPLAY_CURRENCY_FLAGS.ZAR).toBe('🇿🇦');
+        expect(isDisplayCurrency('ZAR')).toBe(false);
     });
 
     it('saves the choice', () => {
@@ -73,13 +73,21 @@ describe('conversion', () => {
     });
 
     it('returns null when a rate is missing', () => {
-        expect(convertAmount(10, 'USD', 'BTC', { USD: 1 })).toBeNull();
+        expect(convertAmount(10, 'USD', 'EUR', { USD: 1 })).toBeNull();
         expect(convertAmount(10, 'USD', 'KES', null)).toBeNull();
         expect(convertAmount(Number.NaN, 'USD', 'KES', rates)).toBeNull();
     });
 
-    it('formats the display amount', () => {
-        expect(formatDisplayAmount(1300, 'KES')).toContain('1,300');
+    it('converts from other account-native currencies into the four display currencies', () => {
+        expect(convertAmount(100, 'ZAR', 'KES', { USD: 1, ZAR: 18, KES: 130 })).toBeCloseTo((100 / 18) * 130);
+        expect(convertAmount(100, 'NGN', 'GBP', { USD: 1, NGN: 1500, GBP: 0.78 })).toBeCloseTo((100 / 1500) * 0.78);
+    });
+
+    it('formats the display amount with the right symbol', () => {
+        expect(formatDisplayAmount(1300, 'KES')).toBe('KSh1,300.00');
+        expect(formatDisplayAmount(10, 'USD')).toBe('$10.00');
+        expect(formatDisplayAmount(10, 'GBP')).toBe('£10.00');
+        expect(formatDisplayAmount(10, 'EUR')).toBe('€10.00');
         expect(formatDisplayAmount(Number.NaN, 'USD')).toBe('—');
     });
 });
@@ -160,7 +168,7 @@ describe('live exchange rates', () => {
 
         const result = await fetchRates();
         expect(result.per_usd.KES).toBeCloseTo(130);
-        expect(result.per_usd.ZAR).toBeCloseTo(18.2);
+        expect(result.per_usd.EUR).toBeCloseTo(0.93);
         expect(result.source).toContain('Currency-API');
     });
 
