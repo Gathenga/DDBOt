@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api_base } from '@/external/bot-skeleton';
-import { subscribeToLiveTicks, type TLiveTick } from '@/utils/live-ticks';
+import { subscribeToLiveTicks, type TLiveTick, type TLiveTickStatus } from '@/utils/live-ticks';
 import { appendTickToSeries, type TTickSeries } from './analysis-utils';
 
 export type TTickData = TTickSeries;
@@ -26,6 +26,18 @@ const readDecimals = (symbol: string): number => {
  * Ask Deriv for real recent ticks through the shared API socket.
  * No new socket is created here.
  */
+const HISTORY_TIMEOUT_MS = 15000;
+
+const withTimeout = <T>(promise: Promise<T>, timeout_ms: number, message: string): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), timeout_ms);
+    });
+    return Promise.race([promise, timeout]).finally(() => {
+        if (timer) clearTimeout(timer);
+    });
+};
+
 export const fetchTicks = async (symbol: string, count = 500): Promise<TTickData> => {
     const safe_count = Math.max(10, Math.min(1000, Math.round(count)));
     const key = `${symbol}:${safe_count}`;
@@ -35,17 +47,33 @@ export const fetchTicks = async (symbol: string, count = 500): Promise<TTickData
     const api = api_base.api;
     if (!api) throw new Error('Deriv is not connected. Tick data is not available.');
 
-    const response = (await api.send({
-        ticks_history: symbol,
-        count: safe_count,
-        end: 'latest',
-        style: 'ticks',
-    })) as {
-        history?: { prices?: number[]; times?: number[] };
-        pip?: number;
-        pip_size?: number;
-        error?: { message?: string };
-    };
+    const request = async () =>
+        withTimeout(
+            Promise.resolve(
+                api.send({
+                    ticks_history: symbol,
+                    count: safe_count,
+                    end: 'latest',
+                    style: 'ticks',
+                })
+            ),
+            HISTORY_TIMEOUT_MS,
+            'Deriv did not answer the tick history request in time.'
+        ) as Promise<{
+            history?: { prices?: number[]; times?: number[] };
+            pip?: number;
+            pip_size?: number;
+            error?: { message?: string };
+        }>;
+
+    let response: Awaited<ReturnType<typeof request>>;
+    try {
+        response = await request();
+    } catch (error) {
+        // One quick retry for a dropped or timed-out request. No invented data.
+        await new Promise(resolve => setTimeout(resolve, 700));
+        response = await request();
+    }
 
     if (response?.error) throw new Error(response.error.message || 'Deriv did not return tick data.');
     const prices = Array.isArray(response?.history?.prices) ? response.history.prices : [];
@@ -69,6 +97,7 @@ export type TLiveTicksState = {
     loading: boolean;
     error: string;
     is_live: boolean;
+    connection_status: TLiveTickStatus;
     subscription_error: string;
     refresh: () => void;
 };
@@ -82,6 +111,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
     const [is_live, setLive] = useState(false);
+    const [connection_status, setConnectionStatus] = useState<TLiveTickStatus>('disconnected');
     const [subscription_error, setSubscriptionError] = useState('');
     const [refresh_key, setRefreshKey] = useState(0);
 
@@ -93,6 +123,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
         setError('');
         setSubscriptionError('');
         setLive(false);
+        setConnectionStatus('disconnected');
 
         if (!symbol || !enabled) {
             setLoading(false);
@@ -100,28 +131,52 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
         }
 
         setLoading(true);
+        setConnectionStatus('connecting');
+
+        // Start the live stream at once so a slow history request never blocks it.
+        cleanup = subscribeToLiveTicks([symbol], {
+            onTick: (tick: TLiveTick) => {
+                if (cancelled) return;
+                setError('');
+                setSubscriptionError('');
+                setLive(true);
+                setLoading(false);
+                setConnectionStatus('live');
+                setData(current =>
+                    current
+                        ? appendTickToSeries(current, tick.price, tick.time, window_size)
+                        : { prices: [tick.price], times: [tick.time], decimals: readDecimals(symbol) }
+                );
+            },
+            onError: (_symbol, message) => {
+                if (!cancelled) setSubscriptionError(message);
+            },
+            onSubscribed: () => {
+                if (!cancelled) {
+                    setLive(true);
+                    setConnectionStatus('live');
+                    setSubscriptionError('');
+                }
+            },
+            onStatus: (_symbol, status) => {
+                if (cancelled) return;
+                setConnectionStatus(status);
+                setLive(status === 'live');
+                if (status === 'live') setSubscriptionError('');
+            },
+        });
+
         fetchTicks(symbol, window_size)
             .then(initial => {
                 if (cancelled) return;
-                setData(initial);
-                setLoading(false);
-                cleanup = subscribeToLiveTicks([symbol], {
-                    onTick: (tick: TLiveTick) => {
-                        if (cancelled) return;
-                        setData(current =>
-                            current ? appendTickToSeries(current, tick.price, tick.time, window_size) : current
-                        );
-                    },
-                    onError: (_symbol, message) => {
-                        if (!cancelled) {
-                            setSubscriptionError(message);
-                            setLive(false);
-                        }
-                    },
-                    onSubscribed: () => {
-                        if (!cancelled) setLive(true);
-                    },
+                setData(current => {
+                    if (!current) return initial;
+                    // Keep the newest live tick when it arrived before history.
+                    const last_price = current.prices[current.prices.length - 1];
+                    const last_time = current.times[current.times.length - 1];
+                    return appendTickToSeries(initial, last_price, last_time, window_size);
                 });
+                setLoading(false);
             })
             .catch((err: Error) => {
                 if (cancelled) return;
@@ -140,6 +195,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
         loading,
         error,
         is_live,
+        connection_status,
         subscription_error,
         refresh: () => setRefreshKey(key => key + 1),
     };
@@ -148,6 +204,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
 export type TLiveTickFeedState = {
     live_count: number;
     errors: Record<string, string>;
+    status: TLiveTickStatus;
 };
 
 /**
@@ -164,30 +221,76 @@ export const useLiveTickFeed = (
     callback_ref.current = on_tick;
     const [live_count, setLiveCount] = useState(0);
     const [errors, setErrors] = useState<Record<string, string>>({});
+    const [status, setStatus] = useState<TLiveTickStatus>('disconnected');
 
     useEffect(() => {
         setLiveCount(0);
         setErrors({});
+        setStatus('disconnected');
         if (!enabled || !key) return;
 
-        let active = 0;
-        const cleanup = subscribeToLiveTicks(key.split(','), {
-            onTick: tick => callback_ref.current(tick),
+        const symbols_list = key.split(',');
+        const live_symbols = new Set<string>();
+        const statuses: Record<string, TLiveTickStatus> = {};
+        setStatus('connecting');
+
+        const refreshStatus = () => {
+            if (live_symbols.size > 0) {
+                setStatus('live');
+                return;
+            }
+            const values = Object.values(statuses);
+            if (values.some(value => value === 'connecting')) setStatus('connecting');
+            else if (values.some(value => value === 'reconnecting')) setStatus('reconnecting');
+            else if (values.length && values.every(value => value === 'disconnected')) setStatus('disconnected');
+        };
+
+        const cleanup = subscribeToLiveTicks(symbols_list, {
+            onTick: tick => {
+                if (!live_symbols.has(tick.symbol)) {
+                    live_symbols.add(tick.symbol);
+                    setLiveCount(live_symbols.size);
+                    refreshStatus();
+                }
+                setErrors(current => {
+                    if (!(tick.symbol in current)) return current;
+                    const next = { ...current };
+                    delete next[tick.symbol];
+                    return next;
+                });
+                callback_ref.current(tick);
+            },
             onError: (symbol, message) => {
                 setErrors(current => ({ ...current, [symbol]: message }));
             },
-            onSubscribed: () => {
-                active += 1;
-                setLiveCount(active);
+            onSubscribed: symbol => {
+                live_symbols.add(symbol);
+                setLiveCount(live_symbols.size);
+                statuses[symbol] = 'live';
+                refreshStatus();
+                setErrors(current => {
+                    if (!(symbol in current)) return current;
+                    const next = { ...current };
+                    delete next[symbol];
+                    return next;
+                });
+            },
+            onStatus: (symbol, next_status) => {
+                statuses[symbol] = next_status;
+                if (next_status !== 'live') live_symbols.delete(symbol);
+                else live_symbols.add(symbol);
+                setLiveCount(live_symbols.size);
+                refreshStatus();
             },
         });
 
         return () => {
-            active = 0;
+            live_symbols.clear();
             setLiveCount(0);
+            setStatus('disconnected');
             cleanup();
         };
     }, [key, enabled]);
 
-    return { live_count, errors };
+    return { live_count, errors, status };
 };

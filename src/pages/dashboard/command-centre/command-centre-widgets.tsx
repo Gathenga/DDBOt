@@ -22,12 +22,12 @@ import {
 } from './command-centre-utils';
 import type { TMarket, TDashboardTrade, TTick, TSessionEvent } from './use-command-centre-data';
 import { DISPLAY_CURRENCY_KEY } from './use-command-centre-data';
+import DisplayCurrencySwitcher from '@/components/display-currency/display-currency-switcher';
 import {
-    DISPLAY_CURRENCIES,
-    DISPLAY_CURRENCY_SYMBOLS,
+    DISPLAY_CURRENCY_FLAGS,
+    DISPLAY_CURRENCY_NAMES,
     DISPLAY_CURRENCY_EVENT,
     isDisplayCurrency,
-    setDisplayCurrency as setSharedDisplayCurrency,
 } from '@/utils/display-currency';
 
 const readDisplayCurrency = (fallback: string) => {
@@ -77,16 +77,13 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
     const estimate = has_balance
         ? convertAmount(balance_number, account_currency, display_currency, rates)
         : null;
+    const rate_is_loading = rates.status === 'loading' || rates.status === 'idle';
+    const display_flag = DISPLAY_CURRENCY_FLAGS[display_currency];
+    const display_name = DISPLAY_CURRENCY_NAMES[display_currency];
     const today = filterTradesByRange(trades, 'today');
     const today_profit = today.length
         ? today.filter(trade => !trade.is_open).reduce((total, trade) => total + trade.profit, 0)
         : null;
-
-    const onCurrencyChange = (currency: string) => {
-        if (!isDisplayCurrency(currency)) return;
-        setDisplayCurrency(currency);
-        setSharedDisplayCurrency(currency);
-    };
 
     return (
         <div className='cc-card cc-account'>
@@ -102,58 +99,55 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
             </div>
 
             <div className='cc-account__main'>
-                <div>
-                    <span className='cc-label'>Account balance</span>
-                    <strong className='cc-account__balance'>
-                        {has_balance ? formatAmount(balance_number, account_currency, 2) : '—'}
-                    </strong>
+                <div className='cc-account__balance-block'>
+                    <span className='cc-label'>Account balance ({account_currency})</span>
+                    <div className='cc-account__balance-row'>
+                        <strong className='cc-account__balance'>
+                            {has_balance ? formatAmount(balance_number, account_currency, 2) : '—'}
+                        </strong>
+                        <DisplayCurrencySwitcher variant='inline' />
+                    </div>
                     <span className='cc-account__balance-note'>
                         {client.is_logged_in
-                            ? `Account currency: ${account_currency}`
+                            ? `Actual Deriv account balance in ${account_currency}. Switching the display currency never changes it.`
                             : 'Sign in to load your account balance.'}
                     </span>
-                </div>
 
-                <label className='cc-field'>
-                    <span className='cc-label'>Display currency</span>
-                    <select
-                        className='cc-select'
-                        value={display_currency}
-                        onChange={event => onCurrencyChange(event.target.value)}
-                    >
-                        {DISPLAY_CURRENCIES.map(code => (
-                            <option key={code} value={code}>
-                                {DISPLAY_CURRENCY_SYMBOLS[code]} {code}
-                            </option>
-                        ))}
-                    </select>
-                </label>
+                    {has_balance && display_currency !== account_currency && (
+                        <div className='cc-account__converted' aria-live='polite'>
+                            <span className='cc-account__converted-flag' aria-hidden='true'>
+                                {display_flag}
+                            </span>
+                            {estimate !== null ? (
+                                <>
+                                    <strong>≈ {formatAmount(estimate, display_currency, 2)}</strong>
+                                    <span>
+                                        Estimated display value in {display_name} ({display_currency})
+                                    </span>
+                                </>
+                            ) : rate_is_loading ? (
+                                <span>Loading the {display_currency} display rate…</span>
+                            ) : (
+                                <span>
+                                    {display_currency} display rate is temporarily unavailable. It retries automatically.
+                                </span>
+                            )}
+                        </div>
+                    )}
+                </div>
             </div>
 
             {has_balance && display_currency !== account_currency && (
                 <p className='cc-callout'>
-                    {estimate !== null ? (
-                        <>
-                            <strong>Estimated:</strong> {formatAmount(estimate, display_currency, 2)}.{' '}
-                        </>
-                    ) : rates.status === 'loading' || rates.status === 'idle' ? (
-                        <>
-                            <strong>Loading</strong> the live {display_currency} rate. The balance stays in{' '}
-                            {account_currency} until the rate arrives.{' '}
-                        </>
-                    ) : (
-                        <>
-                            <strong>No live rate</strong> for {display_currency}. The balance stays in{' '}
-                            {account_currency}.{' '}
-                        </>
-                    )}
-                    This estimate never changes your Deriv balance or your trade stake.
-                    {display_currency === 'USDT' && ' USDT is shown at the USD rate as an estimate.'}
+                    <strong>Display only:</strong> the {display_name} amount is an estimate. Your real balance,
+                    payouts and trade stakes stay in {account_currency}.
+                    {display_currency === 'USDT' && ' USDT uses the USD rate as an estimate.'}
                     {display_currency === 'BTC' && ' The BTC rate comes from the Coinbase spot price.'}
-                    {rates.updated_at && (
+                    {rates.source && (
                         <span className='cc-callout__meta'>
                             {' '}
-                            Rates updated {new Date(rates.updated_at).toLocaleString()}.
+                            Rates: {rates.source}
+                            {rates.updated_at ? ` · updated ${new Date(rates.updated_at).toLocaleString()}` : ''}.
                         </span>
                     )}
                 </p>

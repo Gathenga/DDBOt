@@ -3,6 +3,7 @@ import { observer } from 'mobx-react-lite';
 import { getMarketGroups } from '@/pages/chart/chart-centre/chart-utils';
 import MarketSelect from '@/pages/trading-tools/components/market-select';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
+import type { TLiveTickStatus } from '@/utils/live-ticks';
 import { fetchTicks, useLiveTickFeed, useLiveTicks, type TTickData } from './analysis-api';
 import {
     analyseMarket,
@@ -55,47 +56,114 @@ const EvidenceBadge = ({ score }: { score: number }) => (
     </span>
 );
 
-const DigitBars = ({ stats }: { stats: TDigitStats }) => (
-    <div className='ac-digits' role='img' aria-label='Digit frequency from recent ticks'>
-        {stats.counts.map((count, digit) => (
-            <div className='ac-digits__item' key={digit}>
-                <span className='ac-digits__value'>{count}</span>
-                <div className='ac-digits__track'>
-                    <div
-                        className={`ac-digits__bar ${digit % 2 === 0 ? 'is-even' : 'is-odd'}`}
-                        style={{ height: `${Math.max(2, stats.percentages[digit])}%` }}
-                    />
-                </div>
-                <span className='ac-digits__label'>{digit}</span>
-                <span className='ac-digits__pct'>{stats.percentages[digit].toFixed(1)}%</span>
-            </div>
-        ))}
-    </div>
+const LIVE_LABELS: Record<TLiveTickStatus, string> = {
+    live: 'LIVE',
+    connecting: 'CONNECTING',
+    reconnecting: 'RECONNECTING',
+    disconnected: 'DISCONNECTED',
+};
+
+const LiveStatus = ({ status, title }: { status: TLiveTickStatus; title?: string }) => (
+    <span
+        className={`ac-live-status ac-live-status--${status}`}
+        role='status'
+        aria-live='polite'
+        title={title}
+    >
+        <span className='ac-live-status__dot' aria-hidden='true' />
+        {LIVE_LABELS[status]}
+    </span>
 );
+
+const DIGIT_COLORS = [
+    '#ff5b64',
+    '#ff8a3d',
+    '#ffb02e',
+    '#f2d14e',
+    '#8bd450',
+    '#22d3a6',
+    '#20c7d9',
+    '#3d8bfd',
+    '#7c5cff',
+    '#d65cff',
+];
+
+const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
+    const max_count = Math.max(...stats.counts);
+    const min_count = Math.min(...stats.counts);
+
+    return (
+        <div className='ac-circles' role='list' aria-label='Digit frequency circles from recent ticks'>
+            {stats.counts.map((count, digit) => {
+                const pct = stats.percentages[digit];
+                const is_leading = stats.sample_size > 0 && count === max_count;
+                const is_trailing = stats.sample_size > 0 && count === min_count && !is_leading;
+                const is_last = stats.last_digit === digit;
+                const tone = is_leading ? 'leading' : is_trailing ? 'trailing' : 'neutral';
+                const tone_label = is_leading ? 'Leading' : is_trailing ? 'Least' : 'Neutral';
+                const style = {
+                    '--digit-color': DIGIT_COLORS[digit],
+                    '--digit-pct': pct,
+                } as React.CSSProperties;
+
+                return (
+                    <div
+                        key={`${digit}-${count}`}
+                        className={`ac-circle ac-circle--${tone}${is_last ? ' is-last' : ''}`}
+                        role='listitem'
+                        aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks, ${tone_label.toLowerCase()}${is_last ? ', last digit' : ''}`}
+                        style={style}
+                    >
+                        <div className='ac-circle__ring'>
+                            <div className='ac-circle__core'>
+                                <span className='ac-circle__digit'>{digit}</span>
+                                <span className='ac-circle__pct'>{pct.toFixed(1)}%</span>
+                            </div>
+                            {is_last && <span className='ac-circle__tick' aria-hidden='true' />}
+                        </div>
+                        <span className='ac-circle__count'>{count} ticks</span>
+                        <span className={`ac-circle__tone ac-circle__tone--${tone}`}>{tone_label}</span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+};
+
+const preferredAnalysisMarket = (markets: ReturnType<typeof useTradingSession>['markets']) =>
+    markets.find(item => item.symbol === '1HZ10V' && item.is_open) ??
+    markets.find(item => /synthetic/i.test(item.market) && item.is_open) ??
+    markets.find(item => item.is_open) ??
+    markets[0];
 
 const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['markets'] }) => {
     const [symbol, setSymbol] = React.useState('');
     const [window_size, setWindow] = React.useState(500);
-    const { data, loading, error, is_live, subscription_error, refresh } = useLiveTicks(symbol, window_size, !!symbol);
+    const { data, loading, error, connection_status, subscription_error, refresh } = useLiveTicks(
+        symbol,
+        window_size,
+        !!symbol
+    );
 
     React.useEffect(() => {
         if (!markets.length) return;
         if (symbol && markets.some(item => item.symbol === symbol)) return;
-        const preferred = markets.find(item => item.market === 'synthetic_index' && item.is_open) ?? markets[0];
+        const preferred = preferredAnalysisMarket(markets);
         setSymbol(preferred.symbol);
     }, [markets, symbol]);
 
+    const digits = React.useMemo(() => (data ? digitsFromPrices(data.prices, data.decimals) : []), [data]);
     const stats = React.useMemo<TDigitStats | null>(() => {
         if (!data) return null;
-        return calculateDigitStats(digitsFromPrices(data.prices, data.decimals), data.times);
-    }, [data]);
+        return calculateDigitStats(digits, data.times);
+    }, [data, digits]);
 
     const selected = markets.find(item => item.symbol === symbol);
+    const last_price = data?.prices.length ? data.prices[data.prices.length - 1].toFixed(data.decimals) : '—';
     const over_under = React.useMemo(() => {
         if (!stats) return null;
-        const digits = stats.counts.flatMap((count, digit) => new Array(count).fill(digit) as number[]);
         return calculateOverUnder(digits, 4, 6);
-    }, [stats]);
+    }, [stats, digits]);
 
     return (
         <section className='ac-panel'>
@@ -122,18 +190,34 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                 >
                     {loading ? 'Reading ticks…' : 'Refresh ticks'}
                 </button>
-                {is_live && !loading && <span className='ac-muted'>Live tick stream active</span>}
+                {!loading && (
+                    <LiveStatus
+                        status={connection_status}
+                        title={subscription_error || (connection_status === 'live' ? 'Live Deriv ticks are arriving.' : undefined)}
+                    />
+                )}
             </div>
 
             {error && <p className='ac-alert ac-alert--error'>{error}</p>}
-            {subscription_error && (
-                <p className='ac-alert ac-alert--warn'>Live updates paused: {subscription_error}</p>
-            )}
-
             {!error && !stats && loading && <p className='ac-empty'>Reading real ticks from Deriv…</p>}
 
             {stats && (
                 <>
+                    <div className='ac-dcircles-head'>
+                        <div>
+                            <span className='ac-dcircles-head__eyebrow'>Selected market</span>
+                            <h3>{selected?.name ?? symbol}</h3>
+                            <span className='ac-dcircles-head__symbol'>{symbol}</span>
+                        </div>
+                        <div className='ac-dcircles-head__live'>
+                            <LiveStatus
+                                status={connection_status}
+                                title={subscription_error || undefined}
+                            />
+                            <span className='ac-muted'>Last price {last_price}</span>
+                        </div>
+                    </div>
+
                     <div className='ac-summary'>
                         <div>
                             <span>Market</span>
@@ -155,11 +239,11 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                         </div>
                         <div>
                             <span>Last digit</span>
-                            <strong>{stats.last_digit ?? '—'}</strong>
+                            <strong className='ac-summary__last-digit'>{stats.last_digit ?? '—'}</strong>
                         </div>
                     </div>
 
-                    <DigitBars stats={stats} />
+                    <DigitCircles stats={stats} />
 
                     <div className='ac-grid'>
                         <div className='ac-card'>
@@ -306,15 +390,19 @@ const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>[
         [scans, min_sample, min_edge]
     );
 
-    const { live_count } = useLiveTickFeed(has_scanned ? Object.keys(series) : [], has_scanned, tick => {
-        setSeries(current => {
-            const entry = current[tick.symbol];
-            if (!entry) return current;
-            const next_data = appendTickToSeries(entry.data, tick.price, tick.time, window_size);
-            if (next_data === entry.data) return current;
-            return { ...current, [tick.symbol]: { ...entry, data: next_data } };
-        });
-    });
+    const { live_count, status: live_status, errors: live_errors } = useLiveTickFeed(
+        has_scanned ? Object.keys(series) : [],
+        has_scanned,
+        tick => {
+            setSeries(current => {
+                const entry = current[tick.symbol];
+                if (!entry) return current;
+                const next_data = appendTickToSeries(entry.data, tick.price, tick.time, window_size);
+                if (next_data === entry.data) return current;
+                return { ...current, [tick.symbol]: { ...entry, data: next_data } };
+            });
+        }
+    );
 
     return (
         <section className='ac-panel'>
@@ -385,6 +473,16 @@ const SmartScan = ({ markets }: { markets: ReturnType<typeof useTradingSession>[
                 )}
                 {has_scanned && !loading && (
                     <span className='ac-muted'>Live tick streams: {live_count} of {Object.keys(series).length}</span>
+                )}
+                {has_scanned && !loading && (
+                    <LiveStatus
+                        status={live_status}
+                        title={
+                            Object.keys(live_errors).length
+                                ? `${Object.keys(live_errors).length} market stream(s) reconnecting.`
+                                : undefined
+                        }
+                    />
                 )}
             </div>
 
@@ -469,12 +567,16 @@ const SignalScanner = ({ markets }: { markets: ReturnType<typeof useTradingSessi
     const [contract_type, setContractType] = React.useState('DIGITOVER');
     const [barrier, setBarrier] = React.useState(4);
     const [window_size, setWindow] = React.useState(500);
-    const { data, loading, error, is_live, subscription_error, refresh } = useLiveTicks(symbol, window_size, !!symbol);
+    const { data, loading, error, connection_status, subscription_error, refresh } = useLiveTicks(
+        symbol,
+        window_size,
+        !!symbol
+    );
 
     React.useEffect(() => {
         if (!markets.length) return;
         if (symbol && markets.some(item => item.symbol === symbol)) return;
-        const preferred = markets.find(item => item.market === 'synthetic_index' && item.is_open) ?? markets[0];
+        const preferred = preferredAnalysisMarket(markets);
         setSymbol(preferred.symbol);
     }, [markets, symbol]);
 
@@ -528,13 +630,15 @@ const SignalScanner = ({ markets }: { markets: ReturnType<typeof useTradingSessi
                 <button type='button' className='ac-btn ac-btn--primary' onClick={refresh} disabled={loading || !symbol}>
                     {loading ? 'Loading ticks…' : 'Refresh ticks'}
                 </button>
-                {is_live && !loading && <span className='ac-muted'>Live tick stream active</span>}
+                {!loading && (
+                    <LiveStatus
+                        status={connection_status}
+                        title={subscription_error || (connection_status === 'live' ? 'Live Deriv ticks are arriving.' : undefined)}
+                    />
+                )}
             </div>
 
             {display_error && <p className='ac-alert ac-alert--error'>{display_error}</p>}
-            {subscription_error && (
-                <p className='ac-alert ac-alert--warn'>Live updates paused: {subscription_error}</p>
-            )}
 
             {result && (
                 <div className='ac-grid'>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { observer } from 'mobx-react-lite';
+import DisplayCurrencySwitcher from '@/components/display-currency/display-currency-switcher';
 import PWAInstallButton from '@/components/pwa-install-button';
 import { generateOAuthURL, standalone_routes } from '@/components/shared';
 import { getOAuthConfig, getOAuthRedirectUri } from '@/utils/oauth-config';
@@ -121,6 +122,8 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
                                 {localize('Deposit')}
                             </Button>
                         ))}
+
+                    <DisplayCurrencySwitcher variant='header' />
 
                     <AccountSwitcher activeAccount={activeAccount} />
 

@@ -281,6 +281,8 @@ export type TRates = {
     per_usd: Record<string, number>;
     updated_at: number | null;
     status: 'idle' | 'loading' | 'ready' | 'unavailable';
+    source?: string;
+    cached?: boolean;
 };
 
 export const EMPTY_RATES: TRates = { per_usd: {}, updated_at: null, status: 'idle' };

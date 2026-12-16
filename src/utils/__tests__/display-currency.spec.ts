@@ -1,5 +1,7 @@
 import {
     convertAmount,
+    DISPLAY_CURRENCIES,
+    DISPLAY_CURRENCY_FLAGS,
     DISPLAY_CURRENCY_KEY,
     fetchRates,
     formatDisplayAmount,
@@ -7,6 +9,7 @@ import {
     FX_CACHE_KEY,
     FX_FALLBACK_URL,
     FX_PRIMARY_URL,
+    FX_TERTIARY_URL,
     getDisplayCurrency,
     isDisplayCurrency,
     setDisplayCurrency,
@@ -34,6 +37,15 @@ describe('display currency preference', () => {
         expect(isDisplayCurrency('EUR')).toBe(true);
         expect(isDisplayCurrency('XYZ')).toBe(false);
         expect(isDisplayCurrency(null)).toBe(false);
+    });
+
+    it('has a flag for every supported currency', () => {
+        expect(DISPLAY_CURRENCIES).toEqual(expect.arrayContaining(['USD', 'KES', 'EUR', 'GBP', 'ZAR']));
+        expect(DISPLAY_CURRENCY_FLAGS.USD).toBe('🇺🇸');
+        expect(DISPLAY_CURRENCY_FLAGS.KES).toBe('🇰🇪');
+        expect(DISPLAY_CURRENCY_FLAGS.EUR).toBe('🇪🇺');
+        expect(DISPLAY_CURRENCY_FLAGS.GBP).toBe('🇬🇧');
+        expect(DISPLAY_CURRENCY_FLAGS.ZAR).toBe('🇿🇦');
     });
 
     it('saves the choice', () => {
@@ -131,6 +143,43 @@ describe('live exchange rates', () => {
         const urls = fetch_mock.mock.calls.map(call => String(call[0]));
         expect(urls).toContain(FX_PRIMARY_URL);
         expect(urls).toContain(FX_FALLBACK_URL);
+    });
+
+    it('falls back to Currency-API when both fiat providers fail', async () => {
+        const fetch_mock = jest.fn(async (input: RequestInfo | URL) => {
+            const url = String(input);
+            if (url === FX_PRIMARY_URL) return jsonResponse({}, false, 500);
+            if (url === FX_FALLBACK_URL) return jsonResponse({}, false, 503);
+            if (url === FX_TERTIARY_URL) {
+                return jsonResponse({ usd: { eur: 0.93, gbp: 0.78, kes: 130, zar: 18.2 } });
+            }
+            if (url === FX_BTC_URL) return jsonResponse({ data: { amount: '50000' } });
+            return jsonResponse({}, false, 404);
+        });
+        global.fetch = fetch_mock as unknown as typeof fetch;
+
+        const result = await fetchRates();
+        expect(result.per_usd.KES).toBeCloseTo(130);
+        expect(result.per_usd.ZAR).toBeCloseTo(18.2);
+        expect(result.source).toContain('Currency-API');
+    });
+
+    it('returns a clearly marked cached rate when all providers fail', async () => {
+        window.localStorage.setItem(
+            FX_CACHE_KEY,
+            JSON.stringify({
+                per_usd: { USD: 1, USDT: 1, EUR: 0.93, GBP: 0.78, KES: 130 },
+                updated_at: Date.now() - 24 * 60 * 60 * 1000,
+                source: 'ExchangeRate-API and Coinbase',
+            })
+        );
+        const fetch_mock = jest.fn(async () => jsonResponse({}, false, 503));
+        global.fetch = fetch_mock as unknown as typeof fetch;
+
+        const result = await fetchRates();
+        expect(result.per_usd.GBP).toBeCloseTo(0.78);
+        expect(result.cached).toBe(true);
+        expect(result.source).toContain('Cached rate');
     });
 
     it('uses public rates when Deriv rejects the legacy exchange_rates request', async () => {

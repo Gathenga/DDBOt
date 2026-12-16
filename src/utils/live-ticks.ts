@@ -8,10 +8,13 @@ export type TLiveTick = {
     id?: string;
 };
 
+export type TLiveTickStatus = 'connecting' | 'live' | 'reconnecting' | 'disconnected';
+
 export type TLiveTickHandlers = {
     onTick: (tick: TLiveTick) => void;
     onError?: (symbol: string, message: string) => void;
     onSubscribed?: (symbol: string) => void;
+    onStatus?: (symbol: string, status: TLiveTickStatus) => void;
 };
 
 type TApiLike = {
@@ -20,6 +23,7 @@ type TApiLike = {
     onMessage?: () => {
         subscribe: (callback: (message: unknown) => void) => { unsubscribe: () => void };
     };
+    connection?: { readyState?: number };
 };
 
 type TResponseEnvelope = {
@@ -27,111 +31,333 @@ type TResponseEnvelope = {
         msg_type?: string;
         tick?: { symbol?: string; quote?: unknown; epoch?: unknown; id?: string };
         error?: { message?: string; code?: string };
-        echo_req?: { ticks?: string; symbol?: string };
+        echo_req?: { ticks?: string; symbol?: string; underlying_symbol?: string };
         subscription?: { id?: string };
     };
+};
+
+type TSubscription = {
+    symbol: string;
+    listeners: Set<TLiveTickHandlers>;
+    status: TLiveTickStatus;
+    api: TApiLike | null;
+    id: string | null;
+    attempt: number;
+    pending: boolean;
+    request_seq: number;
+    retry_timer: number | null;
+    ack_timer: number | null;
+    started: boolean;
+};
+
+const subscriptions = new Map<string, TSubscription>();
+let bound_api: TApiLike | null = null;
+let bound_observer: { unsubscribe: () => void } | null = null;
+let health_timer: number | null = null;
+
+const ACK_TIMEOUT_MS = 9000;
+const HEALTH_INTERVAL_MS = 2500;
+
+const emitStatus = (sub: TSubscription) => {
+    sub.listeners.forEach(handler => handler.onStatus?.(sub.symbol, sub.status));
+};
+
+const setStatus = (sub: TSubscription, status: TLiveTickStatus) => {
+    if (sub.status === status) return;
+    sub.status = status;
+    emitStatus(sub);
+};
+
+const forgetOn = (api: TApiLike | null, id: string | null) => {
+    if (!api || !id) return;
+    try {
+        const result = typeof api.forget === 'function' ? api.forget(id) : api.send?.({ forget: id });
+        if (result && typeof (result as Promise<unknown>).catch === 'function') {
+            (result as Promise<unknown>).catch(() => undefined);
+        }
+    } catch {
+        // The socket may already be closed.
+    }
+};
+
+const clearTimers = (sub: TSubscription) => {
+    if (sub.retry_timer !== null) {
+        window.clearTimeout(sub.retry_timer);
+        sub.retry_timer = null;
+    }
+    if (sub.ack_timer !== null) {
+        window.clearTimeout(sub.ack_timer);
+        sub.ack_timer = null;
+    }
+};
+
+const stopHealthTimerIfIdle = () => {
+    if (subscriptions.size === 0 && health_timer !== null) {
+        window.clearInterval(health_timer);
+        health_timer = null;
+    }
+};
+
+const ensureHealthTimer = () => {
+    if (health_timer !== null) return;
+    health_timer = window.setInterval(() => {
+        const current_api = api_base.api as unknown as TApiLike | null;
+        const ready_state = current_api?.connection?.readyState;
+        const socket_closed = !current_api || (typeof ready_state === 'number' && ready_state !== 1);
+
+        subscriptions.forEach(sub => {
+            if (!sub.listeners.size) return;
+            if (sub.status === 'live' && (sub.api !== current_api || socket_closed)) {
+                sub.id = null;
+                sub.api = null;
+                sub.pending = false;
+                sub.request_seq += 1;
+                clearTimers(sub);
+                setStatus(sub, 'reconnecting');
+                scheduleRetry(sub);
+                return;
+            }
+            if (!socket_closed && sub.status !== 'live' && !sub.pending && sub.retry_timer === null) {
+                startSubscription(sub);
+            }
+        });
+    }, HEALTH_INTERVAL_MS);
+};
+
+const handleMessage = (api: TApiLike, message: unknown) => {
+    const typed = message as TResponseEnvelope;
+    const payload = typed?.data ?? (message as TResponseEnvelope['data']);
+    if (!payload || typeof payload !== 'object') return;
+
+    if (payload.msg_type === 'error') {
+        const symbol = String(
+            payload.echo_req?.ticks ?? payload.echo_req?.symbol ?? payload.echo_req?.underlying_symbol ?? ''
+        );
+        if (!symbol) return;
+        const sub = subscriptions.get(symbol);
+        if (!sub || sub.api !== api) return;
+        failSubscription(sub, api, payload.error?.message || 'The live tick subscription failed.');
+        return;
+    }
+
+    if (payload.msg_type !== 'tick' || !payload.tick?.symbol) return;
+    const symbol = String(payload.tick.symbol);
+    const sub = subscriptions.get(symbol);
+    if (!sub || (sub.api && sub.api !== api)) return;
+    const price = Number(payload.tick.quote);
+    if (!Number.isFinite(price)) return;
+    if (sub.status !== 'live') setStatus(sub, 'live');
+    sub.attempt = 0;
+
+    const epoch = Number(payload.tick.epoch);
+    const time = Number.isFinite(epoch) && epoch > 0 ? epoch : Math.floor(Date.now() / 1000);
+    const tick: TLiveTick = {
+        symbol,
+        price,
+        time,
+        epoch: time,
+        id: typeof payload.tick.id === 'string' ? payload.tick.id : undefined,
+    };
+    sub.listeners.forEach(handler => handler.onTick(tick));
+};
+
+const unbindSocketListener = () => {
+    try {
+        bound_observer?.unsubscribe();
+    } catch {
+        // The socket may already be closed.
+    }
+    bound_observer = null;
+    bound_api = null;
+};
+
+const ensureSocketListener = (api: TApiLike) => {
+    if (bound_api === api && bound_observer) return;
+    unbindSocketListener();
+    if (typeof api.onMessage !== 'function') return;
+    bound_api = api;
+    bound_observer = api.onMessage().subscribe(message => handleMessage(api, message));
+};
+
+const scheduleRetry = (sub: TSubscription) => {
+    if (!sub.listeners.size || sub.retry_timer !== null) return;
+    sub.attempt += 1;
+    const delay = Math.min(8000, 600 * 2 ** Math.min(sub.attempt - 1, 3));
+    if (sub.attempt >= 5) setStatus(sub, 'disconnected');
+    sub.retry_timer = window.setTimeout(() => {
+        sub.retry_timer = null;
+        if (!sub.listeners.size) return;
+        startSubscription(sub);
+    }, delay);
+};
+
+const failSubscription = (sub: TSubscription, api: TApiLike | null, message: string) => {
+    if (sub.ack_timer !== null) {
+        window.clearTimeout(sub.ack_timer);
+        sub.ack_timer = null;
+    }
+    sub.pending = false;
+    sub.id = null;
+    sub.request_seq += 1;
+    if (sub.api === api) sub.api = null;
+    setStatus(sub, sub.attempt >= 5 ? 'disconnected' : 'reconnecting');
+    sub.listeners.forEach(handler => handler.onError?.(sub.symbol, message));
+    scheduleRetry(sub);
+};
+
+const startSubscription = (sub: TSubscription) => {
+    if (!sub.listeners.size) return;
+    const api = api_base.api as unknown as TApiLike | null;
+    if (!api || typeof api.send !== 'function' || typeof api.onMessage !== 'function') {
+        setStatus(sub, 'reconnecting');
+        scheduleRetry(sub);
+        return;
+    }
+    const ready_state = api.connection?.readyState;
+    if (typeof ready_state === 'number' && ready_state !== 1) {
+        setStatus(sub, 'reconnecting');
+        scheduleRetry(sub);
+        return;
+    }
+
+    if (sub.id && sub.api === api) {
+        setStatus(sub, 'live');
+        sub.listeners.forEach(handler => handler.onSubscribed?.(sub.symbol));
+        return;
+    }
+
+    ensureSocketListener(api);
+    sub.api = api;
+    sub.pending = true;
+    sub.request_seq += 1;
+    const token = sub.request_seq;
+    setStatus(sub, sub.attempt > 0 || sub.status === 'disconnected' ? 'reconnecting' : 'connecting');
+
+    if (sub.ack_timer !== null) window.clearTimeout(sub.ack_timer);
+    sub.ack_timer = window.setTimeout(() => {
+        if (sub.request_seq === token && sub.pending) {
+            failSubscription(sub, api, 'Deriv did not confirm the live tick subscription.');
+        }
+    }, ACK_TIMEOUT_MS);
+
+    try {
+        const request = api.send({ ticks: sub.symbol, subscribe: 1 });
+        Promise.resolve(request)
+            .then(response => {
+                const typed = response as {
+                    error?: { message?: string };
+                    subscription?: { id?: string };
+                    tick?: { id?: string };
+                };
+                const id = typed?.subscription?.id ?? typed?.tick?.id ?? null;
+                if (token !== sub.request_seq || !sub.listeners.size) {
+                    if (id) forgetOn(api, id);
+                    return;
+                }
+                if (sub.ack_timer !== null) {
+                    window.clearTimeout(sub.ack_timer);
+                    sub.ack_timer = null;
+                }
+                sub.pending = false;
+                if (typed?.error) {
+                    failSubscription(sub, api, typed.error.message || 'The live tick subscription failed.');
+                    return;
+                }
+                if (!id) {
+                    failSubscription(sub, api, 'Deriv did not confirm the live tick subscription.');
+                    return;
+                }
+                sub.id = id;
+                sub.attempt = 0;
+                setStatus(sub, 'live');
+                sub.listeners.forEach(handler => handler.onSubscribed?.(sub.symbol));
+            })
+            .catch((error: { message?: string }) => {
+                if (token !== sub.request_seq) return;
+                failSubscription(sub, api, error?.message || 'The live tick subscription failed.');
+            });
+    } catch (error) {
+        failSubscription(sub, api, (error as Error)?.message || 'The live tick subscription failed.');
+    }
+};
+
+const disposeSubscription = (sub: TSubscription) => {
+    clearTimers(sub);
+    sub.request_seq += 1;
+    const api = sub.api;
+    const id = sub.id;
+    sub.id = null;
+    sub.api = null;
+    forgetOn(api, id);
+    subscriptions.delete(sub.symbol);
+    stopHealthTimerIfIdle();
+    if (subscriptions.size === 0) unbindSocketListener();
 };
 
 /**
  * Subscribe to live ticks through the shared API socket. In Options mode that
  * socket is created by appId.js with createOptionsSocket from deriv-options.ts,
- * so all requests are adapted there. Each subscription is forgotten on cleanup.
+ * so all requests are adapted there.
  *
- * Use api.send({ ticks, subscribe: 1 }) instead of api.subscribe(). The latter
- * returns an RxJS Observable, not the first server response.
+ * The manager keeps one server subscription per symbol. Multiple views share
+ * it. It retries failures and reconnects, and forgets the server subscription
+ * when the last listener leaves.
  */
 export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandlers): (() => void) => {
     const unique_symbols = Array.from(new Set(symbols.map(symbol => symbol.trim()).filter(Boolean)));
-    const api = api_base.api as unknown as TApiLike | null;
     if (!unique_symbols.length) return () => undefined;
 
-    if (!api || typeof api.onMessage !== 'function' || typeof api.send !== 'function') {
-        unique_symbols.forEach(symbol => handlers.onError?.(symbol, 'Deriv is not connected.'));
-        return () => undefined;
-    }
-
-    const wanted = new Set(unique_symbols);
-    const subscription_ids: Record<string, string> = {};
-    let cancelled = false;
-
-    const forget = (id: string) => {
-        if (!id) return;
-        try {
-            const result = typeof api.forget === 'function' ? api.forget(id) : api.send?.({ forget: id });
-            if (result && typeof (result as Promise<unknown>).catch === 'function') {
-                (result as Promise<unknown>).catch(() => undefined);
-            }
-        } catch {
-            // The socket may already be closed.
-        }
-    };
-
-    const listener = api.onMessage().subscribe(message => {
-        const typed = message as TResponseEnvelope;
-        const payload = typed?.data ?? (message as TResponseEnvelope['data']);
-        if (!payload || typeof payload !== 'object') return;
-
-        if (payload.msg_type === 'error') {
-            const symbol = payload.echo_req?.ticks ?? payload.echo_req?.symbol;
-            if (symbol && wanted.has(String(symbol))) {
-                handlers.onError?.(String(symbol), payload.error?.message || 'The live tick subscription failed.');
-            }
-            return;
-        }
-
-        if (payload.msg_type !== 'tick' || !payload.tick?.symbol) return;
-        const symbol = String(payload.tick.symbol);
-        if (!wanted.has(symbol)) return;
-        const price = Number(payload.tick.quote);
-        if (!Number.isFinite(price)) return;
-        const epoch = Number(payload.tick.epoch);
-        const time = Number.isFinite(epoch) && epoch > 0 ? epoch : Math.floor(Date.now() / 1000);
-        handlers.onTick({
-            symbol,
-            price,
-            time,
-            epoch: time,
-            id: typeof payload.tick.id === 'string' ? payload.tick.id : undefined,
-        });
-    });
+    const attached: TSubscription[] = [];
 
     unique_symbols.forEach(symbol => {
-        try {
-            const request = api.send?.({ ticks: symbol, subscribe: 1 });
-            Promise.resolve(request)
-                .then(response => {
-                    const typed = response as {
-                        error?: { message?: string };
-                        subscription?: { id?: string };
-                        tick?: { id?: string };
-                    };
-                    const id = typed?.subscription?.id ?? typed?.tick?.id;
-                    if (cancelled) {
-                        if (id) forget(id);
-                        return;
-                    }
-                    if (typed?.error) {
-                        handlers.onError?.(symbol, typed.error.message || 'The live tick subscription failed.');
-                        return;
-                    }
-                    if (!id) {
-                        handlers.onError?.(symbol, 'Deriv did not confirm the live tick subscription.');
-                        return;
-                    }
-                    subscription_ids[symbol] = id;
-                    handlers.onSubscribed?.(symbol);
-                })
-                .catch((error: { message?: string }) => {
-                    if (!cancelled) handlers.onError?.(symbol, error?.message || 'The live tick subscription failed.');
-                });
-        } catch (error) {
-            handlers.onError?.(symbol, (error as Error)?.message || 'The live tick subscription failed.');
+        let sub = subscriptions.get(symbol);
+        if (!sub) {
+            sub = {
+                symbol,
+                listeners: new Set(),
+                status: 'connecting',
+                api: null,
+                id: null,
+                attempt: 0,
+                pending: false,
+                request_seq: 0,
+                retry_timer: null,
+                ack_timer: null,
+                started: false,
+            };
+            subscriptions.set(symbol, sub);
+        }
+        sub.listeners.add(handlers);
+        attached.push(sub);
+
+        if (sub.status === 'live' && sub.id) {
+            window.setTimeout(() => {
+                if (!sub || !sub.listeners.has(handlers)) return;
+                handlers.onStatus?.(symbol, 'live');
+                handlers.onSubscribed?.(symbol);
+            }, 0);
+        } else {
+            handlers.onStatus?.(symbol, sub.status);
         }
     });
 
+    ensureHealthTimer();
+    attached.forEach(sub => {
+        if (!sub.started) {
+            sub.started = true;
+            startSubscription(sub);
+        } else if (!sub.pending && sub.status !== 'live' && sub.retry_timer === null) {
+            startSubscription(sub);
+        }
+    });
+
+    let cleaned = false;
     return () => {
-        cancelled = true;
-        listener.unsubscribe();
-        Object.values(subscription_ids).forEach(id => forget(id));
+        if (cleaned) return;
+        cleaned = true;
+        attached.forEach(sub => {
+            sub.listeners.delete(handlers);
+            if (!sub.listeners.size) disposeSubscription(sub);
+        });
     };
 };

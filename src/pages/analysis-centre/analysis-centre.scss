@@ -601,12 +601,363 @@
         gap: 0.8rem;
         margin-bottom: 0.7rem;
     }
+
+    .ac-live-status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.55rem;
+        height: 3.1rem;
+        padding: 0 0.9rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 999px;
+        background: var(--general-section-1);
+        color: var(--text-less-prominent);
+        font-size: 1.05rem;
+        font-weight: 800;
+        letter-spacing: 0.07em;
+        white-space: nowrap;
+
+        &__dot {
+            width: 0.7rem;
+            height: 0.7rem;
+            border-radius: 50%;
+            background: var(--text-less-prominent);
+        }
+
+        &--live {
+            border-color: rgb(16 185 129 / 45%);
+            background: rgb(16 185 129 / 10%);
+            color: #10b981;
+
+            .ac-live-status__dot {
+                background: #10b981;
+                box-shadow: 0 0 0 0 rgb(16 185 129 / 60%);
+                animation: ac-live-pulse 1.8s ease-out infinite;
+            }
+        }
+
+        &--connecting,
+        &--reconnecting {
+            border-color: rgb(245 183 61 / 50%);
+            background: rgb(245 183 61 / 10%);
+            color: #d99a13;
+
+            .ac-live-status__dot {
+                background: #f5b73d;
+                animation: ac-live-blink 1s ease-in-out infinite;
+            }
+        }
+
+        &--disconnected {
+            border-color: rgb(255 91 100 / 45%);
+            background: rgb(255 91 100 / 10%);
+            color: #ff5b64;
+
+            .ac-live-status__dot {
+                background: #ff5b64;
+            }
+        }
+    }
+
+    .ac-dcircles-head {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.8rem 1.2rem;
+        padding: 1.1rem 1.2rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.2rem;
+        background:
+            radial-gradient(circle at 12% 15%, rgb(61 139 253 / 16%), transparent 42%),
+            radial-gradient(circle at 88% 70%, rgb(124 92 255 / 14%), transparent 46%),
+            var(--general-section-1);
+
+        &__eyebrow {
+            display: block;
+            margin-bottom: 0.25rem;
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: 0.09em;
+            text-transform: uppercase;
+            color: var(--text-less-prominent);
+        }
+
+        h3 {
+            margin: 0;
+            font-size: 1.7rem;
+            font-weight: 800;
+            color: var(--text-prominent);
+        }
+
+        &__symbol {
+            display: inline-block;
+            margin-top: 0.25rem;
+            padding: 0.15rem 0.55rem;
+            border: 1px solid var(--border-normal);
+            border-radius: 999px;
+            background: var(--general-main-1);
+            color: var(--text-less-prominent);
+            font-size: 1rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+
+        &__live {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.6rem 0.9rem;
+        }
+    }
+
+    .ac-circles {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 1rem 0.8rem;
+        padding: 1.2rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.4rem;
+        background:
+            linear-gradient(135deg, rgb(61 139 253 / 7%), transparent 45%),
+            linear-gradient(315deg, rgb(214 92 255 / 6%), transparent 48%),
+            var(--general-section-1);
+    }
+
+    .ac-circle {
+        --digit-color: #3d8bfd;
+        --digit-pct: 0;
+
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.45rem;
+        min-width: 0;
+        padding: 0.55rem 0.3rem 0.7rem;
+        border: 1px solid transparent;
+        border-radius: 1.2rem;
+        transition:
+            transform 0.22s ease,
+            border-color 0.22s ease,
+            background-color 0.22s ease;
+        animation: ac-node-in 0.32s ease both;
+
+        &__ring {
+            position: relative;
+            display: grid;
+            place-items: center;
+            width: min(100%, 10.4rem);
+            aspect-ratio: 1;
+            padding: 0.48rem;
+            border-radius: 50%;
+            background: conic-gradient(
+                var(--digit-color) calc(var(--digit-pct) * 3.6deg),
+                color-mix(in srgb, var(--digit-color) 15%, transparent) 0
+            );
+            box-shadow: 0 0.7rem 1.8rem color-mix(in srgb, var(--digit-color) 22%, transparent);
+            transition:
+                transform 0.24s ease,
+                box-shadow 0.24s ease;
+        }
+
+        &__core {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            background: var(--general-main-1);
+            box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--digit-color) 28%, var(--border-normal));
+        }
+
+        &__digit {
+            font-size: 3.1rem;
+            font-weight: 800;
+            line-height: 1;
+            color: var(--digit-color);
+            font-variant-numeric: tabular-nums;
+        }
+
+        &__pct {
+            margin-top: 0.25rem;
+            font-size: 1.15rem;
+            font-weight: 700;
+            color: var(--text-prominent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        &__count {
+            font-size: 1rem;
+            color: var(--text-less-prominent);
+            font-variant-numeric: tabular-nums;
+        }
+
+        &__tone {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 2rem;
+            padding: 0 0.6rem;
+            border-radius: 999px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            color: var(--text-less-prominent);
+            background: var(--general-main-1);
+
+            &--leading {
+                background: color-mix(in srgb, var(--digit-color) 20%, transparent);
+                color: var(--text-prominent);
+                box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--digit-color) 55%, transparent);
+            }
+
+            &--trailing {
+                background: var(--general-main-2);
+                color: var(--text-less-prominent);
+                opacity: 0.8;
+            }
+        }
+
+        &__tick {
+            position: absolute;
+            inset: -0.2rem;
+            border: 0.2rem solid var(--digit-color);
+            border-radius: 50%;
+            pointer-events: none;
+            animation: ac-tick-ring 1.1s ease-out infinite;
+        }
+
+        &--leading {
+            border-color: color-mix(in srgb, var(--digit-color) 42%, transparent);
+            background: color-mix(in srgb, var(--digit-color) 8%, transparent);
+
+            .ac-circle__ring {
+                transform: translateY(-0.25rem) scale(1.03);
+                box-shadow:
+                    0 0.9rem 2rem color-mix(in srgb, var(--digit-color) 36%, transparent),
+                    0 0 0 0.3rem color-mix(in srgb, var(--digit-color) 12%, transparent);
+            }
+
+            .ac-circle__tone--leading {
+                color: var(--digit-color);
+            }
+        }
+
+        &--trailing {
+            opacity: 0.78;
+
+            .ac-circle__ring {
+                filter: saturate(0.55);
+            }
+
+            .ac-circle__core {
+                background: var(--general-main-2);
+            }
+
+            .ac-circle__digit {
+                color: var(--text-less-prominent);
+            }
+        }
+
+        &.is-last {
+            border-color: color-mix(in srgb, var(--digit-color) 65%, transparent);
+            background: color-mix(in srgb, var(--digit-color) 11%, transparent);
+
+            .ac-circle__ring {
+                animation: ac-last-bounce 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+            }
+        }
+    }
+
+    .ac-summary__last-digit {
+        color: var(--brand-secondary);
+        font-size: 1.65rem !important;
+    }
+}
+
+@keyframes ac-live-pulse {
+    0% {
+        box-shadow: 0 0 0 0 rgb(16 185 129 / 65%);
+    }
+    70% {
+        box-shadow: 0 0 0 0.6rem rgb(16 185 129 / 0%);
+    }
+    100% {
+        box-shadow: 0 0 0 0 rgb(16 185 129 / 0%);
+    }
+}
+
+@keyframes ac-live-blink {
+    0%,
+    100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.35;
+    }
+}
+
+@keyframes ac-node-in {
+    from {
+        opacity: 0;
+        transform: translateY(0.4rem) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes ac-last-bounce {
+    0% {
+        transform: scale(0.88);
+    }
+    55% {
+        transform: scale(1.09);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+@keyframes ac-tick-ring {
+    0% {
+        opacity: 0.8;
+        transform: scale(0.92);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(1.22);
+    }
+}
+
+@media (min-width: 1400px) {
+    .analysis-centre .ac-circles {
+        grid-template-columns: repeat(10, minmax(0, 1fr));
+    }
 }
 
 @media (max-width: 1023px) {
     .analysis-centre {
         .ac-body {
             padding: 1rem 1rem 6rem;
+        }
+
+        .ac-circles {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 0.8rem 0.5rem;
+            padding: 0.9rem;
+        }
+
+        .ac-circle__ring {
+            width: min(100%, 8.4rem);
+        }
+
+        .ac-circle__digit {
+            font-size: 2.5rem;
         }
 
         .ac-digits {
@@ -654,6 +1005,21 @@
     .analysis-centre {
         .ac-head {
             padding: 0.8rem 1rem;
+        }
+
+        .ac-circles {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.7rem;
+            padding: 0.8rem;
+        }
+
+        .ac-circle__ring {
+            width: min(100%, 9.6rem);
+        }
+
+        .ac-dcircles-head {
+            align-items: flex-start;
+            flex-direction: column;
         }
 
         .ac-tabs {
@@ -704,7 +1070,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .analysis-centre .ac-digits__bar {
-        transition: none;
+    .analysis-centre {
+        .ac-digits__bar,
+        .ac-circle,
+        .ac-circle__ring,
+        .ac-live-status__dot,
+        .ac-circle__tick {
+            transition: none;
+            animation: none;
+        }
     }
 }

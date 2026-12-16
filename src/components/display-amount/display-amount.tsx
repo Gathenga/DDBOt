@@ -1,4 +1,4 @@
-import { convertAmount, formatDisplayAmount, useDisplayCurrency } from '@/utils/display-currency';
+import { convertAmount, DISPLAY_CURRENCY_FLAGS, formatDisplayAmount, useDisplayCurrency } from '@/utils/display-currency';
 import './display-amount.scss';
 
 type TDisplayAmount = {
@@ -32,6 +32,9 @@ const DisplayAmount = ({ amount, currency, className }: TDisplayAmount) => {
                     : `Display value only. Source: ${rates?.source ?? 'exchange-rate service'}.`
             }
         >
+            <span className='display-amount__flag' aria-hidden='true'>
+                {DISPLAY_CURRENCY_FLAGS[display_currency]}
+            </span>{' '}
             {text}
         </span>
     );

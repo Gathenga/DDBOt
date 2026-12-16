@@ -452,12 +452,19 @@ export const refreshTradeDefinitionOptions = (workspace = window.Blockly?.derivW
         .getAllBlocks(true)
         .filter(block => block.type === 'trade_definition_market');
     if (!market_blocks.length) return;
+    const previous_group = window.Blockly.Events.getGroup();
     runIrreversibleEvents(() => {
-        market_blocks.forEach(block => {
-            const fake_create_event = new window.Blockly.Events.BlockCreate(block);
-            fake_create_event.recordUndo = false;
-            window.Blockly.Events.fire(fake_create_event);
-        });
+        // Use a dbot-load group so cascading handlers keep valid loaded values.
+        window.Blockly.Events.setGroup('dbot-load-refresh');
+        try {
+            market_blocks.forEach(block => {
+                const fake_create_event = new window.Blockly.Events.BlockCreate(block);
+                fake_create_event.recordUndo = false;
+                window.Blockly.Events.fire(fake_create_event);
+            });
+        } finally {
+            window.Blockly.Events.setGroup(previous_group);
+        }
     });
 };
 

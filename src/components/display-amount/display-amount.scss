@@ -1,8 +1,15 @@
 .display-amount {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     margin-inline-start: 0.4rem;
     font-size: 1.05rem;
     font-weight: 500;
     color: var(--text-less-prominent);
     white-space: nowrap;
+
+    &__flag {
+        font-size: 1.3rem;
+        line-height: 1;
+    }
 }

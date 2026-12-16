@@ -9,7 +9,9 @@ import React from 'react';
  * This module therefore falls back to public USD rate services:
  * 1. https://open.er-api.com/v6/latest/USD
  * 2. https://api.frankfurter.app/latest?from=USD
+ * 3. https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json
  * The BTC rate comes from the Coinbase spot price.
+ * When every provider fails, a clearly marked cached rate is returned.
  */
 
 export type TDisplayCurrency =
@@ -56,12 +58,44 @@ export const DISPLAY_CURRENCY_SYMBOLS: Record<TDisplayCurrency, string> = {
     BTC: '₿',
 };
 
+export const DISPLAY_CURRENCY_FLAGS: Record<TDisplayCurrency, string> = {
+    USD: '🇺🇸',
+    EUR: '🇪🇺',
+    GBP: '🇬🇧',
+    KES: '🇰🇪',
+    NGN: '🇳🇬',
+    ZAR: '🇿🇦',
+    INR: '🇮🇳',
+    CAD: '🇨🇦',
+    AUD: '🇦🇺',
+    JPY: '🇯🇵',
+    USDT: '💵',
+    BTC: '🌐',
+};
+
+export const DISPLAY_CURRENCY_NAMES: Record<TDisplayCurrency, string> = {
+    USD: 'US Dollar',
+    EUR: 'Euro',
+    GBP: 'British Pound',
+    KES: 'Kenyan Shilling',
+    NGN: 'Nigerian Naira',
+    ZAR: 'South African Rand',
+    INR: 'Indian Rupee',
+    CAD: 'Canadian Dollar',
+    AUD: 'Australian Dollar',
+    JPY: 'Japanese Yen',
+    USDT: 'Tether USD (USD rate)',
+    BTC: 'Bitcoin',
+};
+
 export const DISPLAY_CURRENCY_KEY = 'davies-display-currency';
 export const DISPLAY_CURRENCY_EVENT = 'davies:display-currency';
 export const FX_CACHE_KEY = 'davies-fx-rates';
 export const FX_RATES_EVENT = 'davies:fx-rates';
 export const FX_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
 export const FX_FALLBACK_URL = 'https://api.frankfurter.app/latest?from=USD';
+export const FX_TERTIARY_URL =
+    'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json';
 export const FX_BTC_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot';
 const FX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FX_REQUEST_TIMEOUT_MS = 7000;
@@ -71,6 +105,7 @@ export type TRates = {
     per_usd: Record<string, number>;
     updated_at: number | null;
     source: string;
+    cached?: boolean;
 };
 
 type TRatesCache = {
@@ -106,23 +141,32 @@ export const setDisplayCurrency = (currency: TDisplayCurrency): void => {
     window.dispatchEvent(new CustomEvent(DISPLAY_CURRENCY_EVENT, { detail: currency }));
 };
 
-const readCachedRates = (): TRates | null => {
+const readStoredRates = (): TRatesCache | null => {
     try {
         const parsed = JSON.parse(window.localStorage.getItem(FX_CACHE_KEY) ?? 'null') as TRatesCache | null;
         if (!parsed || typeof parsed.updated_at !== 'number' || typeof parsed.per_usd !== 'object') return null;
-        if (Date.now() - parsed.updated_at > FX_CACHE_TTL_MS) return null;
         if (!parsed.per_usd || Object.keys(parsed.per_usd).length < 2) return null;
-        return {
-            per_usd: parsed.per_usd,
-            updated_at: parsed.updated_at,
-            source: parsed.source || 'ExchangeRate-API, Frankfurter and Coinbase',
-        };
+        return parsed;
     } catch {
         return null;
     }
 };
 
+const readCachedRates = (allow_stale = false): TRates | null => {
+    const parsed = readStoredRates();
+    if (!parsed || typeof parsed.updated_at !== 'number') return null;
+    const is_stale = Date.now() - parsed.updated_at > FX_CACHE_TTL_MS;
+    if (is_stale && !allow_stale) return null;
+    return {
+        per_usd: parsed.per_usd as Record<string, number>,
+        updated_at: parsed.updated_at,
+        source: parsed.source || 'ExchangeRate-API, Frankfurter and Coinbase',
+        cached: true,
+    };
+};
+
 export const getCachedRates = (): TRates | null => readCachedRates();
+export const getAnyCachedRates = (): TRates | null => readCachedRates(true);
 
 const extractRates = (body: unknown): Record<string, number> | null => {
     if (!body || typeof body !== 'object') return null;
@@ -191,6 +235,17 @@ const tryDerivRates = async (api?: TApiLike | null): Promise<Record<string, numb
     return Promise.race([request, timeout]);
 };
 
+export const extractCurrencyApiRates = (body: unknown): Record<string, number> | null => {
+    if (!body || typeof body !== 'object') return null;
+    const record = body as { usd?: unknown };
+    if (!record.usd || typeof record.usd !== 'object') return null;
+    const values: Record<string, number> = {};
+    Object.entries(record.usd as Record<string, unknown>).forEach(([code, value]) => {
+        if (typeof value === 'number' && Number.isFinite(value) && value > 0) values[code.toUpperCase()] = value;
+    });
+    return Object.keys(values).length > 0 ? values : null;
+};
+
 const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
     const btc_promise = fetchJsonWithTimeout(FX_BTC_URL, fetchImpl)
         .then(body => Number((body as { data?: { amount?: unknown } })?.data?.amount))
@@ -214,6 +269,15 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
         }
     }
 
+    if (!fiat) {
+        try {
+            fiat = extractCurrencyApiRates(await fetchJsonWithTimeout(FX_TERTIARY_URL, fetchImpl));
+            if (fiat) source = 'Currency-API';
+        } catch {
+            fiat = null;
+        }
+    }
+
     const btc_amount = await btc_promise;
     const per_usd: Record<string, number> = { USD: 1, USDT: 1 };
     if (fiat) Object.assign(per_usd, fiat);
@@ -226,35 +290,61 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
     return { per_usd, updated_at: Date.now(), source: final_source };
 };
 
+let in_flight_rates: Promise<TRates> | null = null;
+
 export const fetchRates = async (options?: { api?: TApiLike | null; fetchImpl?: TFetch }): Promise<TRates> => {
     const cached = readCachedRates();
     if (cached) return cached;
+    if (in_flight_rates) return in_flight_rates;
 
-    const deriv = await tryDerivRates(options?.api);
-    let next: TRates;
+    in_flight_rates = (async () => {
+        let next: TRates | null = null;
+        try {
+            const deriv = await tryDerivRates(options?.api);
+            if (deriv && Object.keys(deriv).length > 2) {
+                next = {
+                    per_usd: { USD: 1, USDT: 1, ...deriv },
+                    updated_at: Date.now(),
+                    source: 'Deriv',
+                };
+            } else {
+                const fetchImpl: TFetch = options?.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+                next = await fetchPublicRates(fetchImpl);
+            }
+        } catch {
+            // Every provider failed. Use the last saved rate and say it is cached.
+            const stale = readCachedRates(true);
+            if (stale) {
+                next = {
+                    ...stale,
+                    source: `Cached rate (${stale.source})`,
+                    cached: true,
+                };
+            } else {
+                throw new Error('The exchange-rate services did not answer.');
+            }
+        }
 
-    if (deriv && Object.keys(deriv).length > 2) {
-        next = {
-            per_usd: { USD: 1, USDT: 1, ...deriv },
-            updated_at: Date.now(),
-            source: 'Deriv',
-        };
-    } else {
-        const fetchImpl: TFetch = options?.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
-        next = await fetchPublicRates(fetchImpl);
-    }
+        if (!next.cached) {
+            try {
+                window.localStorage.setItem(
+                    FX_CACHE_KEY,
+                    JSON.stringify({ per_usd: next.per_usd, updated_at: next.updated_at, source: next.source })
+                );
+            } catch {
+                // A full storage does not stop the conversion.
+            }
+        }
+
+        window.dispatchEvent(new CustomEvent(FX_RATES_EVENT, { detail: next }));
+        return next;
+    })();
 
     try {
-        window.localStorage.setItem(
-            FX_CACHE_KEY,
-            JSON.stringify({ per_usd: next.per_usd, updated_at: next.updated_at, source: next.source })
-        );
-    } catch {
-        // A full storage does not stop the conversion.
+        return await in_flight_rates;
+    } finally {
+        in_flight_rates = null;
     }
-
-    window.dispatchEvent(new CustomEvent(FX_RATES_EVENT, { detail: next }));
-    return next;
 };
 
 /** Convert with USD-based rates. Returns null when a rate is missing. */
@@ -292,7 +382,7 @@ export const formatDisplayAmount = (amount: number, currency: TDisplayCurrency):
 
 export const useDisplayCurrency = () => {
     const [currency, setCurrencyState] = React.useState<TDisplayCurrency>(() => getDisplayCurrency());
-    const [rates, setRates] = React.useState<TRates | null>(() => readCachedRates());
+    const [rates, setRates] = React.useState<TRates | null>(() => readCachedRates() ?? readCachedRates(true));
     const [loading, setLoading] = React.useState(false);
     const [error, setError] = React.useState('');
 
@@ -319,22 +409,30 @@ export const useDisplayCurrency = () => {
 
     React.useEffect(() => {
         let cancelled = false;
-        setLoading(true);
-        fetchRates()
-            .then(next => {
-                if (!cancelled) {
-                    setRates(next);
-                    setError('');
-                }
-            })
-            .catch((err: Error) => {
-                if (!cancelled) setError(err.message || 'Exchange rates are not available.');
-            })
-            .finally(() => {
-                if (!cancelled) setLoading(false);
-            });
+        const load = () => {
+            setLoading(true);
+            fetchRates()
+                .then(next => {
+                    if (!cancelled) {
+                        setRates(next);
+                        setError('');
+                    }
+                })
+                .catch((err: Error) => {
+                    if (!cancelled) setError(err.message || 'Exchange rates are not available.');
+                })
+                .finally(() => {
+                    if (!cancelled) setLoading(false);
+                });
+        };
+        load();
+        // Retry slowly while a rate is still missing so the control recovers by itself.
+        const retry = window.setInterval(() => {
+            if (!readCachedRates()) load();
+        }, 60000);
         return () => {
             cancelled = true;
+            window.clearInterval(retry);
         };
     }, []);
 

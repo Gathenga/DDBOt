@@ -9,6 +9,7 @@ import {
     FX_CACHE_KEY as SHARED_FX_CACHE_KEY,
     FX_RATES_EVENT,
     fetchRates,
+    getAnyCachedRates,
     getCachedRates,
 } from '@/utils/display-currency';
 import { subscribeToLiveTicks } from '@/utils/live-ticks';
@@ -207,20 +208,33 @@ export const useMarketTicks = (
  */
 export const useFxRates = (): TRates => {
     const [rates, setRates] = useState<TRates>(() => {
-        const cached = getCachedRates();
+        const cached = getCachedRates() ?? getAnyCachedRates();
         return cached
-            ? { per_usd: cached.per_usd, updated_at: cached.updated_at, status: 'ready' }
+            ? {
+                  per_usd: cached.per_usd,
+                  updated_at: cached.updated_at,
+                  status: 'ready',
+                  source: cached.source,
+                  cached: cached.cached,
+              }
             : { per_usd: { USD: 1, USDT: 1 }, updated_at: null, status: 'idle' };
     });
 
     useEffect(() => {
         let cancelled = false;
-        const apply = (next: { per_usd: Record<string, number>; updated_at: number | null }) => {
+        const apply = (next: {
+            per_usd: Record<string, number>;
+            updated_at: number | null;
+            source?: string;
+            cached?: boolean;
+        }) => {
             if (cancelled) return;
             setRates({
                 per_usd: next.per_usd,
                 updated_at: next.updated_at,
                 status: 'ready',
+                source: next.source,
+                cached: next.cached,
             });
         };
         const on_rates = (event: Event) => {
@@ -232,19 +246,26 @@ export const useFxRates = (): TRates => {
         window.addEventListener(FX_RATES_EVENT, on_rates);
         setRates(current => ({ ...current, status: current.updated_at ? 'ready' : 'loading' }));
 
-        fetchRates({ api: api_base.api as { send?: (request: Record<string, unknown>) => Promise<unknown> } | null })
-            .then(apply)
-            .catch(() => {
-                if (!cancelled) {
-                    setRates(current => ({
-                        ...current,
-                        status: current.updated_at ? 'ready' : 'unavailable',
-                    }));
-                }
-            });
+        const load = () =>
+            fetchRates({ api: api_base.api as { send?: (request: Record<string, unknown>) => Promise<unknown> } | null })
+                .then(apply)
+                .catch(() => {
+                    if (!cancelled) {
+                        setRates(current => ({
+                            ...current,
+                            status: current.updated_at ? 'ready' : 'unavailable',
+                        }));
+                    }
+                });
+
+        load();
+        const retry = window.setInterval(() => {
+            if (!getCachedRates()) load();
+        }, 60000);
 
         return () => {
             cancelled = true;
+            window.clearInterval(retry);
             window.removeEventListener(FX_RATES_EVENT, on_rates);
         };
     }, []);

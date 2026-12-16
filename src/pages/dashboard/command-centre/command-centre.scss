@@ -433,9 +433,21 @@ body[data-davies-theme='glass-full'] .command-centre__header {
         flex-wrap: wrap;
     }
 
+    &__balance-block {
+        min-width: 0;
+        flex: 1 1 30rem;
+    }
+
+    &__balance-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.8rem 1rem;
+        margin-top: 0.4rem;
+    }
+
     &__balance {
         display: block;
-        margin-top: 0.4rem;
         font-size: 2.6rem;
         line-height: 1.15;
         font-variant-numeric: tabular-nums;
@@ -443,9 +455,34 @@ body[data-davies-theme='glass-full'] .command-centre__header {
 
     &__balance-note {
         display: block;
-        margin-top: 0.2rem;
+        margin-top: 0.35rem;
         font-size: 1.15rem;
         color: var(--text-less-prominent);
+    }
+
+    &__converted {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem 0.65rem;
+        margin-top: 0.65rem;
+        padding: 0.65rem 0.85rem;
+        border-radius: 0.9rem;
+        border: 1px solid rgb(var(--nav-accent-rgb, 47 129 255) / 28%);
+        background: rgb(var(--nav-accent-rgb, 47 129 255) / 7%);
+        font-size: 1.1rem;
+        color: var(--text-less-prominent);
+
+        strong {
+            font-size: 1.45rem;
+            color: var(--text-prominent);
+            font-variant-numeric: tabular-nums;
+        }
+    }
+
+    &__converted-flag {
+        font-size: 1.8rem;
+        line-height: 1;
     }
 }
 
