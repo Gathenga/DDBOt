@@ -1,6 +1,6 @@
 import { api_base } from '@/external/bot-skeleton';
 import { getJournalScope, recordDerivPurchase } from '@/pages/trading-journal/journal-store';
-import { formatApiError, TInstrument, buildProposalRequest } from './trading-tools-utils';
+import { buildProposalRequest,formatApiError, TInstrument } from './trading-tools-utils';
 
 export type TProposal = {
     id: string;
@@ -34,10 +34,7 @@ const getApi = () => api_base.api;
  * Ask Deriv for a real proposal (a live quote). This does not buy anything.
  * The ask price and the payout come from Deriv, never from the app.
  */
-export const requestProposal = async (
-    instrument: TInstrument,
-    currency: string
-): Promise<TProposalResult> => {
+export const requestProposal = async (instrument: TInstrument, currency: string): Promise<TProposalResult> => {
     const api = getApi();
     if (!api) return { ok: false, error: 'Deriv is not connected. No quote can be requested.' };
 
@@ -86,7 +83,7 @@ export type TPurchaseResult = { ok: true; purchase: TPurchase } | { ok: false; e
 export type TPurchaseContext = {
     account: string;
     currency: string;
-    source: 'manual-trader' | 'bulk-trader';
+    source: 'manual-trader' | 'bulk-trader' | 'signal-trader';
     symbol: string;
     contract_type: string;
 };
@@ -121,7 +118,10 @@ export const buyProposal = async (
 
         const buy = response?.buy;
         if (!buy || buy.contract_id === undefined) {
-            return { ok: false, error: 'Deriv did not confirm the purchase. Check the open contracts before you try again.' };
+            return {
+                ok: false,
+                error: 'Deriv did not confirm the purchase. Check the open contracts before you try again.',
+            };
         }
 
         const purchase: TPurchase = {

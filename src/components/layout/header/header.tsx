@@ -4,8 +4,6 @@ import { observer } from 'mobx-react-lite';
 import DisplayCurrencySwitcher from '@/components/display-currency/display-currency-switcher';
 import PWAInstallButton from '@/components/pwa-install-button';
 import { generateOAuthURL, standalone_routes } from '@/components/shared';
-import { getOAuthConfig, getOAuthRedirectUri } from '@/utils/oauth-config';
-import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
 import Button from '@/components/shared_ui/button';
 import useActiveAccount from '@/hooks/api/account/useActiveAccount';
 import { useOauth2 } from '@/hooks/auth/useOauth2';
@@ -14,6 +12,8 @@ import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import useTMB from '@/hooks/useTMB';
 import { clearAuthData, handleOidcAuthFailure } from '@/utils/auth-utils';
+import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
+import { getOAuthConfig, getOAuthRedirectUri } from '@/utils/oauth-config';
 import { StandaloneCircleUserRegularIcon } from '@deriv/quill-icons/Standalone';
 import { requestOidcAuthentication } from '@deriv-com/auth-client';
 import { Localize, useTranslations } from '@deriv-com/translations';
@@ -48,9 +48,7 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
     const { hubEnabledCountryList } = useFirebaseCountriesConfig();
     const { onRenderTMBCheck, isTmbEnabled, is_tmb_enabled: tmb_enabled_from_hook, isTmbCheckComplete } = useTMB();
     // isTmbEnabled() returns a Promise. Keep its result in state instead of using the Promise as a value.
-    const [is_tmb_enabled, setIsTmbEnabled] = useState(
-        () => window.is_tmb_enabled === true || tmb_enabled_from_hook
-    );
+    const [is_tmb_enabled, setIsTmbEnabled] = useState(() => window.is_tmb_enabled === true || tmb_enabled_from_hook);
 
     useEffect(() => {
         if (window.is_tmb_enabled !== undefined || isTmbCheckComplete) {
@@ -58,7 +56,7 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
             return;
         }
 
-        // Resolve the Promise once. useTMB caches the result, so this does not
+        // Resolve the Promise once. useTMB() caches the result, so this does not
         // start a new Firebase request on each render.
         let is_cancelled = false;
         isTmbEnabled()
@@ -165,6 +163,7 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
         } else {
             return (
                 <div className='auth-actions'>
+                    <DisplayCurrencySwitcher variant='header' />
                     <Button
                         tertiary
                         onClick={async () => {
