@@ -14,78 +14,29 @@ import React from 'react';
  * When every provider fails, a clearly marked cached rate is returned.
  */
 
-export type TDisplayCurrency =
-    | 'USD'
-    | 'EUR'
-    | 'GBP'
-    | 'KES'
-    | 'NGN'
-    | 'ZAR'
-    | 'INR'
-    | 'CAD'
-    | 'AUD'
-    | 'JPY'
-    | 'USDT'
-    | 'BTC';
+export type TDisplayCurrency = 'USD' | 'GBP' | 'KES' | 'EUR';
 
-export const DISPLAY_CURRENCIES: TDisplayCurrency[] = [
-    'USD',
-    'EUR',
-    'GBP',
-    'KES',
-    'NGN',
-    'ZAR',
-    'INR',
-    'CAD',
-    'AUD',
-    'JPY',
-    'USDT',
-    'BTC',
-];
+export const DISPLAY_CURRENCIES: TDisplayCurrency[] = ['USD', 'GBP', 'KES', 'EUR'];
 
 export const DISPLAY_CURRENCY_SYMBOLS: Record<TDisplayCurrency, string> = {
     USD: '$',
-    EUR: '€',
     GBP: '£',
     KES: 'KSh',
-    NGN: '₦',
-    ZAR: 'R',
-    INR: '₹',
-    CAD: 'CA$',
-    AUD: 'A$',
-    JPY: '¥',
-    USDT: '₮',
-    BTC: '₿',
+    EUR: '€',
 };
 
 export const DISPLAY_CURRENCY_FLAGS: Record<TDisplayCurrency, string> = {
     USD: '🇺🇸',
-    EUR: '🇪🇺',
     GBP: '🇬🇧',
     KES: '🇰🇪',
-    NGN: '🇳🇬',
-    ZAR: '🇿🇦',
-    INR: '🇮🇳',
-    CAD: '🇨🇦',
-    AUD: '🇦🇺',
-    JPY: '🇯🇵',
-    USDT: '💵',
-    BTC: '🌐',
+    EUR: '🇪🇺',
 };
 
 export const DISPLAY_CURRENCY_NAMES: Record<TDisplayCurrency, string> = {
     USD: 'US Dollar',
-    EUR: 'Euro',
     GBP: 'British Pound',
     KES: 'Kenyan Shilling',
-    NGN: 'Nigerian Naira',
-    ZAR: 'South African Rand',
-    INR: 'Indian Rupee',
-    CAD: 'Canadian Dollar',
-    AUD: 'Australian Dollar',
-    JPY: 'Japanese Yen',
-    USDT: 'Tether USD (USD rate)',
-    BTC: 'Bitcoin',
+    EUR: 'Euro',
 };
 
 export const DISPLAY_CURRENCY_KEY = 'davies-display-currency';
@@ -94,8 +45,7 @@ export const FX_CACHE_KEY = 'davies-fx-rates';
 export const FX_RATES_EVENT = 'davies:fx-rates';
 export const FX_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
 export const FX_FALLBACK_URL = 'https://api.frankfurter.app/latest?from=USD';
-export const FX_TERTIARY_URL =
-    'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json';
+export const FX_TERTIARY_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json';
 export const FX_BTC_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot';
 const FX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const FX_REQUEST_TIMEOUT_MS = 7000;
@@ -222,7 +172,8 @@ const tryDerivRates = async (api?: TApiLike | null): Promise<Record<string, numb
 
             const values: Record<string, number> = {};
             Object.entries(rates as Record<string, unknown>).forEach(([code, value]) => {
-                if (typeof value === 'number' && Number.isFinite(value) && value > 0) values[code.toUpperCase()] = value;
+                if (typeof value === 'number' && Number.isFinite(value) && value > 0)
+                    values[code.toUpperCase()] = value;
             });
             return Object.keys(values).length > 0 ? values : null;
         })
@@ -253,17 +204,24 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
 
     let fiat: Record<string, number> | null = null;
     let source = 'ExchangeRate-API';
+    const required_rates = ['GBP', 'KES', 'EUR'];
+    const has_required_rates = (candidate: Record<string, number> | null) =>
+        !!candidate && required_rates.every(code => typeof candidate[code] === 'number' && candidate[code] > 0);
 
     try {
-        fiat = extractRates(await fetchJsonWithTimeout(FX_PRIMARY_URL, fetchImpl));
+        const primary = extractRates(await fetchJsonWithTimeout(FX_PRIMARY_URL, fetchImpl));
+        fiat = has_required_rates(primary) ? primary : null;
     } catch {
         fiat = null;
     }
 
     if (!fiat) {
         try {
-            fiat = extractRates(await fetchJsonWithTimeout(FX_FALLBACK_URL, fetchImpl));
-            if (fiat) source = 'Frankfurter';
+            const fallback = extractRates(await fetchJsonWithTimeout(FX_FALLBACK_URL, fetchImpl));
+            if (has_required_rates(fallback)) {
+                fiat = fallback;
+                source = 'Frankfurter';
+            }
         } catch {
             fiat = null;
         }
@@ -271,8 +229,11 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
 
     if (!fiat) {
         try {
-            fiat = extractCurrencyApiRates(await fetchJsonWithTimeout(FX_TERTIARY_URL, fetchImpl));
-            if (fiat) source = 'Currency-API';
+            const tertiary = extractCurrencyApiRates(await fetchJsonWithTimeout(FX_TERTIARY_URL, fetchImpl));
+            if (has_required_rates(tertiary)) {
+                fiat = tertiary;
+                source = 'Currency-API';
+            }
         } catch {
             fiat = null;
         }
@@ -367,16 +328,24 @@ export const convertAmount = (
 
 export const formatDisplayAmount = (amount: number, currency: TDisplayCurrency): string => {
     if (!Number.isFinite(amount)) return '—';
-    const digits = currency === 'BTC' ? 8 : currency === 'JPY' ? 0 : 2;
+    let number: string;
     try {
-        return new Intl.NumberFormat(undefined, {
-            style: 'currency',
-            currency,
-            minimumFractionDigits: digits,
-            maximumFractionDigits: digits,
+        number = new Intl.NumberFormat(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
         }).format(amount);
     } catch {
-        return `${currency} ${amount.toFixed(digits)}`;
+        number = amount.toFixed(2);
+    }
+    return `${DISPLAY_CURRENCY_SYMBOLS[currency]}${number}`;
+};
+
+export const formatDisplayBalanceNumber = (amount: number): string => {
+    if (!Number.isFinite(amount)) return '—';
+    try {
+        return new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+    } catch {
+        return amount.toFixed(2);
     }
 };
 
