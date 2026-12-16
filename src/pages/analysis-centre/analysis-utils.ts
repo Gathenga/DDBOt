@@ -374,11 +374,21 @@ export const evaluateSignal = ({
     };
 };
 
+export type TBotContractType =
+    | 'DIGITOVER'
+    | 'DIGITUNDER'
+    | 'DIGITMATCH'
+    | 'DIGITDIFF'
+    | 'DIGITEVEN'
+    | 'DIGITODD'
+    | 'CALL'
+    | 'PUT';
+
 export type TBotConfig = {
     symbol: string;
     market: string;
     submarket: string;
-    contract_type: 'DIGITOVER' | 'DIGITUNDER';
+    contract_type: TBotContractType;
     prediction: number;
     stake: number;
     duration: number;
@@ -391,32 +401,78 @@ const blockId = (): string => Math.random().toString(36).slice(2, 12);
 const escapeXml = (value: string): string =>
     value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+const contractMapping = (contract_type: TBotContractType) => {
+    if (contract_type === 'CALL' || contract_type === 'PUT') {
+        return { contract: contract_type, category: 'callput', tradetype: 'callput', needs_prediction: false };
+    }
+    if (contract_type === 'DIGITEVEN' || contract_type === 'DIGITODD') {
+        return { contract: contract_type, category: 'digits', tradetype: 'evenodd', needs_prediction: false };
+    }
+    if (contract_type === 'DIGITMATCH' || contract_type === 'DIGITDIFF') {
+        return { contract: contract_type, category: 'digits', tradetype: 'matchesdiffers', needs_prediction: true };
+    }
+    return { contract: contract_type, category: 'digits', tradetype: 'overunder', needs_prediction: true };
+};
+
 /**
- * Build a small, valid digit bot for the existing Blockly engine.
- * The bot buys one digit contract, then trades again. It never runs by itself.
+ * Build a valid DBot XML strategy with the real trade_definition blocks.
+ * It buys the exact market, contract type, prediction, duration and stake.
+ * The bot is loaded for preview or use in Bot Builder. Loading never starts it.
  */
 export const buildDigitBotXml = (config: TBotConfig): string => {
     const stake = Number.isFinite(config.stake) && config.stake > 0 ? config.stake : 1;
-    const duration = Number.isFinite(config.duration) && config.duration > 0 ? Math.round(config.duration) : 5;
-    const prediction = Math.max(0, Math.min(9, Math.round(config.prediction)));
-    const purchase = config.contract_type === 'DIGITOVER' ? 'DIGITOVER' : 'DIGITUNDER';
+    const duration = Number.isFinite(config.duration) && config.duration > 0 ? Math.round(config.duration) : 1;
+    const prediction = Math.max(0, Math.min(9, Math.round(Number.isFinite(config.prediction) ? config.prediction : 0)));
     const duration_unit = config.duration_unit === 'm' ? 'm' : 't';
+    const mapping = contractMapping(config.contract_type);
+    const prediction_xml = mapping.needs_prediction
+        ? `
+        <value name="PREDICTION">
+          <block type="math_number_positive" id="${blockId()}">
+            <field name="NUM">${prediction}</field>
+          </block>
+        </value>`
+        : '';
 
-    return `<xml xmlns="http://www.w3.org/1999/xhtml" collection="false">
-  <block type="trade" id="${blockId()}" x="0" y="0">
-    <statement name="SUBMARKET">
-      <block type="market" id="${blockId()}">
+    return `<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true" collection="false">
+  <block type="trade_definition" id="${blockId()}" deletable="false" x="0" y="0">
+    <statement name="TRADE_OPTIONS">
+      <block type="trade_definition_market" id="${blockId()}" deletable="false" movable="false">
         <field name="MARKET_LIST">${escapeXml(config.market)}</field>
         <field name="SUBMARKET_LIST">${escapeXml(config.submarket)}</field>
         <field name="SYMBOL_LIST">${escapeXml(config.symbol)}</field>
-        <field name="TRADETYPECAT_LIST">digits</field>
-        <field name="TRADETYPE_LIST">overunder</field>
-        <field name="TYPE_LIST">both</field>
-        <field name="CANDLEINTERVAL_LIST">60</field>
+        <next>
+          <block type="trade_definition_tradetype" id="${blockId()}" deletable="false" movable="false">
+            <field name="TRADETYPECAT_LIST">${mapping.category}</field>
+            <field name="TRADETYPE_LIST">${mapping.tradetype}</field>
+            <next>
+              <block type="trade_definition_contracttype" id="${blockId()}" deletable="false" movable="false">
+                <field name="TYPE_LIST">${mapping.contract}</field>
+                <next>
+                  <block type="trade_definition_candleinterval" id="${blockId()}" deletable="false" movable="false">
+                    <field name="CANDLEINTERVAL_LIST">60</field>
+                    <next>
+                      <block type="trade_definition_restartbuysell" id="${blockId()}" deletable="false" movable="false">
+                        <field name="TIME_MACHINE_ENABLED">FALSE</field>
+                        <next>
+                          <block type="trade_definition_restartonerror" id="${blockId()}" deletable="false" movable="false">
+                            <field name="RESTARTONERROR">FALSE</field>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+    <statement name="SUBMARKET">
+      <block type="trade_definition_tradeoptions" id="${blockId()}">
+        <mutation has_first_barrier="false" has_second_barrier="false" has_prediction="${mapping.needs_prediction}"></mutation>
         <field name="DURATIONTYPE_LIST">${duration_unit}</field>
-        <field name="PAYOUTTYPE_LIST">stake</field>
-        <field name="CURRENCY_LIST">${escapeXml(config.currency || 'USD')}</field>
-        <field name="RESTARTONERROR">FALSE</field>
         <value name="DURATION">
           <block type="math_number" id="${blockId()}">
             <field name="NUM">${duration}</field>
@@ -426,23 +482,18 @@ export const buildDigitBotXml = (config: TBotConfig): string => {
           <block type="math_number" id="${blockId()}">
             <field name="NUM">${stake}</field>
           </block>
-        </value>
-        <value name="PREDICTION">
-          <block type="math_number" id="${blockId()}">
-            <field name="NUM">${prediction}</field>
-          </block>
-        </value>
+        </value>${prediction_xml}
       </block>
     </statement>
   </block>
-  <block type="before_purchase" id="${blockId()}" x="0" y="268">
+  <block type="before_purchase" id="${blockId()}" x="0" y="900">
     <statement name="BEFOREPURCHASE_STACK">
       <block type="purchase" id="${blockId()}">
-        <field name="PURCHASE_LIST">${purchase}</field>
+        <field name="PURCHASE_LIST">${mapping.contract}</field>
       </block>
     </statement>
   </block>
-  <block type="after_purchase" id="${blockId()}" x="0" y="446">
+  <block type="after_purchase" id="${blockId()}" x="0" y="1080">
     <statement name="AFTERPURCHASE_STACK">
       <block type="trade_again" id="${blockId()}"></block>
     </statement>

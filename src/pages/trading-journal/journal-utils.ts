@@ -7,7 +7,7 @@ export const JOURNAL_VERSION = 1;
 export const MAX_JOURNAL_TRADES = 2000;
 export const MAX_JOURNAL_SESSIONS = 500;
 
-export type TTradeSource = 'manual-trader' | 'bulk-trader' | 'bot-builder' | 'manual-entry';
+export type TTradeSource = 'manual-trader' | 'bulk-trader' | 'bot-builder' | 'signal-trader' | 'manual-entry';
 export type TTradeOutcome = 'won' | 'lost' | 'open' | 'sold' | 'unknown';
 export type TBalanceSource = 'deriv' | 'manual' | 'unavailable';
 export type TSessionStatus = 'active' | 'completed';
@@ -56,6 +56,7 @@ export const SOURCE_LABELS: Record<TTradeSource, string> = {
     'manual-trader': 'Manual Trader',
     'bulk-trader': 'Bulk Trader',
     'bot-builder': 'Bot Builder',
+    'signal-trader': 'Signal Trader',
     'manual-entry': 'Manual Entry',
 };
 
@@ -73,7 +74,7 @@ export const BALANCE_SOURCE_LABELS: Record<TBalanceSource, string> = {
     unavailable: 'Unavailable',
 };
 
-const TRADE_SOURCES: TTradeSource[] = ['manual-trader', 'bulk-trader', 'bot-builder', 'manual-entry'];
+const TRADE_SOURCES: TTradeSource[] = ['manual-trader', 'bulk-trader', 'bot-builder', 'signal-trader', 'manual-entry'];
 const TRADE_OUTCOMES: TTradeOutcome[] = ['won', 'lost', 'open', 'sold', 'unknown'];
 const BALANCE_SOURCES: TBalanceSource[] = ['deriv', 'manual', 'unavailable'];
 
@@ -276,19 +277,14 @@ export const calculateTradeMetrics = (trades: TJournalTrade[], currency?: string
 
 export const roundMoney = (value: number): number => Math.round((value + Number.EPSILON) * 100) / 100;
 
-export const growthPercentage = (
-    starting_balance: number | null,
-    ending_balance: number | null
-): number | null => {
+export const growthPercentage = (starting_balance: number | null, ending_balance: number | null): number | null => {
     if (!isNumber(starting_balance) || starting_balance <= 0) return null;
     if (!isNumber(ending_balance)) return null;
     return Math.round(((ending_balance - starting_balance) / starting_balance) * 10000) / 100;
 };
 
-export const sessionDuration = (
-    session: Pick<TJournalSession, 'started_at' | 'ended_at'>,
-    now = Date.now()
-): number => Math.max(0, (session.ended_at ?? now) - session.started_at);
+export const sessionDuration = (session: Pick<TJournalSession, 'started_at' | 'ended_at'>, now = Date.now()): number =>
+    Math.max(0, (session.ended_at ?? now) - session.started_at);
 
 export type TSessionSummary = {
     session: TJournalSession;
@@ -308,9 +304,7 @@ export const summariseSession = (
     trades: TJournalTrade[],
     options: { latest_balance?: number | null; now?: number } = {}
 ): TSessionSummary => {
-    const session_trades = trades.filter(
-        trade => trade.session_id === session.id && trade.account === session.account
-    );
+    const session_trades = trades.filter(trade => trade.session_id === session.id && trade.account === session.account);
     const metrics = calculateTradeMetrics(session_trades, session.currency);
     const latest_balance =
         session.status === 'active' && isNumber(options.latest_balance ?? null)
@@ -651,19 +645,15 @@ const timeToMs = (value: unknown): number | null => {
  * - A settled result is never downgraded back to Open by a late message.
  * - The same update twice returns the same object, so the caller can skip a save.
  */
-export const mergeContractUpdate = (
-    trade: TJournalTrade,
-    contract: TContractLike,
-    now: number
-): TJournalTrade => {
+export const mergeContractUpdate = (trade: TJournalTrade, contract: TContractLike, now: number): TJournalTrade => {
     const outcome = outcomeFromOpenContract(contract);
     const settled = outcome !== 'open';
     const keeps_result = isCompletedOutcome(trade.outcome) && !settled;
 
     const next_outcome = keeps_result ? trade.outcome : outcome;
-    const profit = isCompletedOutcome(next_outcome) ? numberOrNull(contract.profit) ?? trade.profit : null;
+    const profit = isCompletedOutcome(next_outcome) ? (numberOrNull(contract.profit) ?? trade.profit) : null;
     const exit_at = isCompletedOutcome(next_outcome)
-        ? trade.exit_at ?? timeToMs(contract.sell_time) ?? timeToMs(contract.date_expiry) ?? now
+        ? (trade.exit_at ?? timeToMs(contract.sell_time) ?? timeToMs(contract.date_expiry) ?? now)
         : null;
 
     const next: TJournalTrade = {
