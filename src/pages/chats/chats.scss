@@ -1,0 +1,149 @@
+.chats-page {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: var(--tab-content-height);
+    min-height: 0;
+    overflow: hidden;
+    background: var(--general-main-1);
+    color: var(--text-general);
+
+    &__head {
+        padding: 1rem 1.4rem;
+        border-bottom: 1px solid var(--border-normal);
+        background: var(--general-section-1);
+    }
+
+    &__titles {
+        min-width: 0;
+
+        h2 {
+            margin: 0 0 0.2rem;
+            font-size: 1.7rem;
+            color: var(--text-prominent);
+            overflow-wrap: anywhere;
+        }
+
+        p {
+            margin: 0;
+            max-width: 64rem;
+            font-size: 1.1rem;
+            line-height: 1.4;
+            color: var(--text-less-prominent);
+            overflow-wrap: anywhere;
+        }
+    }
+
+    &__body {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 1.4rem 1.6rem 8.5rem;
+    }
+
+    &__note {
+        margin: 1.2rem 0 0;
+        font-size: 1rem;
+        line-height: 1.45;
+        color: var(--text-less-prominent);
+    }
+}
+
+.chats-grid {
+    display: grid;
+    gap: 1.2rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    max-width: 120rem;
+    margin-inline: auto;
+}
+
+.chats-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 1.2rem;
+    border: 1px solid var(--border-normal);
+    border-radius: 1rem;
+    background: var(--general-main-2);
+
+    &__icon {
+        font-size: 2rem;
+        line-height: 1;
+    }
+
+    h3 {
+        margin: 0;
+        font-size: 1.45rem;
+        color: var(--text-prominent);
+    }
+
+    p {
+        margin: 0;
+        font-size: 1.05rem;
+        line-height: 1.45;
+        color: var(--text-less-prominent);
+    }
+
+    &__actions {
+        display: flex;
+        margin-top: auto;
+        padding-top: 0.4rem;
+    }
+}
+
+.chats-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3.4rem;
+    padding: 0 1.1rem;
+    border: 1px solid transparent;
+    border-radius: 0.8rem;
+    background: var(--brand-secondary);
+    color: #fff;
+    font-family: inherit;
+    font-size: 1.1rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+        filter: brightness(1.08);
+    }
+
+    &--ghost {
+        border-color: var(--border-normal);
+        background: var(--general-main-1);
+        color: var(--text-prominent);
+    }
+}
+
+:is(body[data-davies-theme='glass-neon'], body[data-davies-theme='glass-full']) {
+    .chats-card {
+        background: rgb(255 255 255 / 4%);
+        border-color: rgb(255 255 255 / 10%);
+        backdrop-filter: blur(14px);
+    }
+
+    .chats-button--ghost {
+        background: rgb(255 255 255 / 3%);
+        border-color: rgb(255 255 255 / 10%);
+    }
+}
+
+@media (max-width: 1023px) {
+    .chats-page {
+        height: var(--tab-content-height-mobile);
+        min-height: 40rem;
+
+        &__body {
+            padding: 1rem 1rem 9rem;
+        }
+    }
+
+    .chats-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

@@ -87,6 +87,18 @@ const GuideIcon = (
     </Icon>
 );
 
+const ChatIcon = (
+    <Icon>
+        <path
+            d='M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7A2.5 2.5 0 0 1 17.5 16H11l-4.5 3.2V16H6.5A2.5 2.5 0 0 1 4 13.5v-7Z'
+            stroke='currentColor'
+            strokeWidth='1.7'
+            strokeLinejoin='round'
+        />
+        <path d='M8 9h8M8 12h5' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
+    </Icon>
+);
+
 const SettingsIcon = (
     <Icon>
         <circle cx='12' cy='12' r='3.2' stroke='currentColor' strokeWidth='1.7' />
@@ -126,6 +138,7 @@ const PLATFORM_NAV: TNavGroup[] = [
         label: 'Resources',
         items: [
             { id: 'tutorials', label: 'Tutorials', tab: 3, icon: GuideIcon },
+            { id: 'chats', label: 'Chats', tab: 8, icon: ChatIcon },
             { id: 'settings', label: 'Settings', action: 'appearance', icon: SettingsIcon },
         ],
     },

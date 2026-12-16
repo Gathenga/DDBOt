@@ -774,7 +774,9 @@
 
 .free-bots-wrapper,
 .analysis-tool-wrapper,
-.trading-tools-wrapper {
+.trading-tools-wrapper,
+.trading-journal-wrapper,
+.chats-wrapper {
     display: flex;
     flex: 1;
     flex-direction: column;

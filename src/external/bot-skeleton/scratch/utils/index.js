@@ -446,6 +446,21 @@ const throwNewErrorMessage = (error_blocks, key) => {
     });
 };
 
+export const refreshTradeDefinitionOptions = (workspace = window.Blockly?.derivWorkspace) => {
+    if (!workspace || !window.Blockly?.derivWorkspace) return;
+    const market_blocks = workspace
+        .getAllBlocks(true)
+        .filter(block => block.type === 'trade_definition_market');
+    if (!market_blocks.length) return;
+    runIrreversibleEvents(() => {
+        market_blocks.forEach(block => {
+            const fake_create_event = new window.Blockly.Events.BlockCreate(block);
+            fake_create_event.recordUndo = false;
+            window.Blockly.Events.fire(fake_create_event);
+        });
+    });
+};
+
 export const isAllRequiredBlocksEnabled = workspace => {
     if (!workspace) return false;
 

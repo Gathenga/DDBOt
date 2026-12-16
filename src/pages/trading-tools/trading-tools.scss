@@ -1,6 +1,7 @@
 .trading-tools {
     display: flex;
     flex-direction: column;
+    width: 100%;
     height: var(--tab-content-height);
     min-height: 0;
     overflow: hidden;
@@ -19,20 +20,23 @@
     }
 
     &__titles {
+        flex: 1 1 26rem;
         min-width: 0;
 
         h2 {
             margin: 0 0 0.2rem;
             font-size: 1.7rem;
             color: var(--text-prominent);
+            overflow-wrap: anywhere;
         }
 
         p {
             margin: 0;
-            max-width: 52rem;
+            max-width: 60rem;
             font-size: 1.1rem;
             line-height: 1.4;
             color: var(--text-less-prominent);
+            overflow-wrap: anywhere;
         }
     }
 
@@ -86,7 +90,7 @@
         overflow-y: auto;
         overflow-x: hidden;
         /* Leave room for the app run panel that sits at the bottom. */
-        padding: 1.2rem 1.2rem 8.5rem;
+        padding: 1.4rem 1.6rem 8.5rem;
     }
 }
 
@@ -94,8 +98,10 @@
     display: flex;
     flex-direction: column;
     gap: 1.2rem;
+    width: 100%;
     min-width: 0;
-    max-width: 132rem;
+    max-width: 148rem;
+    margin-inline: auto;
 }
 
 .tt-account {
@@ -557,8 +563,9 @@
     &__row {
         display: flex;
         flex-direction: column;
-        gap: 0.7rem;
-        padding: 0.9rem;
+        gap: 0.8rem;
+        min-width: 0;
+        padding: 1rem;
         border: 1px solid var(--border-normal);
         border-radius: 0.9rem;
         background: var(--general-main-1);
@@ -624,10 +631,29 @@
 .tt-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-end;
     gap: 0.6rem;
 
     &--inline {
         margin-inline-start: auto;
+    }
+}
+
+.tt-count {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    min-width: 12rem;
+
+    span {
+        font-size: 1rem;
+        font-weight: 600;
+        color: var(--text-less-prominent);
+    }
+
+    &__input {
+        width: 12rem;
+        max-width: 100%;
     }
 }
 
@@ -957,7 +983,7 @@ body[data-davies-theme='light'] .tt-account {
         }
 
         &__body {
-            padding: 0.9rem 0.9rem 9rem;
+            padding: 1rem 1rem 9rem;
         }
     }
 

@@ -7,6 +7,8 @@ import DesktopWrapper from '@/components/shared_ui/desktop-wrapper';
 import Dialog from '@/components/shared_ui/dialog';
 import MobileWrapper from '@/components/shared_ui/mobile-wrapper';
 import Tabs from '@/components/shared_ui/tabs/tabs';
+import Chats from '../chats';
+import TradingJournal from '../trading-journal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
 import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
@@ -38,7 +40,6 @@ const Tutorial = lazy(() => import('../tutorials'));
 const FreeBots = lazy(() => import('../free-bots'));
 const AnalysisTool = lazy(() => import('../analysis-centre'));
 const TradingTools = lazy(() => import('../trading-tools'));
-const TradingJournal = lazy(() => import('../trading-journal'));
 
 const AppWrapper = observer(() => {
     const { connectionStatus } = useApiBase();
@@ -79,6 +80,7 @@ const AppWrapper = observer(() => {
         'analysis_tool',
         'trading_tools',
         'journal',
+        'chats',
     ];
     const { isDesktop } = useDevice();
     const location = useLocation();
@@ -483,13 +485,24 @@ const AppWrapper = observer(() => {
                                 id='id-trading-journal'
                             >
                                 <div className='trading-journal-wrapper'>
-                                    <Suspense
-                                        fallback={
-                                            <ChunkLoader message={localize('Please wait, loading your journal...')} />
-                                        }
-                                    >
-                                        <TradingJournal />
-                                    </Suspense>
+                                    <TradingJournal />
+                                </div>
+                            </div>
+                            <div
+                                label={
+                                    <>
+                                        <LabelPairedObjectsColumnCaptionRegularIcon
+                                            height='24px'
+                                            width='24px'
+                                            fill='var(--text-general)'
+                                        />
+                                        <Localize i18n_default_text='Chats' />
+                                    </>
+                                }
+                                id='id-chats'
+                            >
+                                <div className='chats-wrapper'>
+                                    <Chats />
                                 </div>
                             </div>
                         </Tabs>

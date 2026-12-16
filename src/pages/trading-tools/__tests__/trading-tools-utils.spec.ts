@@ -8,6 +8,7 @@ import {
     getDurationUnits,
     PurchaseGuard,
     removeBulkTrade,
+    setBulkTradeCount,
     RISK_PROFILES,
     summariseBulkTrades,
     TBulkTrade,
@@ -153,6 +154,25 @@ describe('trading tools: bulk configuration', () => {
         const updated = updateBulkTrade(trades, 'trade-2', { stake: '30' });
         expect(updated[1].stake).toBe('30');
         expect(updated[0].stake).toBe('10');
+    });
+
+    it('sets the number of trades and copies the first trade settings', () => {
+        const first = trade({ id: 'trade-1', stake: '25', duration: '3' });
+        const next = setBulkTradeCount([first], 4);
+        expect(next).toHaveLength(4);
+        expect(next[0].stake).toBe('25');
+        expect(next[3].stake).toBe('25');
+        expect(next[3].duration).toBe('3');
+        expect(new Set(next.map(item => item.id)).size).toBe(4);
+        expect(summariseBulkTrades(next, options).count).toBe(4);
+    });
+
+    it('clamps the number of trades to the allowed range', () => {
+        const trades = [trade({ id: 'trade-1' }), trade({ id: 'trade-2' }), trade({ id: 'trade-3' })];
+        expect(setBulkTradeCount(trades, 1)).toHaveLength(1);
+        expect(setBulkTradeCount(trades, 0)).toHaveLength(1);
+        expect(setBulkTradeCount([trade()], 99)).toHaveLength(20);
+        expect(setBulkTradeCount([trade()], 'abc')).toHaveLength(1);
     });
 
     it('sums the stake and the estimated maximum exposure', () => {

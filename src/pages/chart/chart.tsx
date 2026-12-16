@@ -75,7 +75,10 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
         setIsSafari(isSafariBrowser());
 
         return () => {
-            chart_api.api.forgetAll('ticks');
+            // Only forget the chart's own subscription. Other tools share this socket.
+            if (chartSubscriptionIdRef.current) {
+                requestForgetStream(chartSubscriptionIdRef.current);
+            }
         };
     }, []);
 

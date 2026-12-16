@@ -7,8 +7,8 @@ import {
     showDigitalOptionsUnavailableError,
     standalone_routes,
 } from '@/components/shared';
-import { api_base, ApiHelpers, DBot, runIrreversibleEvents } from '@/external/bot-skeleton';
-import { setCurrency } from '@/external/bot-skeleton/scratch/utils';
+import { api_base, ApiHelpers, DBot } from '@/external/bot-skeleton';
+import { refreshTradeDefinitionOptions, setCurrency } from '@/external/bot-skeleton/scratch/utils';
 import { TApiHelpersStore } from '@/types/stores.types';
 import { localize } from '@deriv-com/translations';
 import RootStore from './root-store';
@@ -282,15 +282,7 @@ export default class AppStore {
                     if (window.Blockly?.derivWorkspace) {
                         active_symbols?.retrieveActiveSymbols(true).then(() => {
                             contracts_for.disposeCache();
-                            window.Blockly?.derivWorkspace
-                                .getAllBlocks()
-                                .filter(block => block.type === 'trade_definition_market')
-                                .forEach(block => {
-                                    runIrreversibleEvents(() => {
-                                        const fake_create_event = new window.Blockly.Events.BlockCreate(block);
-                                        window.Blockly.Events.fire(fake_create_event);
-                                    });
-                                });
+                            refreshTradeDefinitionOptions();
                         });
                     }
                     DBot.initializeInterpreter();

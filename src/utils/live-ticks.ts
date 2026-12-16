@@ -15,7 +15,6 @@ export type TLiveTickHandlers = {
 };
 
 type TApiLike = {
-    subscribe?: (request: { ticks: string }) => Promise<unknown>;
     send?: (request: Record<string, unknown>) => Promise<unknown> | unknown;
     forget?: (id: string) => Promise<unknown> | unknown;
     onMessage?: () => {
@@ -37,19 +36,35 @@ type TResponseEnvelope = {
  * Subscribe to live ticks through the shared API socket. In Options mode that
  * socket is created by appId.js with createOptionsSocket from deriv-options.ts,
  * so all requests are adapted there. Each subscription is forgotten on cleanup.
+ *
+ * Use api.send({ ticks, subscribe: 1 }) instead of api.subscribe(). The latter
+ * returns an RxJS Observable, not the first server response.
  */
 export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandlers): (() => void) => {
     const unique_symbols = Array.from(new Set(symbols.map(symbol => symbol.trim()).filter(Boolean)));
     const api = api_base.api as unknown as TApiLike | null;
     if (!unique_symbols.length) return () => undefined;
 
-    if (!api || typeof api.onMessage !== 'function') {
+    if (!api || typeof api.onMessage !== 'function' || typeof api.send !== 'function') {
         unique_symbols.forEach(symbol => handlers.onError?.(symbol, 'Deriv is not connected.'));
         return () => undefined;
     }
 
+    const wanted = new Set(unique_symbols);
     const subscription_ids: Record<string, string> = {};
     let cancelled = false;
+
+    const forget = (id: string) => {
+        if (!id) return;
+        try {
+            const result = typeof api.forget === 'function' ? api.forget(id) : api.send?.({ forget: id });
+            if (result && typeof (result as Promise<unknown>).catch === 'function') {
+                (result as Promise<unknown>).catch(() => undefined);
+            }
+        } catch {
+            // The socket may already be closed.
+        }
+    };
 
     const listener = api.onMessage().subscribe(message => {
         const typed = message as TResponseEnvelope;
@@ -58,19 +73,21 @@ export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandl
 
         if (payload.msg_type === 'error') {
             const symbol = payload.echo_req?.ticks ?? payload.echo_req?.symbol;
-            if (symbol) {
+            if (symbol && wanted.has(String(symbol))) {
                 handlers.onError?.(String(symbol), payload.error?.message || 'The live tick subscription failed.');
             }
             return;
         }
 
         if (payload.msg_type !== 'tick' || !payload.tick?.symbol) return;
+        const symbol = String(payload.tick.symbol);
+        if (!wanted.has(symbol)) return;
         const price = Number(payload.tick.quote);
         if (!Number.isFinite(price)) return;
         const epoch = Number(payload.tick.epoch);
         const time = Number.isFinite(epoch) && epoch > 0 ? epoch : Math.floor(Date.now() / 1000);
         handlers.onTick({
-            symbol: String(payload.tick.symbol),
+            symbol,
             price,
             time,
             epoch: time,
@@ -80,23 +97,23 @@ export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandl
 
     unique_symbols.forEach(symbol => {
         try {
-            const request =
-                typeof api.subscribe === 'function'
-                    ? api.subscribe({ ticks: symbol })
-                    : api.send?.({ ticks: symbol, subscribe: 1 });
-
+            const request = api.send?.({ ticks: symbol, subscribe: 1 });
             Promise.resolve(request)
                 .then(response => {
                     const typed = response as {
                         error?: { message?: string };
                         subscription?: { id?: string };
+                        tick?: { id?: string };
                     };
-                    if (cancelled) return;
+                    const id = typed?.subscription?.id ?? typed?.tick?.id;
+                    if (cancelled) {
+                        if (id) forget(id);
+                        return;
+                    }
                     if (typed?.error) {
                         handlers.onError?.(symbol, typed.error.message || 'The live tick subscription failed.');
                         return;
                     }
-                    const id = typed?.subscription?.id;
                     if (!id) {
                         handlers.onError?.(symbol, 'Deriv did not confirm the live tick subscription.');
                         return;
@@ -115,12 +132,6 @@ export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandl
     return () => {
         cancelled = true;
         listener.unsubscribe();
-        Object.values(subscription_ids).forEach(id => {
-            try {
-                api.forget?.(id);
-            } catch {
-                // The socket may already be closed.
-            }
-        });
+        Object.values(subscription_ids).forEach(id => forget(id));
     };
 };

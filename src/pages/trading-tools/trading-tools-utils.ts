@@ -189,6 +189,33 @@ export const duplicateBulkTrade = (trades: TBulkTrade[], id: string): TBulkTrade
 export const removeBulkTrade = (trades: TBulkTrade[], id: string): TBulkTrade[] =>
     trades.filter(trade => trade.id !== id);
 
+export const clampBulkTradeCount = (value: string | number): number => {
+    const parsed = typeof value === 'number' ? value : Number(value);
+    if (!Number.isFinite(parsed)) return 1;
+    return Math.min(MAX_BULK_TRADES, Math.max(1, Math.trunc(parsed)));
+};
+
+export const setBulkTradeCount = (trades: TBulkTrade[], count: string | number): TBulkTrade[] => {
+    const target = clampBulkTradeCount(count);
+    if (trades.length === target) return trades;
+    if (trades.length > target) return trades.slice(0, target);
+
+    let next = [...trades];
+    if (!next.length) next = [createBulkTrade(1)];
+    while (next.length < target) {
+        const template = next[next.length - 1];
+        next = addBulkTrade(next, {
+            symbol: template.symbol,
+            contract_type: template.contract_type,
+            stake: template.stake,
+            duration: template.duration,
+            duration_unit: template.duration_unit,
+            prediction: template.prediction,
+        });
+    }
+    return next;
+};
+
 export const updateBulkTrade = (trades: TBulkTrade[], id: string, patch: Partial<TInstrument>): TBulkTrade[] =>
     trades.map(trade => (trade.id === id ? { ...trade, ...patch } : trade));
 

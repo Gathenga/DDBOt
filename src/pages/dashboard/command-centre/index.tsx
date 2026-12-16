@@ -60,7 +60,11 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
         const all_symbols = markets.map(market => market.symbol);
         const valid = new Set(all_symbols);
         const valid_favourites = favourites.filter(symbol => valid.has(symbol));
-        return [...new Set([...valid_favourites, ...all_symbols])];
+        // Deriv limits live subscriptions for one socket. Keep room for the
+        // Analysis tool, the chart and bot ticks.
+        const MAX_DASHBOARD_TICKS = 16;
+        const selected = Array.from(new Set([...valid_favourites, ...all_symbols]));
+        return selected.slice(0, MAX_DASHBOARD_TICKS);
     }, [favourites, markets]);
 
     const { ticks, unavailable } = useMarketTicks(

@@ -1,4 +1,5 @@
-import { load, save_types } from '@/external/bot-skeleton';
+import { ApiHelpers, DBot, load, save_types } from '@/external/bot-skeleton';
+import { refreshTradeDefinitionOptions } from '@/external/bot-skeleton/scratch/utils';
 import { getBotBlockly } from './blockly-access';
 import { normaliseLegacyBotXml, validateBotXml } from './xml-import/xml-validator';
 
@@ -69,6 +70,22 @@ export const loadXmlIntoBotBuilder = async ({
         if (!top_blocks.length) {
             return { ok: false, error: 'The bot did not load any blocks. The workspace was not changed.' };
         }
+
+        // Make sure the dropdowns use the live Deriv market list. If the list
+        // was still loading during the load, populate the blocks again now.
+        try {
+            const active_symbols = ApiHelpers?.instance?.active_symbols;
+            if (active_symbols?.retrieveActiveSymbols) {
+                await Promise.race([active_symbols.retrieveActiveSymbols(), wait(4000)]);
+            }
+        } catch {
+            // Keep the loaded bot; the next connection refresh fills the lists.
+        }
+        refreshTradeDefinitionOptions(workspace);
+        const market_block = workspace.getAllBlocks(true).find(block => block.type === 'trade_definition_market');
+        const loaded_symbol = market_block?.getFieldValue('SYMBOL_LIST');
+        if (loaded_symbol && loaded_symbol !== 'na') DBot.symbol = loaded_symbol;
+
         return { ok: true };
     } catch (error) {
         return {

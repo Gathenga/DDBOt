@@ -16,6 +16,7 @@ import {
     PurchaseGuard,
     removeBulkTrade,
     roundAmount,
+    setBulkTradeCount,
     summariseBulkTrades,
     TBulkTrade,
     TInstrument,
@@ -146,6 +147,14 @@ const BulkTrader = () => {
     const dropTrade = (id: string) => {
         if (is_locked) return;
         setTrades(previous => removeBulkTrade(previous, id));
+        clearRunState();
+    };
+
+    const changeTradeCount = (raw: string) => {
+        if (is_locked || !raw.trim()) return;
+        const value = Number(raw);
+        if (!Number.isFinite(value)) return;
+        setTrades(previous => setBulkTradeCount(previous, value));
         clearRunState();
     };
 
@@ -381,6 +390,20 @@ const BulkTrader = () => {
                         {localize('Trade configurations')} ({trades.length}/{MAX_BULK_TRADES})
                     </h3>
                     <div className='tt-actions tt-actions--inline'>
+                        <label className='tt-count' htmlFor='bulk-trade-count'>
+                            <span>{localize('Number of trades')}</span>
+                            <input
+                                id='bulk-trade-count'
+                                className='tt-input tt-count__input'
+                                type='number'
+                                min={1}
+                                max={MAX_BULK_TRADES}
+                                step={1}
+                                value={trades.length}
+                                disabled={is_locked}
+                                onChange={event => changeTradeCount(event.target.value)}
+                            />
+                        </label>
                         <button type='button' className='tt-button' onClick={addTrade} disabled={is_locked || trades.length >= MAX_BULK_TRADES}>
                             {localize('Add trade')}
                         </button>

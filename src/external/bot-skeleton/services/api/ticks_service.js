@@ -256,8 +256,10 @@ export default class TicksService {
 
     requestTicks(options) {
         const { symbol, granularity, style } = options;
+        const fallback_symbol = api_base?.active_symbols?.find?.(item => item.symbol)?.symbol || 'R_100';
+        const safe_symbol = symbol && symbol !== 'na' ? symbol : fallback_symbol;
         const request_object = {
-            ticks_history: symbol === 'na' ? 'R_100' : symbol,
+            ticks_history: safe_symbol,
             subscribe: 1,
             end: 'latest',
             count: 1000,
@@ -271,12 +273,12 @@ export default class TicksService {
                     if (style === 'ticks') {
                         const ticks = historyToTicks(r.history);
 
-                        this.updateTicksAndCallListeners(symbol, ticks);
+                        this.updateTicksAndCallListeners(safe_symbol, ticks);
                         resolve(ticks);
                     } else {
                         const candles = parseCandles(r.candles);
 
-                        this.updateCandlesAndCallListeners([symbol, Number(granularity)], candles);
+                        this.updateCandlesAndCallListeners([safe_symbol, Number(granularity)], candles);
 
                         resolve(candles);
                     }
@@ -291,33 +293,28 @@ export default class TicksService {
     }
 
     forget = () => {
-        return new Promise((resolve, reject) => {
-            if (api_base?.api) {
-                api_base.api
-                    .forgetAll('ticks')
-                    .then(() => {
-                        resolve();
-                    })
-                    .catch(reject);
-            } else {
-                resolve();
-            }
-        });
+        const tick_subscriptions = this.subscriptions.get('tick');
+        const ids = tick_subscriptions ? Array.from(new Set(tick_subscriptions.values())) : [];
+        if (api_base?.api) {
+            Promise.all(ids.map(id => api_base.api.forget(id).catch(() => undefined))).catch(() => undefined);
+        }
+        this.subscriptions = this.subscriptions.delete('tick');
+        return Promise.resolve();
     };
 
     forgetCandleSubscription = () => {
-        return new Promise((resolve, reject) => {
-            if (api_base?.api) {
-                api_base.api
-                    .forgetAll('candles')
-                    .then(() => {
-                        resolve();
-                    })
-                    .catch(reject);
-            } else {
-                resolve();
-            }
-        });
+        const ohlc_subscriptions = this.subscriptions.get('ohlc');
+        const ids = [];
+        if (ohlc_subscriptions) {
+            ohlc_subscriptions.forEach(submarket => submarket.forEach(id => ids.push(id)));
+        }
+        if (api_base?.api) {
+            Promise.all(Array.from(new Set(ids)).map(id => api_base.api.forget(id).catch(() => undefined))).catch(
+                () => undefined
+            );
+        }
+        this.subscriptions = this.subscriptions.delete('ohlc');
+        return Promise.resolve();
     };
 
     unsubscribeFromTicksService() {
