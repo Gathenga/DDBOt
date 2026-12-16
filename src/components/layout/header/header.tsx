@@ -56,7 +56,7 @@ const AppHeader = observer(({ isAuthenticating }: TAppHeaderProps) => {
             return;
         }
 
-        // Resolve the Promise once. useTMB() caches the result, so this does not
+        // Resolve the Promise once. useTMB caches the result, so this does not
         // start a new Firebase request on each render.
         let is_cancelled = false;
         isTmbEnabled()
