@@ -1,8 +1,8 @@
 import React from 'react';
 import { observer } from 'mobx-react-lite';
-import MarketSelect from '@/pages/trading-tools/components/market-select';
-import { useApiBase } from '@/hooks/useApiBase';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
+import { useApiBase } from '@/hooks/useApiBase';
+import MarketSelect from '@/pages/trading-tools/components/market-select';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import type { TLiveTickStatus } from '@/utils/live-ticks';
 import { useLiveTicks } from './analysis-api';
@@ -16,6 +16,7 @@ import {
 } from './analysis-utils';
 import DigitScanner from './digit-scanner';
 import SignalScanner from './signal-scanner';
+import SignalTradePanel from './signal-trade-panel';
 import SmartScan from './smart-scan';
 import './analysis-centre.scss';
 
@@ -352,6 +353,7 @@ const AnalysisCentre = observer(() => {
                         Deriv did not send the market list. Check the connection. Analysis needs real ticks.
                     </p>
                 )}
+                {(tab === 'scan' || tab === 'signal') && <SignalTradePanel />}
                 {tab === 'circles' && <DCircles markets={markets} />}
                 {tab === 'scan' && <SmartScan markets={markets} />}
                 {tab === 'signal' && <SignalScanner markets={markets} />}

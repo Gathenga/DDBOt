@@ -508,3 +508,301 @@
         }
     }
 }
+
+/* Minimal Davies Trading Hub landing page. */
+.tab__dashboard--landing {
+    display: block;
+    width: 100%;
+    height: var(--tab-content-height);
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: var(--general-main-1);
+    scrollbar-gutter: stable;
+
+    @include mobile-or-tablet-screen {
+        height: var(--tab-content-height-mobile);
+    }
+
+    .davies-landing {
+        display: flex;
+        flex-direction: column;
+        gap: 2.4rem;
+        width: 100%;
+        max-width: 108rem;
+        margin: 0 auto;
+        padding: 3.2rem 2rem 7rem;
+        color: var(--text-general);
+
+        @include mobile-or-tablet-screen {
+            gap: 1.8rem;
+            padding: 1.8rem 1.2rem 6rem;
+        }
+    }
+
+    .davies-landing__hero {
+        display: flex;
+        flex-direction: column;
+        gap: 0.7rem;
+        padding: 2.6rem 2.8rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 2rem;
+        background:
+            radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--brand-secondary, #10b981) 18%, transparent), transparent 46%),
+            var(--general-section-1);
+        box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 8%);
+
+        @include mobile-or-tablet-screen {
+            padding: 1.8rem 1.6rem;
+            border-radius: 1.6rem;
+        }
+
+        h2 {
+            margin: 0;
+            font-size: 2.8rem;
+            line-height: 1.2;
+            color: var(--text-prominent);
+
+            @include mobile-screen {
+                font-size: 2.1rem;
+            }
+        }
+
+        p {
+            margin: 0;
+            max-width: 62rem;
+            font-size: 1.35rem;
+            line-height: 1.55;
+            color: var(--text-less-prominent);
+        }
+    }
+
+    .davies-landing__eyebrow {
+        font-size: 1.05rem;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--brand-secondary, #10b981);
+    }
+
+    .davies-landing__workspace {
+        display: flex;
+        flex-direction: column;
+        gap: 1.6rem;
+    }
+
+    .davies-landing__tiles {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        align-items: stretch;
+        gap: 1.6rem;
+        padding: 0;
+        text-align: start;
+
+        @include mobile-or-tablet-screen {
+            grid-template-columns: 1fr;
+            gap: 1.2rem;
+        }
+    }
+
+    .davies-import {
+        border-radius: 1.8rem;
+
+        &.is-dragging .davies-import__button {
+            border-color: var(--brand-secondary, #10b981);
+            background: color-mix(in srgb, var(--brand-secondary, #10b981) 12%, var(--general-section-1));
+        }
+
+        &.is-busy .davies-import__button {
+            opacity: 0.75;
+            cursor: progress;
+        }
+    }
+
+    .davies-import__input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+        border: 0;
+    }
+
+    .davies-import__button {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.8rem;
+        width: 100%;
+        height: 100%;
+        min-height: 22rem;
+        padding: 2.4rem 1.6rem;
+        border: 2px dashed color-mix(in srgb, var(--brand-secondary, #10b981) 55%, var(--border-normal));
+        border-radius: 1.8rem;
+        background:
+            radial-gradient(circle at 50% 0%, color-mix(in srgb, var(--brand-secondary, #10b981) 12%, transparent), transparent 60%),
+            var(--general-section-1);
+        color: var(--text-general);
+        font-family: inherit;
+        text-align: center;
+        cursor: pointer;
+        transition:
+            border-color 0.2s ease,
+            background 0.2s ease,
+            transform 0.2s ease;
+
+        &:hover:not(:disabled),
+        &:focus-visible {
+            border-color: var(--brand-secondary, #10b981);
+            transform: translateY(-0.15rem);
+            outline: none;
+        }
+
+        strong {
+            font-size: 2rem;
+            font-weight: 800;
+            color: var(--text-prominent);
+        }
+
+        > span:last-child {
+            max-width: 34rem;
+            font-size: 1.2rem;
+            line-height: 1.5;
+            color: var(--text-less-prominent);
+        }
+
+        @include mobile-or-tablet-screen {
+            min-height: 17rem;
+            padding: 1.8rem 1.2rem;
+
+            strong {
+                font-size: 1.7rem;
+            }
+        }
+    }
+
+    .davies-import__icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 5.6rem;
+        height: 5.6rem;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #10b981, #0ea5a5);
+        color: #fff;
+        font-size: 2.8rem;
+        font-weight: 700;
+        line-height: 1;
+        box-shadow: 0 0.8rem 2rem rgb(16 185 129 / 30%);
+    }
+
+    .davies-landing__actions {
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+    }
+
+    .davies-action {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0.5rem;
+        padding: 1.6rem 1.8rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.6rem;
+        background: var(--general-section-1);
+        color: var(--text-general);
+        font-family: inherit;
+        text-align: start;
+        cursor: pointer;
+        transition:
+            border-color 0.2s ease,
+            transform 0.2s ease,
+            box-shadow 0.2s ease;
+
+        &:hover,
+        &:focus-visible {
+            border-color: color-mix(in srgb, var(--brand-secondary, #10b981) 50%, var(--border-normal));
+            transform: translateY(-0.15rem);
+            box-shadow: 0 0.8rem 2rem rgb(0 0 0 / 10%);
+            outline: none;
+        }
+
+        strong {
+            font-size: 1.35rem;
+            color: var(--text-prominent);
+        }
+
+        span {
+            font-size: 1.1rem;
+            line-height: 1.45;
+            color: var(--text-less-prominent);
+        }
+
+        &--small {
+            flex: 0 0 auto;
+            padding: 0.7rem 1.2rem;
+            border-radius: 0.9rem;
+            background: var(--brand-secondary, #10b981);
+            border-color: transparent;
+            color: #fff;
+
+            strong,
+            span {
+                color: #fff;
+            }
+        }
+    }
+
+    .davies-landing__status {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.8rem 1.4rem;
+        padding: 1.1rem 1.4rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.2rem;
+        background: var(--general-section-1);
+        font-size: 1.2rem;
+        line-height: 1.45;
+        color: var(--text-prominent);
+
+        &.is-success {
+            border-color: rgb(16 185 129 / 45%);
+            background: rgb(16 185 129 / 10%);
+        }
+
+        &.is-error {
+            border-color: rgb(239 68 68 / 45%);
+            background: rgb(239 68 68 / 10%);
+        }
+    }
+
+    .davies-landing__recent {
+        padding: 1.6rem 1.8rem;
+        border: 1px solid var(--border-normal);
+        border-radius: 1.8rem;
+        background: var(--general-section-1);
+
+        @include mobile-or-tablet-screen {
+            padding: 1.2rem;
+        }
+
+        h3 {
+            margin: 0 0 0.8rem;
+            font-size: 1.4rem;
+            color: var(--text-prominent);
+        }
+
+        .bot-list__container {
+            margin: 0;
+            width: 100%;
+        }
+    }
+}

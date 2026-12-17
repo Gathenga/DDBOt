@@ -15,7 +15,8 @@ import {
 } from './signal-engine';
 import SignalPerformancePanel from './signal-performance-panel';
 import SignalTradeModal from './signal-trade-modal';
-import { type TScanRuntimeStatus,useSignalEngine } from './use-signal-engine';
+import { useDirectSignalTrade } from './use-direct-signal-trade';
+import { type TScanRuntimeStatus, useSignalEngine } from './use-signal-engine';
 
 const STATUS_LABEL: Record<TScanRuntimeStatus, string> = {
     idle: 'READY',
@@ -86,6 +87,7 @@ const SmartScan = ({ markets }: TSmartScanProps) => {
         min_confidence,
         contracts: contracts.length ? contracts : undefined,
     });
+    const direct = useDirectSignalTrade();
 
     const strong_count = engine.active_signals.filter(
         signal => signal.strength === 'STRONG' || signal.strength === 'VERY STRONG'
@@ -292,7 +294,9 @@ const SmartScan = ({ markets }: TSmartScanProps) => {
                     <SignalCard
                         key={`${signal.id}-${signal.generated_at}`}
                         signal={signal}
-                        on_trade={setSelectedSignal}
+                        on_execute={direct.execute}
+                        on_inspect={setSelectedSignal}
+                        is_executing={direct.running && direct.executing_signal_id === signal.id}
                     />
                 ))}
             </div>
@@ -305,7 +309,7 @@ const SmartScan = ({ markets }: TSmartScanProps) => {
                             <SignalCard
                                 key={`${signal.id}-${signal.generated_at}-${signal.status}`}
                                 signal={signal}
-                                on_trade={setSelectedSignal}
+                                on_inspect={setSelectedSignal}
                                 show_actions={false}
                             />
                         ))}

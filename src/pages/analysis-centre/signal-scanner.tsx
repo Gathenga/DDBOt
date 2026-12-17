@@ -20,7 +20,8 @@ import {
 } from './signal-engine';
 import SignalPerformancePanel from './signal-performance-panel';
 import SignalTradeModal from './signal-trade-modal';
-import { type TScanRuntimeStatus,useSignalEngine } from './use-signal-engine';
+import { useDirectSignalTrade } from './use-direct-signal-trade';
+import { type TScanRuntimeStatus, useSignalEngine } from './use-signal-engine';
 
 const STATUS_LABEL: Record<TScanRuntimeStatus, string> = {
     idle: 'READY',
@@ -85,6 +86,7 @@ const SignalScanner = ({ markets }: TSignalScannerProps) => {
         min_confidence,
         contracts: scan_contracts.length ? scan_contracts : undefined,
     });
+    const direct = useDirectSignalTrade();
 
     const passes = React.useCallback(
         (signal: TSignal) => {
@@ -447,7 +449,9 @@ const SignalScanner = ({ markets }: TSignalScannerProps) => {
                     <SignalCard
                         key={`${signal.id}-${signal.generated_at}`}
                         signal={signal}
-                        on_trade={setSelectedSignal}
+                        on_execute={direct.execute}
+                        on_inspect={setSelectedSignal}
+                        is_executing={direct.running && direct.executing_signal_id === signal.id}
                     />
                 ))}
             </div>
