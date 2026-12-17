@@ -1,3 +1,5 @@
+@import './themes';
+
 /* ==========================================================================
    DAVIES TRADING HUB — design system and theme engine
    --------------------------------------------------------------------------
@@ -62,7 +64,7 @@ body[data-davies-theme='dark'] {
     --glass-shadow: 0 20px 50px rgb(0 0 0 / 38%);
 }
 
-body[data-davies-theme='light'] {
+body[data-davies-mode='light'] {
     --app-bg:
         radial-gradient(60% 55% at 10% 0%, rgb(var(--nav-accent-rgb) / 10%), transparent 70%),
         radial-gradient(50% 45% at 92% 8%, #dfe7ff 0%, transparent 70%),
@@ -242,7 +244,7 @@ body[data-davies-motion='on'] {
     animation: appearance-float 48s linear infinite alternate;
 }
 
-[data-davies-theme='light'] .appearance-bg__particles {
+[data-davies-mode='light'] .appearance-bg__particles {
     opacity: 0.25;
     filter: invert(1);
 }
@@ -562,7 +564,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     max-height: min(88vh, 90rem);
     border-radius: var(--app-panel-radius);
     border: 1px solid rgb(var(--nav-accent-rgb) / 30%);
-    background: rgb(14 18 27 / 92%);
+    background: var(--overlay-inside-dialog, rgb(14 18 27 / 92%));
     color: #e8eef8;
     box-shadow:
         0 30px 80px rgb(0 0 0 / 55%),
@@ -570,7 +572,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     overflow: hidden;
 }
 
-[data-davies-theme='light'] .appearance-panel {
+[data-davies-mode='light'] .appearance-panel {
     background: rgb(255 255 255 / 96%);
     color: #17202e;
     border-color: rgb(15 23 42 / 12%);
@@ -585,7 +587,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     border-bottom: 1px solid rgb(255 255 255 / 8%);
 }
 
-[data-davies-theme='light'] .appearance-panel__header {
+[data-davies-mode='light'] .appearance-panel__header {
     border-bottom-color: rgb(15 23 42 / 8%);
 }
 
@@ -686,7 +688,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
         background-color 0.2s ease;
 }
 
-[data-davies-theme='light'] .appearance-theme {
+[data-davies-mode='light'] .appearance-theme {
     border-color: rgb(15 23 42 / 10%);
     background: rgb(15 23 42 / 2%);
 }
@@ -709,30 +711,16 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     border-radius: 9px;
     overflow: hidden;
     border: 1px solid rgb(255 255 255 / 12%);
-}
-
-.appearance-theme__preview[data-preview='dark'] {
-    background: linear-gradient(160deg, #15181f, #07080b 70%);
-}
-
-.appearance-theme__preview[data-preview='light'] {
-    background: linear-gradient(160deg, #ffffff, #e9edf4 70%);
-    border-color: rgb(15 23 42 / 12%);
-}
-
-.appearance-theme__preview[data-preview='glass-neon'] {
     background:
-        radial-gradient(70% 90% at 0% 0%, rgb(47 129 255 / 65%), transparent 70%),
-        linear-gradient(160deg, #0b1424, #04060c 70%);
-    box-shadow: inset 0 0 0 1px rgb(80 200 255 / 55%);
+        radial-gradient(75% 90% at 0% 0%, color-mix(in srgb, var(--preview-accent, #10b981) 62%, transparent), transparent 72%),
+        linear-gradient(160deg, color-mix(in srgb, var(--preview-bg, #06110d) 88%, #fff 0%), var(--preview-bg, #06110d));
+    border-color: color-mix(in srgb, var(--preview-accent, #10b981) 40%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--preview-accent, #10b981) 26%, transparent);
 }
 
-.appearance-theme__preview[data-preview='glass-full'] {
-    background:
-        radial-gradient(70% 90% at 90% 0%, rgb(168 120 255 / 55%), transparent 70%),
-        radial-gradient(60% 80% at 0% 100%, rgb(0 200 255 / 40%), transparent 70%),
-        linear-gradient(160deg, #1a1f2c, #080a12 70%);
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 26%);
+.appearance-theme__preview[data-mode='light'] {
+    border-color: rgb(15 23 42 / 14%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--preview-accent, #059669) 24%, transparent);
 }
 
 .appearance-theme__preview-bar {
@@ -740,7 +728,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     inset: 0.5rem 0.5rem auto;
     height: 0.8rem;
     border-radius: 3px;
-    background: rgb(255 255 255 / 22%);
+    background: color-mix(in srgb, var(--preview-accent, #10b981) 55%, rgb(255 255 255 / 22%));
 }
 
 .appearance-theme__preview-card {
@@ -758,12 +746,12 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     right: 2.4rem;
 }
 
-.appearance-theme__preview[data-preview='light'] .appearance-theme__preview-bar {
-    background: rgb(15 23 42 / 18%);
+.appearance-theme__preview[data-mode='light'] .appearance-theme__preview-bar {
+    background: color-mix(in srgb, var(--preview-accent, #059669) 45%, rgb(15 23 42 / 12%));
 }
 
-.appearance-theme__preview[data-preview='light'] .appearance-theme__preview-card {
-    background: rgb(15 23 42 / 10%);
+.appearance-theme__preview[data-mode='light'] .appearance-theme__preview-card {
+    background: rgb(15 23 42 / 11%);
 }
 
 .appearance-theme__text {
@@ -793,7 +781,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     border: 1px solid rgb(255 255 255 / 8%);
 }
 
-[data-davies-theme='light'] .appearance-segmented {
+[data-davies-mode='light'] .appearance-segmented {
     background: rgb(15 23 42 / 4%);
     border-color: rgb(15 23 42 / 8%);
 }
@@ -839,7 +827,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     background: rgb(255 255 255 / 3%);
 }
 
-[data-davies-theme='light'] .appearance-panel__row {
+[data-davies-mode='light'] .appearance-panel__row {
     border-color: rgb(15 23 42 / 8%);
     background: rgb(15 23 42 / 2%);
 }
@@ -914,7 +902,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
         background-color 0.2s ease;
 }
 
-[data-davies-theme='light'] .appearance-accent {
+[data-davies-mode='light'] .appearance-accent {
     border-color: rgb(15 23 42 / 12%);
 }
 
@@ -1013,7 +1001,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     border-top: 1px solid rgb(255 255 255 / 8%);
 }
 
-[data-davies-theme='light'] .appearance-panel__footer {
+[data-davies-mode='light'] .appearance-panel__footer {
     border-top-color: rgb(15 23 42 / 8%);
 }
 
@@ -1032,7 +1020,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     color: inherit;
 }
 
-[data-davies-theme='light'] .appearance-panel__reset {
+[data-davies-mode='light'] .appearance-panel__reset {
     border-color: rgb(15 23 42 / 16%);
 }
 

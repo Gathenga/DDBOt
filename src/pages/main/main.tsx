@@ -7,8 +7,6 @@ import DesktopWrapper from '@/components/shared_ui/desktop-wrapper';
 import Dialog from '@/components/shared_ui/dialog';
 import MobileWrapper from '@/components/shared_ui/mobile-wrapper';
 import Tabs from '@/components/shared_ui/tabs/tabs';
-import Chats from '../chats';
-import TradingJournal from '../trading-journal';
 import TradingViewModal from '@/components/trading-view-chart/trading-view-modal';
 import { DBOT_TABS, TAB_IDS } from '@/constants/bot-contents';
 import { api_base, updateWorkspaceName } from '@/external/bot-skeleton';
@@ -36,6 +34,8 @@ import RunStrategy from '../dashboard/run-strategy';
 import './main.scss';
 
 const ChartCentre = lazy(() => import('../chart/chart-centre'));
+const TradingJournal = lazy(() => import('../trading-journal'));
+const Chats = lazy(() => import('../chats'));
 const Tutorial = lazy(() => import('../tutorials'));
 const FreeBots = lazy(() => import('../free-bots'));
 const AnalysisTool = lazy(() => import('../analysis-centre'));
@@ -101,6 +101,7 @@ const AppWrapper = observer(() => {
     React.useEffect(() => {
         const el_dashboard = document.getElementById('id-dbot-dashboard');
         const el_tutorial = document.getElementById('id-tutorials');
+        if (!el_dashboard || !el_tutorial || typeof window.IntersectionObserver === 'undefined') return;
 
         const observer_dashboard = new window.IntersectionObserver(
             ([entry]) => {
@@ -131,7 +132,11 @@ const AppWrapper = observer(() => {
         );
         observer_dashboard.observe(el_dashboard);
         observer_tutorial.observe(el_tutorial);
-    });
+        return () => {
+            observer_dashboard.disconnect();
+            observer_tutorial.disconnect();
+        };
+    }, []);
 
     React.useEffect(() => {
         if (connectionStatus !== CONNECTION_STATUS.OPENED) {
@@ -485,7 +490,13 @@ const AppWrapper = observer(() => {
                                 id='id-trading-journal'
                             >
                                 <div className='trading-journal-wrapper'>
-                                    <TradingJournal />
+                                    <Suspense
+                                        fallback={
+                                            <ChunkLoader message={localize('Please wait, loading journal...')} />
+                                        }
+                                    >
+                                        <TradingJournal />
+                                    </Suspense>
                                 </div>
                             </div>
                             <div
@@ -502,7 +513,13 @@ const AppWrapper = observer(() => {
                                 id='id-chats'
                             >
                                 <div className='chats-wrapper'>
-                                    <Chats />
+                                    <Suspense
+                                        fallback={
+                                            <ChunkLoader message={localize('Please wait, loading chats...')} />
+                                        }
+                                    >
+                                        <Chats />
+                                    </Suspense>
                                 </div>
                             </div>
                         </Tabs>

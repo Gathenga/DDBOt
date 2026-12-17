@@ -29,7 +29,7 @@ type TClientInformation = {
 };
 const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ children }) => {
     const currentDomain = useMemo(() => '.' + window.location.hostname.split('.').slice(-2).join('.'), []);
-    const { isAuthorizing, isAuthorized, connectionStatus, accountList, activeLoginid } = useApiBase();
+    const { isAuthorizing, isAuthorized, connectionStatus, accountList, activeLoginid, authData } = useApiBase();
 
     const appInitialization = useRef(false);
     const accountInitialization = useRef(false);
@@ -73,12 +73,16 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
     }, [activeAccount?.loginid, client?.all_accounts_balance]);
 
     useEffect(() => {
-        if (client && activeAccount) {
-            client?.setLoginId(activeLoginid);
-            client?.setAccountList(accountList);
-            client?.setIsLoggedIn(true);
+        if (!client) return;
+        const resolved_list = accountList?.length ? accountList : authData?.account_list ?? [];
+        const resolved_id = activeLoginid || authData?.loginid || resolved_list[0]?.loginid || '';
+        const resolved_account = activeAccount ?? resolved_list.find(account => account.loginid === resolved_id);
+        if (resolved_account || (isAuthorized && resolved_id)) {
+            if (resolved_list.length) client.setAccountList(resolved_list);
+            if (resolved_id) client.setLoginId(resolved_id);
+            if (!client.is_logged_in) client.setIsLoggedIn(true);
         }
-    }, [accountList, activeAccount, activeLoginid, client]);
+    }, [accountList, activeAccount, activeLoginid, authData, isAuthorized, client]);
 
     // The OAuth account list and its real balances come from the REST API.
     // Seed the store so all screens show the active account's real values.

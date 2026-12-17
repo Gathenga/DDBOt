@@ -14,6 +14,7 @@ import Endpoint from '@/pages/endpoint';
 import { initJournalCapture } from '@/pages/trading-journal/journal-capture';
 import { useInvalidTokenHandler } from '@/hooks/useInvalidTokenHandler';
 import { getOAuthConfig } from '@/utils/oauth-config';
+import { playUiSound } from '@/utils/trade-sounds';
 import { TAuthData } from '@/types/api-types';
 import { initializeI18n, localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
@@ -78,6 +79,23 @@ function App() {
     React.useEffect(() => {
         // One journal capture for the app. It reuses the existing Deriv socket.
         initJournalCapture();
+    }, []);
+
+    React.useEffect(() => {
+        // Optional interface sounds. They start only after a real user click.
+        const on_click = (event: MouseEvent) => {
+            const target = event.target as Element | null;
+            if (!target || typeof target.closest !== 'function') return;
+            const control = target.closest(
+                'button, .platform-nav__item, .dc-tabs__item, [role="tab"], a.dc-tabs__item'
+            ) as HTMLButtonElement | null;
+            if (!control) return;
+            if ((control as HTMLButtonElement).disabled) return;
+            if (control.closest('[data-sound="off"]')) return;
+            playUiSound();
+        };
+        document.addEventListener('click', on_click, true);
+        return () => document.removeEventListener('click', on_click, true);
     }, []);
 
     React.useEffect(() => {

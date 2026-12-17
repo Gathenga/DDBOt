@@ -7,6 +7,7 @@ import DBotStore from '../../../dbot-store';
 import {
     excludeOptionFromContextMenu,
     modifyContextMenu,
+    refreshTradeDefinitionOptions,
     runGroupedEvents,
     runIrreversibleEvents,
     setCurrency,
@@ -384,8 +385,19 @@ window.Blockly.Blocks.trade_definition_tradeoptions = {
             });
         } else {
             contracts_for.getDurations(this.selected_symbol, this.selected_trade_type).then(durations => {
+                const is_unavailable = !durations.length || durations[0].unit === 'na';
                 // Keep duration in memory so we can later reference them for validation
-                this.durations = durations;
+                this.durations = is_unavailable ? [] : durations;
+
+                if (is_unavailable && !this.duration_retry_done) {
+                    // Deriv may still be sending the contract list. Try once more
+                    // after a short pause and refresh the other option fields too.
+                    this.duration_retry_done = true;
+                    setTimeout(() => {
+                        if (!this.workspace) return;
+                        refreshTradeDefinitionOptions(this.workspace);
+                    }, 1500);
+                }
 
                 const duration_field_dropdown = this.getField('DURATIONTYPE_LIST');
                 const duration_input = this.getInput('DURATION');
@@ -577,6 +589,11 @@ window.Blockly.Blocks.trade_definition_tradeoptions = {
                 }
 
                 const duration = this.durations.find(d => d.unit === this.selected_duration);
+
+                if (!duration || duration.unit === 'na' || !Number.isFinite(duration.min) || !Number.isFinite(duration.max)) {
+                    this.error_message = localize('Duration options are not loaded for this market. Wait a moment and try again.');
+                    return true;
+                }
 
                 if (duration) {
                     const { min, max } = duration;

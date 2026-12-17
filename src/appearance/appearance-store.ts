@@ -1,25 +1,49 @@
 /**
  * Central appearance store for DAVIES TRADING HUB.
  *
- * This is the single place that owns theme choice, normal/glass interface,
- * navigation accent, glow intensity and background animation. It layers on
- * top of the existing DBot CSS variables instead of replacing them, so every
+ * This is the single place that owns theme choice, light/dark mode, normal /
+ * glass interface, navigation accent, glow intensity and background animation.
+ * It sets theme tokens on top of the existing DBot CSS variables so every
  * existing page keeps its own styles.
  */
 
 export const APPEARANCE_STORAGE_KEY = 'davies-appearance';
 
-export const THEMES = ['dark', 'light', 'glass-neon', 'glass-full'] as const;
+export const THEMES = [
+    'emerald',
+    'rubellite',
+    'topaz',
+    'amethyst',
+    'peridot',
+    'tourmaline',
+    'onyx',
+    'diamond',
+] as const;
 export type ThemeName = (typeof THEMES)[number];
+
+export const THEME_META: Record<ThemeName, { name: string; description: string }> = {
+    emerald: { name: 'Emerald', description: 'Deep green with fresh emerald light.' },
+    rubellite: { name: 'Rubellite', description: 'Dark ruby red with warm rose glow.' },
+    topaz: { name: 'Topaz', description: 'Golden amber with rich topaz highlights.' },
+    amethyst: { name: 'Amethyst', description: 'Royal violet with crystal purple light.' },
+    peridot: { name: 'Peridot', description: 'Olive lime with bright peridot accents.' },
+    tourmaline: { name: 'Tourmaline', description: 'Sea teal with cool tourmaline shine.' },
+    onyx: { name: 'Onyx', description: 'Pure monochrome black and silver.' },
+    diamond: { name: 'Diamond', description: 'Clear ice white with blue crystal light.' },
+};
+
+export const MODES = ['dark', 'light'] as const;
+export type ThemeMode = (typeof MODES)[number];
 
 export const INTERFACE_MODES = ['normal', 'glass'] as const;
 export type InterfaceMode = (typeof INTERFACE_MODES)[number];
 
-export const ACCENTS = ['neon-blue', 'cyan', 'purple', 'emerald', 'gold', 'red'] as const;
+export const ACCENTS = ['auto', 'cyan', 'purple', 'emerald', 'gold', 'red'] as const;
 export type AccentName = (typeof ACCENTS)[number];
 
 export interface AppearanceSettings {
     theme: ThemeName;
+    mode: ThemeMode;
     interface_mode: InterfaceMode;
     animations: boolean;
     accent: AccentName;
@@ -27,14 +51,16 @@ export interface AppearanceSettings {
 }
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
-    theme: 'dark',
+    theme: 'emerald',
+    mode: 'dark',
     interface_mode: 'normal',
     animations: true,
-    accent: 'neon-blue',
+    accent: 'auto',
     glow: 60,
 };
 
 const isTheme = (value: unknown): value is ThemeName => THEMES.includes(value as ThemeName);
+const isMode = (value: unknown): value is ThemeMode => MODES.includes(value as ThemeMode);
 const isInterfaceMode = (value: unknown): value is InterfaceMode =>
     INTERFACE_MODES.includes(value as InterfaceMode);
 const isAccent = (value: unknown): value is AccentName => ACCENTS.includes(value as AccentName);
@@ -45,15 +71,34 @@ const clampGlow = (value: unknown) => {
     return Math.min(100, Math.max(0, Math.round(number_value)));
 };
 
+/** Old theme names from earlier versions still load as one of the jewel themes. */
+const LEGACY_THEMES: Record<string, { theme: ThemeName; mode: ThemeMode; interface_mode?: InterfaceMode }> = {
+    dark: { theme: 'onyx', mode: 'dark' },
+    light: { theme: 'diamond', mode: 'light' },
+    'glass-neon': { theme: 'tourmaline', mode: 'dark', interface_mode: 'glass' },
+    'glass-full': { theme: 'amethyst', mode: 'dark', interface_mode: 'glass' },
+};
+
 /** Convert any stored/partial value into a safe, complete settings object. */
 export const normalizeAppearance = (value: unknown): AppearanceSettings => {
-    const source = (value && typeof value === 'object' ? value : {}) as Partial<AppearanceSettings>;
+    const source = (value && typeof value === 'object' ? value : {}) as Partial<AppearanceSettings> & {
+        theme?: string;
+    };
+
+    const legacy = typeof source.theme === 'string' ? LEGACY_THEMES[source.theme] : undefined;
+    const theme: ThemeName = isTheme(source.theme)
+        ? source.theme
+        : legacy?.theme ?? DEFAULT_APPEARANCE.theme;
+    const mode: ThemeMode = isMode(source.mode)
+        ? source.mode
+        : legacy?.mode ?? DEFAULT_APPEARANCE.mode;
 
     return {
-        theme: isTheme(source.theme) ? source.theme : DEFAULT_APPEARANCE.theme,
+        theme,
+        mode,
         interface_mode: isInterfaceMode(source.interface_mode)
             ? source.interface_mode
-            : DEFAULT_APPEARANCE.interface_mode,
+            : legacy?.interface_mode ?? DEFAULT_APPEARANCE.interface_mode,
         animations: typeof source.animations === 'boolean' ? source.animations : DEFAULT_APPEARANCE.animations,
         accent: isAccent(source.accent) ? source.accent : DEFAULT_APPEARANCE.accent,
         glow: clampGlow(source.glow),
@@ -87,19 +132,20 @@ export const saveAppearance = (settings: AppearanceSettings) => {
 /**
  * Apply the settings to the document.
  *
- * Themes 1 and 2 reuse the existing `theme--dark` / `theme--light` body
- * classes, so all current pages keep working. Themes 3 and 4 add the
- * `theme--glass` class and their own data attributes.
+ * Every theme uses the existing `theme--dark` / `theme--light` body classes,
+ * so all current pages keep working. The jewel palette is selected by
+ * `data-davies-theme` together with `data-davies-mode`.
  */
 export const applyAppearance = (settings: AppearanceSettings) => {
     if (typeof document === 'undefined') return;
 
     const root = document.documentElement;
     const body = document.body;
-    const is_dark = settings.theme !== 'light';
-    const is_glass = settings.interface_mode === 'glass' || settings.theme.startsWith('glass');
+    const is_dark = settings.mode !== 'light';
+    const is_glass = settings.interface_mode === 'glass';
 
     root.dataset.daviesTheme = settings.theme;
+    root.dataset.daviesMode = settings.mode;
     root.dataset.daviesInterface = settings.interface_mode;
     root.dataset.daviesAccent = settings.accent;
     root.dataset.daviesMotion = settings.animations ? 'on' : 'off';
@@ -107,6 +153,7 @@ export const applyAppearance = (settings: AppearanceSettings) => {
 
     if (body) {
         body.dataset.daviesTheme = settings.theme;
+        body.dataset.daviesMode = settings.mode;
         body.dataset.daviesInterface = settings.interface_mode;
         body.dataset.daviesAccent = settings.accent;
         body.dataset.daviesMotion = settings.animations ? 'on' : 'off';

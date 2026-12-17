@@ -124,11 +124,7 @@
 }
 
 body[data-davies-interface='glass'] .cc-card,
-body[data-davies-theme='glass-neon'] .cc-card,
-body[data-davies-theme='glass-full'] .cc-card,
-body[data-davies-interface='glass'] .command-centre__header,
-body[data-davies-theme='glass-neon'] .command-centre__header,
-body[data-davies-theme='glass-full'] .command-centre__header {
+body[data-davies-interface='glass'] .command-centre__header {
     background-color: var(--glass-surface, var(--general-main-1));
     border-color: var(--glass-border, var(--border-normal));
     box-shadow: var(--glass-shadow, 0 6px 22px rgb(0 0 0 / 6%));

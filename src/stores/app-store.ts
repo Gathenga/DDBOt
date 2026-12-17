@@ -24,6 +24,7 @@ export default class AppStore {
     disposeSwitchAccountListener: unknown;
     disposeLandingCompanyChangeReaction: unknown;
     disposeResidenceChangeReaction: unknown;
+    disposeSymbolsListener: (() => void) | null = null;
 
     constructor(root_store: RootStore, core: RootStore['core']) {
         makeObservable(this, {
@@ -181,6 +182,16 @@ export default class AppStore {
         blockly_store.setContainerSize();
         blockly_store.setLoading(false);
 
+        // The active symbol list can arrive after the workspace. Refresh the
+        // Market / Trade Type / Contract Type / Duration fields when it does.
+        this.disposeSymbolsListener = () => undefined;
+        const refresh_on_symbols = () => {
+            window.setTimeout(() => this.refreshBotOptions(), 60);
+        };
+        window.addEventListener('davies:active-symbols-updated', refresh_on_symbols);
+        this.disposeSymbolsListener = () => window.removeEventListener('davies:active-symbols-updated', refresh_on_symbols);
+        this.refreshBotOptions();
+
         this.registerCurrencyReaction.call(this);
         this.registerOnAccountSwitch.call(this);
         this.registerLandingCompanyChangeReaction.call(this);
@@ -223,6 +234,9 @@ export default class AppStore {
         if (typeof this.disposeResidenceChangeReaction === 'function') {
             this.disposeResidenceChangeReaction();
         }
+        if (typeof this.disposeSymbolsListener === 'function') {
+            this.disposeSymbolsListener();
+        }
 
         window.removeEventListener('click', this.onClickOutsideBlockly);
 
@@ -235,6 +249,25 @@ export default class AppStore {
 
         if (this.timer) clearInterval(this.timer);
         performance.clearMeasures();
+    };
+
+    /**
+     * Fill the Bot Builder dropdowns from the live Deriv contract data.
+     * It never invents a market or a duration: if Deriv has not answered yet,
+     * the fields stay empty and refresh again on the next answer.
+     */
+    refreshBotOptions = () => {
+        const active_symbols = ApiHelpers?.instance?.active_symbols;
+        const contracts_for = ApiHelpers?.instance?.contracts_for;
+        if (!active_symbols || !contracts_for || !window.Blockly?.derivWorkspace) return;
+        active_symbols
+            .retrieveActiveSymbols(true)
+            .then(() => {
+                if (!window.Blockly?.derivWorkspace) return;
+                contracts_for.disposeCache();
+                refreshTradeDefinitionOptions();
+            })
+            .catch(() => undefined);
     };
 
     registerCurrencyReaction = () => {

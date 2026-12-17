@@ -559,6 +559,13 @@ class APIBase {
                 this.pip_sizes = pip_sizes as Record<string, number>;
                 this.toggleRunButton(false);
                 this.active_symbols = active_symbols;
+                try {
+                    window.dispatchEvent(
+                        new CustomEvent('davies:active-symbols-updated', { detail: { count: active_symbols.length } })
+                    );
+                } catch {
+                    // CustomEvent can be blocked in some test environments.
+                }
                 return active_symbols || error;
             }
         );

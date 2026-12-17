@@ -5,7 +5,7 @@ import { isSafari, mobileOSDetect, standalone_routes } from '@/components/shared
 import { redirectToSignUp } from '@/components/shared';
 import { contract_stages, TContractStage } from '@/constants/contract-stage';
 import { run_panel } from '@/constants/run-panel';
-import { ErrorTypes, MessageTypes, observer, unrecoverable_errors } from '@/external/bot-skeleton';
+import { api_base, ErrorTypes, MessageTypes, observer, unrecoverable_errors } from '@/external/bot-skeleton';
 import { getSelectedTradeType } from '@/external/bot-skeleton/scratch/utils';
 // import { journalError, switch_account_notification } from '@/utils/bot-notifications';
 import GTM from '@/utils/gtm';
@@ -189,6 +189,23 @@ export default class RunPanelStore {
         const is_ios = mobileOSDetect() === 'iOS';
         this.dbot.saveRecentWorkspace();
         this.dbot.unHighlightAllBlocks();
+        // The trade engine and the header must read the same session. If the
+        // verified Options API connection is live but the UI store has not
+        // caught up yet, sync the store now instead of asking for a new login.
+        if (!client.is_logged_in && api_base.is_authorized) {
+            const auth = (api_base.account_info ?? {}) as {
+                loginid?: string;
+                account_list?: Array<Record<string, unknown>>;
+            };
+            const resolved_id = auth.loginid || api_base.account_id || '';
+            if (resolved_id) {
+                if (Array.isArray(auth.account_list) && auth.account_list.length) {
+                    client.setAccountList(auth.account_list as never);
+                }
+                client.setLoginId(resolved_id);
+                client.setIsLoggedIn(true);
+            }
+        }
         if (!client.is_logged_in) {
             this.showLoginDialog();
             return;

@@ -268,6 +268,11 @@ const TradingJournal = () => {
     };
 
     const is_empty = data.trades.length === 0 && data.sessions.length === 0;
+    const masked_loginid = loginid
+        ? loginid.length > 6
+            ? `${loginid.slice(0, 3)}${'•'.repeat(Math.max(3, loginid.length - 5))}${loginid.slice(-2)}`
+            : loginid
+        : '—';
 
     return (
         <div className='trading-journal'>
@@ -302,6 +307,27 @@ const TradingJournal = () => {
                         <strong>{account === 'guest' ? localize('Guest (this browser)') : account}</strong>
                     </div>
                 </AccountStrip>
+
+                <section className='tj-overview' aria-label={localize('Account overview')}>
+                    <div className='tj-overview__fact'>
+                        <span>{localize('Account')}</span>
+                        <strong>{masked_loginid}</strong>
+                    </div>
+                    <div className='tj-overview__fact'>
+                        <span>{localize('Native balance')}</span>
+                        <strong>{is_logged_in ? formatMoney(balance, currency) : '—'}</strong>
+                    </div>
+                    <div className='tj-overview__fact'>
+                        <span>{localize('Connection')}</span>
+                        <strong>{connection.label}</strong>
+                    </div>
+                    <div className='tj-overview__fact'>
+                        <span>{localize('Journal status')}</span>
+                        <strong>
+                            {data.trades.length} {localize('trades')} · {data.sessions.length} {localize('sessions')}
+                        </strong>
+                    </div>
+                </section>
 
                 {!is_logged_in && (
                     <Alert tone='info' title={localize('Guest journal')}>

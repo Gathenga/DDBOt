@@ -20,6 +20,7 @@ import useThemeSwitcher from '@/hooks/useThemeSwitcher';
 import useTrackjs from '@/hooks/useTrackjs';
 import initDatadog from '@/utils/datadog';
 import initHotjar from '@/utils/hotjar';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import { setSmartChartsPublicPath } from '@deriv/deriv-charts';
 import { ThemeProvider } from '@deriv-com/quill-ui';
 import { localize } from '@deriv-com/translations';
@@ -344,7 +345,7 @@ const AppContent = observer(() => {
             if (!initial_load_finished.current) {
                 setIsLoading(true);
             }
-            if (!client.is_logged_in) {
+            if (!client.is_logged_in || !getOAuthConfig().is_legacy_app) {
                 changeActiveSymbolLoadingState();
             }
         }
@@ -353,14 +354,17 @@ const AppContent = observer(() => {
 
     // use is_landing_company_loaded to know got details of accounts to identify should show an error or not
     React.useEffect(() => {
-        if (client.is_logged_in && client.is_landing_company_loaded && is_api_initialized) {
+        // The new Options API does not send landing_company data, so a signed-in
+        // Options session must still load the active symbols for the Bot Builder.
+        const options_ready = !getOAuthConfig().is_legacy_app && client.is_logged_in;
+        if (is_api_initialized && (options_ready || (client.is_logged_in && client.is_landing_company_loaded))) {
             if (!initial_load_finished.current) {
                 setIsLoading(true);
             }
             changeActiveSymbolLoadingState();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [client.is_landing_company_loaded, is_api_initialized, client.loginid]);
+    }, [client.is_landing_company_loaded, is_api_initialized, client.loginid, client.is_logged_in]);
 
     useEffect(() => {
         initDatadog(true);

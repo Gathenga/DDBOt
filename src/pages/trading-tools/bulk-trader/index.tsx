@@ -80,6 +80,7 @@ const BulkTrader = () => {
     const [is_busy, setBusy] = React.useState(false);
     const [is_stopping, setStopping] = React.useState(false);
     const [action_error, setActionError] = React.useState('');
+    const [show_rows, setShowRows] = React.useState(false);
     const stop_ref = React.useRef(false);
     const guard = React.useRef(new PurchaseGuard());
 
@@ -156,6 +157,20 @@ const BulkTrader = () => {
         if (!Number.isFinite(value)) return;
         setTrades(previous => setBulkTradeCount(previous, value));
         clearRunState();
+    };
+
+    const shared = trades[0];
+
+    const applyToAll = (patch: Partial<TInstrument>) => {
+        if (is_locked) return;
+        setTrades(previous => previous.map(trade => ({ ...trade, ...patch })));
+        clearRunState();
+    };
+
+    const changeSharedContractType = (contract_type: string) => {
+        const units = getDurationUnits(contract_type);
+        const duration_unit = shared && units.includes(shared.duration_unit) ? shared.duration_unit : units[0];
+        applyToAll({ contract_type, duration_unit });
     };
 
     const validateOnly = () => {
@@ -384,6 +399,78 @@ const BulkTrader = () => {
                 )}
             </section>
 
+            <section className='tt-card tt-batch' aria-label={localize('Batch configuration')}>
+                <header className='tt-card__head'>
+                    <h3>
+                        {localize('Batch configuration')} ({trades.length}{' '}
+                        {trades.length === 1 ? localize('trade') : localize('trades')})
+                    </h3>
+                    <StatusPill tone='muted'>{localize('One setup for every trade')}</StatusPill>
+                </header>
+                <p className='tt-note'>
+                    {localize(
+                        'Choose one market, one contract type, one prediction and one stake. Every trade in this batch uses this same configuration. Open "Customise each trade" only if you want to change a single trade.'
+                    )}
+                </p>
+                {shared && (
+                    <div className='tt-form tt-form--bulk'>
+                        <Field label={localize('Market')} htmlFor='bulk-shared-market'>
+                            <MarketSelect
+                                id='bulk-shared-market'
+                                markets={markets}
+                                value={shared.symbol}
+                                disabled={is_locked}
+                                onChange={symbol => applyToAll({ symbol })}
+                            />
+                        </Field>
+                        <Field label={localize('Contract type')} htmlFor='bulk-shared-contract'>
+                            <ContractSelect
+                                id='bulk-shared-contract'
+                                value={shared.contract_type}
+                                disabled={is_locked}
+                                onChange={changeSharedContractType}
+                            />
+                        </Field>
+                        <Field label={localize('Stake')} htmlFor='bulk-shared-stake'>
+                            <StakeInput
+                                id='bulk-shared-stake'
+                                value={shared.stake}
+                                currency={currency}
+                                disabled={is_locked}
+                                onChange={stake => applyToAll({ stake })}
+                            />
+                        </Field>
+                        <Field label={localize('Duration')} htmlFor='bulk-shared-duration'>
+                            <DurationInput
+                                id='bulk-shared-duration'
+                                contract_type={shared.contract_type}
+                                duration={shared.duration}
+                                unit={shared.duration_unit}
+                                disabled={is_locked}
+                                onDurationChange={duration => applyToAll({ duration })}
+                                onUnitChange={duration_unit => applyToAll({ duration_unit })}
+                            />
+                        </Field>
+                        {needsPrediction(shared.contract_type) ? (
+                            <Field label={localize('Last digit')} htmlFor='bulk-shared-prediction'>
+                                <PredictionInput
+                                    id='bulk-shared-prediction'
+                                    value={shared.prediction}
+                                    disabled={is_locked}
+                                    onChange={prediction => applyToAll({ prediction })}
+                                />
+                            </Field>
+                        ) : (
+                            <div className='tt-bulk__spacer' aria-hidden='true' />
+                        )}
+                    </div>
+                )}
+                <p className='tt-note'>
+                    {localize('Total intended stake')}: {formatMoney(summary.total_stake, currency)} ·{' '}
+                    {localize('Trades')}: {trades.length}
+                </p>
+            </section>
+
             <section className='tt-card' aria-label={localize('Trade configurations')}>
                 <header className='tt-card__head'>
                     <h3>
@@ -404,6 +491,16 @@ const BulkTrader = () => {
                                 onChange={event => changeTradeCount(event.target.value)}
                             />
                         </label>
+                        {trades.length > 1 && (
+                            <button
+                                type='button'
+                                className='tt-button'
+                                aria-pressed={show_rows}
+                                onClick={() => setShowRows(value => !value)}
+                            >
+                                {show_rows ? localize('Hide per-trade edits') : localize('Customise each trade')}
+                            </button>
+                        )}
                         <button type='button' className='tt-button' onClick={addTrade} disabled={is_locked || trades.length >= MAX_BULK_TRADES}>
                             {localize('Add trade')}
                         </button>
@@ -435,6 +532,7 @@ const BulkTrader = () => {
                                     <StatusPill tone={ITEM_TONES[status]}>{ITEM_LABELS[status]}</StatusPill>
                                 </div>
 
+                                {show_rows && (
                                 <div className='tt-form tt-form--bulk'>
                                     <Field label={localize('Market')} htmlFor={`bulk-market-${trade.id}`}>
                                         <MarketSelect
@@ -486,6 +584,8 @@ const BulkTrader = () => {
                                         <div className='tt-bulk__spacer' aria-hidden='true' />
                                     )}
                                 </div>
+
+                                )}
 
                                 <div className='tt-bulk__meta'>
                                     <span>

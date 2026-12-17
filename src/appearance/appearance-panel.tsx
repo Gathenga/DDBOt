@@ -1,16 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DISPLAY_CURRENCIES, useDisplayCurrency } from '@/utils/display-currency';
-import { getSoundSettings, playTradeSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
+import { getSoundSettings, playTradeSound, playUiSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
 import { getOAuthConfig } from '@/utils/oauth-config';
-import { AccentName, InterfaceMode, ThemeName } from './appearance-store';
+import { AccentName, InterfaceMode, THEMES, THEME_META, ThemeName, ThemeMode } from './appearance-store';
 import useAppearance from './use-appearance';
 import './appearance.scss';
 
-const THEME_OPTIONS: { id: ThemeName; name: string; description: string }[] = [
-    { id: 'dark', name: 'Dark', description: 'Premium black and deep charcoal.' },
-    { id: 'light', name: 'Light', description: 'Clean white and silver.' },
-    { id: 'glass-neon', name: 'Glass Neon', description: 'Frosted glass with neon blue edges.' },
-    { id: 'glass-full', name: 'Full Glass', description: 'Soft glass on every panel.' },
+const THEME_OPTIONS: { id: ThemeName; name: string; description: string }[] = THEMES.map(id => ({
+    id,
+    ...THEME_META[id],
+}));
+
+const THEME_PREVIEW: Record<ThemeName, { accent: string; dark: string; light: string }> = {
+    emerald: { accent: '#10b981', dark: '#06110d', light: '#f3faf6' },
+    rubellite: { accent: '#f0507a', dark: '#12060b', light: '#fdf4f6' },
+    topaz: { accent: '#f5a524', dark: '#110c04', light: '#fdf9f0' },
+    amethyst: { accent: '#a855f7', dark: '#0d0715', light: '#f8f4fd' },
+    peridot: { accent: '#8bc34a', dark: '#0a1005', light: '#f7fbf0' },
+    tourmaline: { accent: '#14b8a6', dark: '#04100f', light: '#f1fbf9' },
+    onyx: { accent: '#d4d9e0', dark: '#050506', light: '#f6f7f9' },
+    diamond: { accent: '#7dd3fc', dark: '#070c13', light: '#f4f8fd' },
+};
+
+const MODE_OPTIONS: { id: ThemeMode; name: string; description: string }[] = [
+    { id: 'dark', name: 'Dark', description: 'Low light for long trading sessions.' },
+    { id: 'light', name: 'Light', description: 'Bright panels with dark text.' },
 ];
 
 const INTERFACE_OPTIONS: { id: InterfaceMode; name: string; description: string }[] = [
@@ -19,7 +33,7 @@ const INTERFACE_OPTIONS: { id: InterfaceMode; name: string; description: string 
 ];
 
 const ACCENT_OPTIONS: { id: AccentName; name: string; color: string }[] = [
-    { id: 'neon-blue', name: 'Neon blue', color: '#2f81ff' },
+    { id: 'auto', name: 'Follow theme', color: 'var(--theme-accent)' },
     { id: 'cyan', name: 'Cyan', color: '#22d3ee' },
     { id: 'purple', name: 'Purple', color: '#a855f7' },
     { id: 'emerald', name: 'Emerald', color: '#10b981' },
@@ -47,7 +61,7 @@ const CloseIcon = () => (
 );
 
 const AppearancePanel = () => {
-    const { settings, setTheme, setInterfaceMode, setAnimations, setAccent, setGlow, reset } = useAppearance();
+    const { settings, setTheme, update, setInterfaceMode, setAnimations, setAccent, setGlow, reset } = useAppearance();
     const { currency: display_currency, setCurrency: setDisplayCurrency, rates, loading: rates_loading, error: rates_error } =
         useDisplayCurrency();
     const [sound, setSound] = useState<TSoundSettings>(() => getSoundSettings());
@@ -136,10 +150,34 @@ const AppearancePanel = () => {
 
                         <div className='appearance-panel__body'>
                             <fieldset className='appearance-panel__group'>
+                                <legend className='appearance-panel__legend'>Mode</legend>
+                                <div className='appearance-segmented' role='group' aria-label='Light or dark mode'>
+                                    {MODE_OPTIONS.map(option => (
+                                        <button
+                                            key={option.id}
+                                            type='button'
+                                            className='appearance-segmented__button'
+                                            aria-pressed={settings.mode === option.id}
+                                            data-selected={settings.mode === option.id}
+                                            onClick={() => update({ mode: option.id })}
+                                        >
+                                            <span className='appearance-segmented__name'>{option.name}</span>
+                                            <span className='appearance-segmented__description'>{option.description}</span>
+                                        </button>
+                                    ))}
+                                </div>
+                            </fieldset>
+
+                            <fieldset className='appearance-panel__group'>
                                 <legend className='appearance-panel__legend'>Theme</legend>
                                 <div className='appearance-panel__themes'>
                                     {THEME_OPTIONS.map(option => {
                                         const is_selected = settings.theme === option.id;
+                                        const preview = THEME_PREVIEW[option.id];
+                                        const preview_style = {
+                                            '--preview-accent': preview.accent,
+                                            '--preview-bg': settings.mode === 'dark' ? preview.dark : preview.light,
+                                        } as React.CSSProperties;
                                         return (
                                             <button
                                                 key={option.id}
@@ -152,6 +190,8 @@ const AppearancePanel = () => {
                                                 <span
                                                     className='appearance-theme__preview'
                                                     data-preview={option.id}
+                                                    data-mode={settings.mode}
+                                                    style={preview_style}
                                                     aria-hidden='true'
                                                 >
                                                     <span className='appearance-theme__preview-bar' />
@@ -220,6 +260,26 @@ const AppearancePanel = () => {
                                 <legend className='appearance-panel__legend'>Sound effects</legend>
                                 <div className='appearance-panel__row'>
                                     <div>
+                                        <span className='appearance-panel__row-title'>Interface sounds</span>
+                                        <span className='appearance-panel__row-note'>
+                                            A soft click on navigation and buttons. It plays only after you interact
+                                            with the page.
+                                        </span>
+                                    </div>
+                                    <button
+                                        type='button'
+                                        role='switch'
+                                        className='appearance-switch'
+                                        aria-checked={sound.ui_enabled}
+                                        aria-label='Interface sounds'
+                                        data-on={sound.ui_enabled}
+                                        onClick={() => updateSound({ ui_enabled: !sound.ui_enabled })}
+                                    >
+                                        <span className='appearance-switch__knob' />
+                                    </button>
+                                </div>
+                                <div className='appearance-panel__row'>
+                                    <div>
                                         <span className='appearance-panel__row-title'>Trade sounds</span>
                                         <span className='appearance-panel__row-note'>
                                             A short sound for a purchase, a win and a loss. It plays only after Deriv
@@ -239,7 +299,7 @@ const AppearancePanel = () => {
                                     </button>
                                 </div>
                                 <label className='appearance-panel__legend' htmlFor='appearance-volume'>
-                                    Volume: {Math.round(sound.volume * 100)}%
+                                    Master volume: {Math.round(sound.volume * 100)}%
                                 </label>
                                 <input
                                     id='appearance-volume'
@@ -254,8 +314,11 @@ const AppearancePanel = () => {
                                 <button
                                     type='button'
                                     className='appearance-panel__reset'
-                                    onClick={() => playTradeSound('win')}
-                                    disabled={!sound.enabled}
+                                    onClick={() => {
+                                        playUiSound(true);
+                                        playTradeSound('win');
+                                    }}
+                                    disabled={!sound.enabled && !sound.ui_enabled}
                                 >
                                     Play a test sound
                                 </button>

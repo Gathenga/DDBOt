@@ -225,6 +225,12 @@ export const load = async ({
                 workspace.clearUndo();
                 workspace.current_strategy_id = strategy_id || window.Blockly.utils.idGenerator.genUid();
                 await saveWorkspaceToRecent(xml, from);
+                // Fill the market, trade type and duration fields from live
+                // Deriv data after the saved values have been restored.
+                setTimeout(() => {
+                    window.Blockly.Events.setGroup(false);
+                    refreshTradeDefinitionOptions(workspace);
+                }, 0);
             }
         }
 

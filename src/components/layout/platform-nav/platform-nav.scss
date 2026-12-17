@@ -246,11 +246,7 @@
 }
 
 body[data-davies-interface='glass'] .platform-nav,
-body[data-davies-theme='glass-neon'] .platform-nav,
-body[data-davies-theme='glass-full'] .platform-nav,
-body[data-davies-interface='glass'] .platform-nav__drawer,
-body[data-davies-theme='glass-neon'] .platform-nav__drawer,
-body[data-davies-theme='glass-full'] .platform-nav__drawer {
+body[data-davies-interface='glass'] .platform-nav__drawer {
     background: var(--glass-surface-soft, var(--general-main-1));
     border-color: var(--glass-border, var(--border-normal));
     backdrop-filter: blur(var(--glass-blur, 16px)) saturate(130%);

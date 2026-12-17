@@ -1,6 +1,8 @@
 import React from 'react';
 import { observer } from 'mobx-react-lite';
 import MarketSelect from '@/pages/trading-tools/components/market-select';
+import { useApiBase } from '@/hooks/useApiBase';
+import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import type { TLiveTickStatus } from '@/utils/live-ticks';
 import { useLiveTicks } from './analysis-api';
@@ -40,58 +42,97 @@ const LiveStatus = ({ status, title }: { status: TLiveTickStatus; title?: string
     </span>
 );
 
-const DIGIT_COLORS = [
-    '#ff5b64',
-    '#ff8a3d',
-    '#ffb02e',
-    '#f2d14e',
-    '#8bd450',
-    '#22d3a6',
-    '#20c7d9',
-    '#3d8bfd',
-    '#7c5cff',
-    '#d65cff',
-];
+type TRankTone = 'green' | 'blue' | 'red' | 'yellow' | 'purple' | 'neutral';
+
+type TDigitRank = {
+    tone: TRankTone;
+    label: string;
+};
+
+/**
+ * Five ranked digits, always by real frequency:
+ * green = most, blue = second most, purple = third most,
+ * yellow = second least, red = least. The other five stay neutral.
+ */
+export const rankDigits = (counts: number[]): Record<number, TDigitRank> => {
+    const ranks: Record<number, TDigitRank> = {};
+    counts.forEach((_, digit) => {
+        ranks[digit] = { tone: 'neutral', label: 'Neutral' };
+    });
+    if (!counts.some(count => count > 0)) return ranks;
+
+    const order = counts
+        .map((count, digit) => ({ digit, count }))
+        .sort((a, b) => b.count - a.count || a.digit - b.digit);
+
+    const special: Array<{ index: number; tone: TRankTone; label: string }> = [
+        { index: 0, tone: 'green', label: 'Most frequent' },
+        { index: 1, tone: 'blue', label: '2nd most frequent' },
+        { index: 2, tone: 'purple', label: '3rd most frequent' },
+        { index: 8, tone: 'yellow', label: '2nd least frequent' },
+        { index: 9, tone: 'red', label: 'Least frequent' },
+    ];
+    special.forEach(entry => {
+        const item = order[entry.index];
+        if (item) ranks[item.digit] = { tone: entry.tone, label: entry.label };
+    });
+    return ranks;
+};
+
+const RANK_COLORS: Record<TRankTone, string> = {
+    green: '#22c55e',
+    blue: '#3b82f6',
+    red: '#ef4444',
+    yellow: '#eab308',
+    purple: '#a855f7',
+    neutral: 'var(--text-less-prominent)',
+};
 
 const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
-    const max_count = Math.max(...stats.counts);
-    const min_count = Math.min(...stats.counts);
+    const ranks = React.useMemo(() => rankDigits(stats.counts), [stats.counts]);
 
     return (
-        <div className='ac-circles' role='list' aria-label='Digit frequency circles from recent ticks'>
-            {stats.counts.map((count, digit) => {
-                const pct = stats.percentages[digit];
-                const is_leading = stats.sample_size > 0 && count === max_count;
-                const is_trailing = stats.sample_size > 0 && count === min_count && !is_leading;
-                const is_last = stats.last_digit === digit;
-                const tone = is_leading ? 'leading' : is_trailing ? 'trailing' : 'neutral';
-                const tone_label = is_leading ? 'Leading' : is_trailing ? 'Least' : 'Neutral';
-                const style = {
-                    '--digit-color': DIGIT_COLORS[digit],
-                    '--digit-pct': pct,
-                } as React.CSSProperties;
+        <>
+            <div className='ac-circles' role='list' aria-label='Digit frequency circles from recent ticks'>
+                {stats.counts.map((count, digit) => {
+                    const pct = stats.percentages[digit];
+                    const rank = ranks[digit] ?? { tone: 'neutral', label: 'Neutral' };
+                    const is_last = stats.last_digit === digit;
+                    const is_ranked = rank.tone !== 'neutral';
+                    const style = {
+                        '--digit-color': RANK_COLORS[rank.tone],
+                        '--digit-pct': pct,
+                    } as React.CSSProperties;
 
-                return (
-                    <div
-                        key={`${digit}-${count}`}
-                        className={`ac-circle ac-circle--${tone}${is_last ? ' is-last' : ''}`}
-                        role='listitem'
-                        aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks, ${tone_label.toLowerCase()}${is_last ? ', last digit' : ''}`}
-                        style={style}
-                    >
-                        <div className='ac-circle__ring'>
-                            <div className='ac-circle__core'>
-                                <span className='ac-circle__digit'>{digit}</span>
-                                <span className='ac-circle__pct'>{pct.toFixed(1)}%</span>
+                    return (
+                        <div
+                            key={digit}
+                            className={`ac-circle ac-circle--rank-${rank.tone}${is_ranked ? ' is-ranked' : ''}${is_last ? ' is-last' : ''}`}
+                            role='listitem'
+                            aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} occurrences, ${rank.label.toLowerCase()}${is_last ? ', last digit' : ''}`}
+                            style={style}
+                        >
+                            <div className='ac-circle__ring'>
+                                <div className='ac-circle__core'>
+                                    <span className='ac-circle__digit'>{digit}</span>
+                                    <span className='ac-circle__pct'>{pct.toFixed(1)}%</span>
+                                </div>
+                                {is_last && <span className='ac-circle__tick' aria-hidden='true' />}
                             </div>
-                            {is_last && <span className='ac-circle__tick' aria-hidden='true' />}
+                            <span className='ac-circle__count'>{count} ticks</span>
+                            <span className={`ac-circle__tone ac-circle__tone--${rank.tone}`}>{rank.label}</span>
                         </div>
-                        <span className='ac-circle__count'>{count} ticks</span>
-                        <span className={`ac-circle__tone ac-circle__tone--${tone}`}>{tone_label}</span>
-                    </div>
-                );
-            })}
-        </div>
+                    );
+                })}
+            </div>
+            <div className='ac-rank-legend' aria-label='Ranking colours'>
+                <span><i className='is-green' aria-hidden='true' />Most frequent</span>
+                <span><i className='is-blue' aria-hidden='true' />2nd most frequent</span>
+                <span><i className='is-purple' aria-hidden='true' />3rd most frequent</span>
+                <span><i className='is-yellow' aria-hidden='true' />2nd least frequent</span>
+                <span><i className='is-red' aria-hidden='true' />Least frequent</span>
+            </div>
+        </>
     );
 };
 
@@ -176,6 +217,7 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                             <span className='ac-dcircles-head__eyebrow'>Selected market</span>
                             <h3>{selected?.name ?? symbol}</h3>
                             <span className='ac-dcircles-head__symbol'>{symbol}</span>
+                            <span className='ac-dcircles-head__symbol'>{window_size} tick window</span>
                         </div>
                         <div className='ac-dcircles-head__live'>
                             <LiveStatus status={connection_status} title={subscription_error || undefined} />
@@ -265,15 +307,29 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
 
 const AnalysisCentre = observer(() => {
     const { markets } = useTradingSession();
+    const { connectionStatus } = useApiBase();
     const [tab, setTab] = React.useState<TTab>('circles');
     const [scanner_open, setScannerOpen] = React.useState(false);
+    const live_status: TLiveTickStatus =
+        connectionStatus === CONNECTION_STATUS.OPENED
+            ? 'live'
+            : connectionStatus === CONNECTION_STATUS.CLOSED
+              ? 'reconnecting'
+              : 'connecting';
 
     return (
         <div className='analysis-centre'>
             <header className='ac-head'>
-                <div>
+                <div className='ac-head__titles'>
                     <h2>Analysis Centre</h2>
                     <p>Real tick analysis, honest evidence and clear limits. No fake signals.</p>
+                </div>
+                <div className='ac-head__meta'>
+                    <LiveStatus status={live_status} title='Deriv market data connection' />
+                    <span className='ac-head__market'>
+                        {markets.length ? `${markets.length} markets ready` : 'Market list loading'}
+                    </span>
+                    <span className='ac-head__market'>{TABS.length} analysis tools</span>
                 </div>
                 <nav className='ac-tabs' aria-label='Analysis tools'>
                     {TABS.map(item => (

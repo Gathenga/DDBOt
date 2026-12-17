@@ -63,7 +63,7 @@ const Chart = observer(({ show_digits_stats }: { show_digits_stats: boolean }) =
         position: ui.is_chart_layout_default ? 'bottom' : 'left',
         // The chart library supports two canvases: dark and light.
         // Glass themes use the dark canvas and keep their glass frame around it.
-        theme: appearance.theme === 'light' ? 'light' : 'dark',
+        theme: appearance.mode === 'light' ? 'light' : 'dark',
     };
     useEffect(() => {
         // Safari browser detection

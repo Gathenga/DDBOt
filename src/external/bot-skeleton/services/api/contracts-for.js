@@ -197,15 +197,24 @@ export default class ContractsFor {
             }
 
             this.retrieving_contracts_for[symbol] = new PendingPromise();
-            const response = await api_base.api.send({ contracts_for: symbol });
-
-            if (response.error) {
+            let response;
+            try {
+                response = await api_base.api.send({ contracts_for: symbol });
+            } catch (error) {
+                this.retrieving_contracts_for[symbol].resolve();
+                delete this.retrieving_contracts_for[symbol];
                 return [];
             }
 
-            const {
-                contracts_for: { available: contracts },
-            } = response;
+            if (!response || response.error || !response.contracts_for) {
+                this.retrieving_contracts_for[symbol].resolve();
+                delete this.retrieving_contracts_for[symbol];
+                return [];
+            }
+
+            const contracts = Array.isArray(response.contracts_for)
+                ? response.contracts_for
+                : response.contracts_for.available || [];
 
             // We don't offer forward-starting contracts in bot.
             const filtered_contracts = contracts.filter(c => c.start_type !== 'forward');
@@ -289,16 +298,21 @@ export default class ContractsFor {
             const end_index = getDurationIndex(
                 contract.max_contract_duration === '1d' && convert_day_to_hours ? '24h' : contract.max_contract_duration
             );
+            if (start_index === -1 || end_index === -1 || end_index < start_index) {
+                return;
+            }
 
             DEFAULT_DURATION_DROPDOWN_OPTIONS.slice(start_index, end_index + 1).forEach((default_duration, index) => {
                 const is_existing_duration = durations.findIndex(d => d.unit === default_duration[1]) !== -1;
+                const max = convertDuration(contract.max_contract_duration, default_duration[1]);
+                const min = index === 0 ? parseInt(contract.min_contract_duration.replace(/\D/g, ''), 10) : 1;
 
-                if (!is_existing_duration) {
+                if (!is_existing_duration && Number.isFinite(min) && Number.isFinite(max) && max > 0) {
                     durations.push({
                         display: default_duration[0],
                         unit: default_duration[1],
-                        min: index === 0 ? parseInt(contract.min_contract_duration.replace(/\D/g, '')) : 1,
-                        max: convertDuration(contract.max_contract_duration, default_duration[1]),
+                        min,
+                        max,
                     });
                 }
             });
@@ -313,12 +327,39 @@ export default class ContractsFor {
             }
         }
 
-        if (durations.length === 0) {
+        // Some Options API contract records do not include duration limits.
+        // Use the standard Deriv limits for the expiry types that are offered
+        // instead of an empty list. The limits are checked by Deriv on purchase.
+        if (durations.length === 0 && contracts_for_category.length > 0) {
+            const expiry_types = new Set(contracts_for_category.map(contract => contract.expiry_type));
+            if (expiry_types.has('tick')) {
+                durations.push({ display: config().DEFAULT_DURATION_DROPDOWN_OPTIONS[0][0], unit: 't', min: 1, max: 10 });
+            }
+            if (expiry_types.has('intraday')) {
+                durations.push({ display: config().DEFAULT_DURATION_DROPDOWN_OPTIONS[2][0], unit: 'm', min: 1, max: 1440 });
+                durations.push({ display: config().DEFAULT_DURATION_DROPDOWN_OPTIONS[3][0], unit: 'h', min: 1, max: 24 });
+            }
+            if (expiry_types.has('daily')) {
+                durations.push({ display: config().DEFAULT_DURATION_DROPDOWN_OPTIONS[4][0], unit: 'd', min: 1, max: 365 });
+            }
+        }
+
+        const usable_durations = durations.filter(
+            duration =>
+                duration.unit !== 'na' &&
+                Number.isFinite(duration.min) &&
+                Number.isFinite(duration.max) &&
+                duration.min >= 0 &&
+                duration.max > 0 &&
+                duration.max >= duration.min
+        );
+
+        if (usable_durations.length === 0) {
             return NOT_AVAILABLE_DURATIONS;
         }
 
         // Maintain order based on duration unit
-        return durations.sort((a, b) => getDurationIndex(a.unit) - getDurationIndex(b.unit));
+        return usable_durations.sort((a, b) => getDurationIndex(a.unit) - getDurationIndex(b.unit));
     }
 
     async getPredictionRange(symbol, trade_type) {

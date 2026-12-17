@@ -120,7 +120,7 @@
     }
 }
 
-:is(body[data-davies-theme='glass-neon'], body[data-davies-theme='glass-full']) {
+:is(body[data-davies-interface='glass']) {
     .chats-card {
         background: rgb(255 255 255 / 4%);
         border-color: rgb(255 255 255 / 10%);

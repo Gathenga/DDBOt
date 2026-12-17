@@ -12,8 +12,14 @@ describe('trade sound settings', () => {
 
     it('saves the enabled flag and the volume', () => {
         setSoundSettings({ enabled: false, volume: 0.3 });
-        expect(getSoundSettings()).toEqual({ enabled: false, volume: 0.3 });
+        expect(getSoundSettings()).toMatchObject({ enabled: false, volume: 0.3, ui_enabled: true });
         expect(window.localStorage.getItem(SOUND_KEY)).toContain('"enabled":false');
+    });
+
+    it('saves the interface sound flag', () => {
+        setSoundSettings({ ui_enabled: false });
+        expect(getSoundSettings().ui_enabled).toBe(false);
+        expect(getSoundSettings().enabled).toBe(true);
     });
 
     it('clamps the volume', () => {

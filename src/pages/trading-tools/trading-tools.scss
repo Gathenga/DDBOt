@@ -927,7 +927,7 @@
 }
 
 /* Glass themes get a soft translucent card surface. */
-:is(body[data-davies-theme='glass-neon'], body[data-davies-theme='glass-full']) {
+:is(body[data-davies-interface='glass']) {
     .tt-card,
     .tt-account,
     .tt-dialog__panel {
@@ -949,8 +949,8 @@
     }
 }
 
-body[data-davies-theme='light'] .tt-card,
-body[data-davies-theme='light'] .tt-account {
+body[data-davies-mode='light'] .tt-card,
+body[data-davies-mode='light'] .tt-account {
     box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
 }
 

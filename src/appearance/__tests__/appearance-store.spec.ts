@@ -1,6 +1,7 @@
 import {
     APPEARANCE_STORAGE_KEY,
     DEFAULT_APPEARANCE,
+    THEMES,
     applyAppearance,
     getAppearanceSnapshot,
     loadAppearance,
@@ -20,14 +21,37 @@ describe('appearance store', () => {
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
     });
 
+    it('has the eight jewel themes', () => {
+        expect(THEMES).toEqual([
+            'emerald',
+            'rubellite',
+            'topaz',
+            'amethyst',
+            'peridot',
+            'tourmaline',
+            'onyx',
+            'diamond',
+        ]);
+    });
+
     it('ignores bad stored data', () => {
         window.localStorage.setItem(APPEARANCE_STORAGE_KEY, 'not json');
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
         window.localStorage.setItem(
             APPEARANCE_STORAGE_KEY,
-            JSON.stringify({ theme: 'pink', accent: 'pink', glow: 'x', animations: 'yes' })
+            JSON.stringify({ theme: 'pink', accent: 'pink', mode: 'sepia', glow: 'x', animations: 'yes' })
         );
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
+    });
+
+    it('loads legacy theme names as a jewel theme', () => {
+        expect(normalizeAppearance({ theme: 'dark' })).toMatchObject({ theme: 'onyx', mode: 'dark' });
+        expect(normalizeAppearance({ theme: 'light' })).toMatchObject({ theme: 'diamond', mode: 'light' });
+        expect(normalizeAppearance({ theme: 'glass-neon' })).toMatchObject({
+            theme: 'tourmaline',
+            mode: 'dark',
+            interface_mode: 'glass',
+        });
     });
 
     it('normalizes the glow range', () => {
@@ -36,17 +60,21 @@ describe('appearance store', () => {
         expect(normalizeAppearance({ glow: 55 }).glow).toBe(55);
     });
 
-    it('applies and persists each theme', () => {
-        updateAppearance({ theme: 'glass-neon', interface_mode: 'glass' });
+    it('applies and persists each theme and mode', () => {
+        updateAppearance({ theme: 'tourmaline', mode: 'dark', interface_mode: 'glass' });
 
-        expect(document.documentElement.dataset.daviesTheme).toBe('glass-neon');
+        expect(document.documentElement.dataset.daviesTheme).toBe('tourmaline');
+        expect(document.documentElement.dataset.daviesMode).toBe('dark');
+        expect(document.body.dataset.daviesTheme).toBe('tourmaline');
         expect(document.body.classList.contains('theme--dark')).toBe(true);
         expect(document.body.classList.contains('theme--glass')).toBe(true);
-        expect(loadAppearance().theme).toBe('glass-neon');
+        expect(loadAppearance().theme).toBe('tourmaline');
+        expect(loadAppearance().mode).toBe('dark');
 
-        updateAppearance({ theme: 'light' });
+        updateAppearance({ theme: 'diamond', mode: 'light' });
 
-        expect(document.documentElement.dataset.daviesTheme).toBe('light');
+        expect(document.documentElement.dataset.daviesTheme).toBe('diamond');
+        expect(document.documentElement.dataset.daviesMode).toBe('light');
         expect(document.body.classList.contains('theme--light')).toBe(true);
         expect(document.body.classList.contains('theme--dark')).toBe(false);
         expect(window.localStorage.getItem('theme')).toBe('light');
@@ -65,7 +93,7 @@ describe('appearance store', () => {
     });
 
     it('restores the defaults', () => {
-        updateAppearance({ theme: 'glass-full', accent: 'gold', glow: 90 });
+        updateAppearance({ theme: 'amethyst', mode: 'light', accent: 'gold', glow: 90, interface_mode: 'glass' });
         resetAppearance();
 
         expect(getAppearanceSnapshot()).toEqual(DEFAULT_APPEARANCE);
@@ -73,8 +101,9 @@ describe('appearance store', () => {
     });
 
     it('applies a complete settings object', () => {
-        applyAppearance({ ...DEFAULT_APPEARANCE, theme: 'light', interface_mode: 'glass' });
+        applyAppearance({ ...DEFAULT_APPEARANCE, theme: 'topaz', mode: 'light', interface_mode: 'glass' });
         expect(document.documentElement.dataset.daviesInterface).toBe('glass');
+        expect(document.documentElement.dataset.daviesMode).toBe('light');
         expect(document.body.classList.contains('theme--glass')).toBe(true);
     });
 
