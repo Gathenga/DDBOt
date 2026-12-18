@@ -68,6 +68,22 @@ describe('transaction accounting', () => {
         expect(contract.entry_tick).toBe('2308.22');
         expect(contract.exit_tick).toBeUndefined();
         expect(contract.payout).toBe(1.9);
+        expect(contract.settlement_time_display).toBeUndefined();
+    });
+
+    it('does not show a provisional exit spot before the contract is sold', () => {
+        const contract = normaliseContract({
+            ...final_event,
+            status: 'open',
+            is_sold: 0,
+            profit: '-1.00',
+            exit_spot: '2273.38',
+            sell_price: undefined,
+        } as unknown as TContractInfo);
+        expect(contract.is_completed).toBe(false);
+        expect(contract.exit_tick).toBeUndefined();
+        expect(contract.profit).toBe(0);
+        expect(contract.entry_tick).toBe('2308.22');
     });
 
     it('merges partial updates of the same contract and keeps earlier fields', () => {

@@ -1,5 +1,5 @@
 import { action, computed, makeObservable, observable, reaction } from 'mobx';
-import { formatDate, isEnded } from '@/components/shared';
+import { formatDate } from '@/components/shared';
 import { LogTypes } from '@/external/bot-skeleton';
 import { ProposalOpenContract } from '@deriv/api-types';
 import { TPortfolioPosition, TStores } from '@deriv/stores/types';
@@ -76,12 +76,16 @@ const firstValue = (...values: unknown[]): string | number | undefined => {
     return undefined;
 };
 
-/** A contract is settled when Deriv says it is sold or its status is no longer open. */
+/**
+ * A contract is settled only when Deriv says it is sold or its status is
+ * won/lost. Open contracts can already carry is_expired or a live exit spot,
+ * so those fields alone must not mark a contract as settled.
+ */
 export const isContractSettled = (contract: Partial<TContractInfo> | null | undefined): boolean => {
     if (!contract) return false;
     const status = typeof contract.status === 'string' ? contract.status.toLowerCase() : '';
     const sold = contract.is_sold === true || Number(contract.is_sold) === 1;
-    return sold || (!!status && status !== 'open') || isEnded(contract as TContractInfo);
+    return sold || ['won', 'lost', 'sold'].includes(status);
 };
 
 const mergeDefined = (
@@ -126,18 +130,21 @@ export const normaliseContract = (
         merged.entry_spot_display_value,
         merged.entry_spot
     );
-    const exit_tick = firstValue(
-        merged.exit_tick_display_value,
-        merged.exit_tick,
-        merged.exit_spot_display_value,
-        merged.exit_spot
-    );
+    // Show the exit spot and settlement time only after settlement. Deriv can
+    // send a provisional exit spot while the contract still shows is_sold: 0.
+    const exit_tick = settled
+        ? firstValue(merged.exit_tick_display_value, merged.exit_tick, merged.exit_spot_display_value, merged.exit_spot)
+        : undefined;
     const entry_time = formatTimeValue(
         merged.entry_tick_time ?? merged.entry_spot_time ?? merged.purchase_time ?? merged.date_start
     );
-    const exit_time = formatTimeValue(merged.exit_tick_time ?? merged.exit_spot_time ?? merged.sell_time);
+    const exit_time = settled
+        ? formatTimeValue(merged.exit_tick_time ?? merged.exit_spot_time ?? merged.sell_time)
+        : undefined;
     const purchase_time_display = formatTimeValue(merged.purchase_time ?? merged.date_start);
-    const settlement_time_display = formatTimeValue(merged.sell_time ?? merged.exit_spot_time ?? merged.date_settlement);
+    const settlement_time_display = settled
+        ? formatTimeValue(merged.sell_time ?? merged.exit_spot_time ?? merged.date_settlement)
+        : undefined;
     const verdict = typeof merged.status === 'string' ? merged.status.toLowerCase() : '';
 
     return {
@@ -280,15 +287,12 @@ export default class TransactionsStore {
     pushTransaction(data: TContractInfo) {
         const { run_id } = this.root_store.run_panel;
         const current_account = this.core?.client?.loginid as string;
+        // Always work on a new array. Changing the old array in place keeps the
+        // same reference, so the statistics, the panel and session storage do
+        // not see updates after the first event.
+        const current_transactions = [...(this.elements[current_account] ?? [])];
 
-        if (!this.elements[current_account]) {
-            this.elements = {
-                ...this.elements,
-                [current_account]: [],
-            };
-        }
-
-        const same_contract_index = this.elements[current_account]?.findIndex(c => {
+        const same_contract_index = current_transactions.findIndex(c => {
             if (typeof c.data === 'string' || !c.data) return false;
             const same_id =
                 data.contract_id !== undefined &&
@@ -301,17 +305,14 @@ export default class TransactionsStore {
             return c.type === transaction_elements.CONTRACT && (same_id || same_buy);
         });
 
-        const previous =
-            same_contract_index !== undefined && same_contract_index >= 0
-                ? (this.elements[current_account][same_contract_index].data as TContractInfo)
-                : undefined;
+        const previous = same_contract_index >= 0 ? (current_transactions[same_contract_index].data as TContractInfo) : undefined;
         const contract = normaliseContract(data, previous);
         contract.run_id = contract.run_id ?? previous?.run_id ?? run_id;
 
-        if (same_contract_index === undefined || same_contract_index === -1) {
+        if (same_contract_index === -1) {
             // Render a divider if the "run_id" for this contract is different.
-            if (this.elements[current_account]?.length > 0) {
-                const temp_contract = this.elements[current_account]?.[0];
+            if (current_transactions.length > 0) {
+                const temp_contract = current_transactions[0];
                 const is_contract = temp_contract.type === transaction_elements.CONTRACT;
                 const is_new_run =
                     is_contract &&
@@ -319,31 +320,32 @@ export default class TransactionsStore {
                     contract.run_id !== temp_contract?.data?.run_id;
 
                 if (is_new_run) {
-                    this.elements[current_account]?.unshift({
+                    current_transactions.unshift({
                         type: transaction_elements.DIVIDER,
                         data: contract.run_id,
                     });
                 }
             }
 
-            this.elements[current_account]?.unshift({
+            current_transactions.unshift({
                 type: transaction_elements.CONTRACT,
                 data: contract,
             });
         } else {
             // Merge the update into the same contract instead of replacing it.
-            this.elements[current_account]?.splice(same_contract_index, 1, {
+            current_transactions.splice(same_contract_index, 1, {
                 type: transaction_elements.CONTRACT,
                 data: contract,
             });
         }
 
-        this.elements = { ...this.elements }; // force update
+        this.elements = { ...this.elements, [current_account]: current_transactions };
     }
 
     clear() {
-        if (this.elements && this.elements[this.core?.client?.loginid as string]?.length > 0) {
-            this.elements[this.core?.client?.loginid as string] = [];
+        const current_account = this.core?.client?.loginid as string;
+        if (this.elements && this.elements[current_account]?.length > 0) {
+            this.elements = { ...this.elements, [current_account]: [] };
         }
         this.recovered_completed_transactions = this.recovered_completed_transactions?.slice(0, 0);
         this.recovered_transactions = this.recovered_transactions?.slice(0, 0);
