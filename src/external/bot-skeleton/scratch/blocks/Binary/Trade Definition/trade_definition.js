@@ -163,11 +163,14 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.trade_definition = block 
     const { client } = DBotStore.instance;
 
     if (!client || !client.is_logged_in) {
-        throw new Error('Please login');
+        throw new Error(localize('Please login'));
     }
 
     const { loginid } = client;
     const account = client.getToken(loginid);
+    if (!account) {
+        throw new Error(localize('The Deriv session for this account is not authorized. Sign in with Deriv again.'));
+    }
     const market_block = block.getChildByType('trade_definition_market');
     const trade_type_block = block.getChildByType('trade_definition_tradetype');
     const contract_type_block = block.getChildByType('trade_definition_contracttype');

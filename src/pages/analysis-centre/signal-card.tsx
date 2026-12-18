@@ -42,7 +42,7 @@ const SignalCard = ({ signal, on_execute, on_inspect, is_executing = false, show
             role={can_execute ? 'button' : undefined}
             tabIndex={can_execute ? 0 : undefined}
             aria-label={`${signal.market_name} ${signal.contract_label} signal, ${signal.direction}, ${signal.strength}. ${
-                can_execute ? 'Press Enter to execute the trade.' : ''
+                can_execute ? 'Press Enter to open the trade configuration.' : ''
             }`}
             onClick={handleClick}
             onKeyDown={handleKeyDown}
@@ -91,9 +91,9 @@ const SignalCard = ({ signal, on_execute, on_inspect, is_executing = false, show
                 <div className='ac-pcard__cta-row'>
                     <span className='ac-pcard__hint'>
                         {is_executing
-                            ? 'Executing this signal…'
+                            ? 'This signal bot is running…'
                             : is_live
-                              ? 'Click the card to execute this trade'
+                              ? 'Click the card to configure and start the bot'
                               : 'Signal is no longer live'}
                     </span>
                 </div>

@@ -7,18 +7,22 @@ import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import type { TLiveTickStatus } from '@/utils/live-ticks';
 import { useLiveTicks } from './analysis-api';
 import {
+    calculateBarrierStats,
     calculateDigitStats,
-    calculateOverUnder,
     digitsFromPrices,
     formatPercent,
+    recentParity,
     TDigitStats,
     WINDOW_OPTIONS,
 } from './analysis-utils';
 import DigitScanner from './digit-scanner';
+import SignalConfigModal from './signal-config-modal';
 import SignalScanner from './signal-scanner';
 import SignalTradePanel from './signal-trade-panel';
 import SmartScan from './smart-scan';
+import { useDirectSignalTrade } from './use-direct-signal-trade';
 import './analysis-centre.scss';
+import './analysis-additions.scss';
 
 type TTab = 'circles' | 'scan' | 'signal' | 'external';
 
@@ -146,6 +150,7 @@ const preferredAnalysisMarket = (markets: ReturnType<typeof useTradingSession>['
 const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['markets'] }) => {
     const [symbol, setSymbol] = React.useState('');
     const [window_size, setWindow] = React.useState(500);
+    const [barrier, setBarrier] = React.useState(5);
     const { data, loading, error, connection_status, subscription_error, refresh } = useLiveTicks(
         symbol,
         window_size,
@@ -167,10 +172,10 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
 
     const selected = markets.find(item => item.symbol === symbol);
     const last_price = data?.prices.length ? data.prices[data.prices.length - 1].toFixed(data.decimals) : '—';
-    const over_under = React.useMemo(() => {
-        if (!stats) return null;
-        return calculateOverUnder(digits, 4, 6);
-    }, [stats, digits]);
+    const barrier_stats = React.useMemo(() => calculateBarrierStats(digits, barrier), [digits, barrier]);
+    const recent = React.useMemo(() => recentParity(digits, 12), [digits]);
+    const even_pct = stats && stats.sample_size ? (stats.even / stats.sample_size) * 100 : 0;
+    const odd_pct = stats && stats.sample_size ? (stats.odd / stats.sample_size) * 100 : 0;
 
     return (
         <section className='ac-panel'>
@@ -253,52 +258,133 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
 
                     <DigitCircles stats={stats} />
 
-                    <div className='ac-grid'>
-                        <div className='ac-card'>
-                            <h3>Digit summary</h3>
-                            <ul className='ac-list'>
-                                <li>
-                                    Most frequent digit: <strong>{stats.most}</strong> (
-                                    {stats.percentages[stats.most].toFixed(1)}%)
-                                </li>
-                                <li>
-                                    Least frequent digit: <strong>{stats.least}</strong> (
-                                    {stats.percentages[stats.least].toFixed(1)}%)
-                                </li>
-                                <li>
-                                    Even digits: <strong>{stats.even}</strong> (
-                                    {formatPercent(stats.even / stats.sample_size)})
-                                </li>
-                                <li>
-                                    Odd digits: <strong>{stats.odd}</strong> (
-                                    {formatPercent(stats.odd / stats.sample_size)})
-                                </li>
-                            </ul>
+                    <section className='ac-parity' aria-label='Even and odd statistics'>
+                        <header className='ac-subhead'>
+                            <div>
+                                <span className='ac-dcircles-head__eyebrow'>Parity of the last digit</span>
+                                <h3>Even / Odd</h3>
+                            </div>
+                            <span className='ac-muted'>0, 2, 4, 6, 8 = EVEN · 1, 3, 5, 7, 9 = ODD</span>
+                        </header>
+                        <div className='ac-parity__cards'>
+                            <article className='ac-parity__card is-even'>
+                                <header>
+                                    <span className='ac-parity__label'>EVEN</span>
+                                    <strong>{even_pct.toFixed(1)}%</strong>
+                                </header>
+                                <div
+                                    className='ac-parity__track'
+                                    role='progressbar'
+                                    aria-label='Even share'
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={Math.round(even_pct)}
+                                >
+                                    <span style={{ width: `${even_pct}%` }} />
+                                </div>
+                                <p>
+                                    <strong>{stats.even}</strong> of {stats.sample_size} ticks ended even
+                                </p>
+                            </article>
+                            <article className='ac-parity__card is-odd'>
+                                <header>
+                                    <span className='ac-parity__label'>ODD</span>
+                                    <strong>{odd_pct.toFixed(1)}%</strong>
+                                </header>
+                                <div
+                                    className='ac-parity__track'
+                                    role='progressbar'
+                                    aria-label='Odd share'
+                                    aria-valuemin={0}
+                                    aria-valuemax={100}
+                                    aria-valuenow={Math.round(odd_pct)}
+                                >
+                                    <span style={{ width: `${odd_pct}%` }} />
+                                </div>
+                                <p>
+                                    <strong>{stats.odd}</strong> of {stats.sample_size} ticks ended odd
+                                </p>
+                            </article>
                         </div>
-                        <div className='ac-card'>
-                            <h3>Over 4 / Under 6</h3>
-                            {over_under && (
-                                <ul className='ac-list'>
-                                    <li>
-                                        Digits over 4: <strong>{over_under.over_count}</strong> (
-                                        {formatPercent(over_under.over_rate)})
-                                    </li>
-                                    <li>
-                                        Digits under 6: <strong>{over_under.under_count}</strong> (
-                                        {formatPercent(over_under.under_rate)})
-                                    </li>
-                                    <li>
-                                        Even-chance rate: {formatPercent(over_under.expected_over)} for over 4 and{' '}
-                                        {formatPercent(over_under.expected_under)} for under 6.
-                                    </li>
-                                </ul>
-                            )}
+                        <div className='ac-recent' aria-label='Recent even and odd outcomes'>
+                            <span className='ac-recent__title'>Recent outcomes</span>
+                            <div className='ac-recent__list'>
+                                {recent.length === 0 && <span className='ac-muted'>No ticks yet.</span>}
+                                {recent.map((item, index) => (
+                                    <span
+                                        key={`${index}-${item.digit}`}
+                                        className={`ac-recent__item is-${item.parity}`}
+                                        title={`Digit ${item.digit} · ${item.parity.toUpperCase()}`}
+                                        aria-label={`Digit ${item.digit}, ${item.parity}`}
+                                    >
+                                        {item.digit}
+                                    </span>
+                                ))}
+                            </div>
                         </div>
-                    </div>
+                    </section>
+
+                    <section className='ac-bound' aria-label='Over and under statistics'>
+                        <header className='ac-subhead'>
+                            <div>
+                                <span className='ac-dcircles-head__eyebrow'>Analysis barrier</span>
+                                <h3>Over / Under {barrier}</h3>
+                            </div>
+                            <label className='ac-field ac-field--inline'>
+                                <span>Barrier</span>
+                                <select
+                                    value={barrier}
+                                    onChange={event => setBarrier(Number(event.target.value))}
+                                    aria-label='Analysis barrier'
+                                >
+                                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map(value => (
+                                        <option key={value} value={value}>
+                                            {value}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        </header>
+                        <div className='ac-bound__bar' aria-hidden='true'>
+                            <span className='is-under' style={{ width: `${barrier_stats.under_rate * 100}%` }} />
+                            <span className='is-equal' style={{ width: `${barrier_stats.equal_rate * 100}%` }} />
+                            <span className='is-over' style={{ width: `${barrier_stats.over_rate * 100}%` }} />
+                        </div>
+                        <div className='ac-bound__cards'>
+                            <div className='ac-bound__card is-under'>
+                                <span>Under {barrier}</span>
+                                <strong>{formatPercent(barrier_stats.under_rate)}</strong>
+                                <em>
+                                    {barrier_stats.under_count} ticks · digits{' '}
+                                    {barrier <= 0 ? '—' : `0–${barrier - 1}`}
+                                </em>
+                            </div>
+                            <div className='ac-bound__card is-equal'>
+                                <span>Equal {barrier}</span>
+                                <strong>{formatPercent(barrier_stats.equal_rate)}</strong>
+                                <em>
+                                    {barrier_stats.equal_count} ticks · digit {barrier}
+                                </em>
+                            </div>
+                            <div className='ac-bound__card is-over'>
+                                <span>Over {barrier}</span>
+                                <strong>{formatPercent(barrier_stats.over_rate)}</strong>
+                                <em>
+                                    {barrier_stats.over_count} ticks · digits{' '}
+                                    {barrier >= 9 ? '—' : `${barrier + 1}–9`}
+                                </em>
+                            </div>
+                        </div>
+                        <p className='ac-note'>
+                            These counts describe the selected tick window. Deriv Over {barrier} wins when the exit digit is
+                            above {barrier}; Under {barrier} wins when it is below {barrier}. A trade quote always uses the
+                            barrier sent with that contract.
+                        </p>
+                    </section>
 
                     <p className='ac-note'>
-                        These numbers come from real ticks. Historical digit frequency does not guarantee the next
-                        digit. Each tick is independent in a fair random market.
+                        These numbers come from real ticks. Historical digit frequency is descriptive only and does not
+                        guarantee the next digit. Each tick is independent in a fair random market.
                     </p>
                 </>
             )}
@@ -309,6 +395,7 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
 const AnalysisCentre = observer(() => {
     const { markets } = useTradingSession();
     const { connectionStatus } = useApiBase();
+    const direct = useDirectSignalTrade();
     const [tab, setTab] = React.useState<TTab>('circles');
     const [scanner_open, setScannerOpen] = React.useState(false);
     const live_status: TLiveTickStatus =
@@ -386,6 +473,15 @@ const AnalysisCentre = observer(() => {
             </button>
 
             {scanner_open && <DigitScanner markets={markets} onClose={() => setScannerOpen(false)} />}
+
+            {direct.config_signal && (
+                <SignalConfigModal
+                    signal={direct.config_signal}
+                    onClose={direct.close_config}
+                    onStart={direct.execute}
+                    onStop={direct.stop}
+                />
+            )}
         </div>
     );
 });

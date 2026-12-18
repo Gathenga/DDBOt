@@ -66,6 +66,8 @@ export type TSignalTradeStoreState = {
     settings: TSignalTradeSettings;
     real_authorized_loginid: string;
     trade: TDirectTradeState;
+    /** The signal whose expanded configuration panel is open. */
+    config_signal: TSignal | null;
 };
 
 export type TDirectTradeContext = {
@@ -126,7 +128,7 @@ const readSettings = (): TSignalTradeSettings => {
                 typeof parsed.max_consecutive_wins === 'string'
                     ? parsed.max_consecutive_wins
                     : DEFAULT_SIGNAL_TRADE_SETTINGS.max_consecutive_wins,
-            continuous: parsed.continuous === true,
+            continuous: parsed.continuous !== false,
             expiry_handling: parsed.expiry_handling === 'settle_open' ? 'settle_open' : 'stop_now',
         };
     } catch {
@@ -146,6 +148,7 @@ let state: TSignalTradeStoreState = {
     settings: readSettings(),
     real_authorized_loginid: readRealAuthorized(),
     trade: emptyTrade(),
+    config_signal: null,
 };
 
 const listeners = new Set<() => void>();
@@ -207,6 +210,15 @@ export const setRealAuthorized = (loginid: string, authorized: boolean) => {
 };
 
 export const useSignalTradeStore = (): TSignalTradeStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+/** Open the expanded trade configuration for a prediction card. */
+export const openSignalConfig = (signal: TSignal) => {
+    setState({ config_signal: signal });
+};
+
+export const closeSignalConfig = () => {
+    setState({ config_signal: null });
+};
 
 let active_stop_ref: { current: boolean } | null = null;
 

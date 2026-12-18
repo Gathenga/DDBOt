@@ -294,7 +294,7 @@ const SmartScan = ({ markets }: TSmartScanProps) => {
                     <SignalCard
                         key={`${signal.id}-${signal.generated_at}`}
                         signal={signal}
-                        on_execute={direct.execute}
+                        on_execute={direct.configure}
                         on_inspect={setSelectedSignal}
                         is_executing={direct.running && direct.executing_signal_id === signal.id}
                     />

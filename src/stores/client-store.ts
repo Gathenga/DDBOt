@@ -3,6 +3,7 @@ import { ContentFlag, isEmptyObject } from '@/components/shared';
 import { isEuCountry, isMultipliersOnly, isOptionsBlocked } from '@/components/shared/common/utility';
 import { removeCookies } from '@/components/shared/utils/storage/storage';
 import { api_base } from '@/external/bot-skeleton';
+import { clearOAuthSession, getOAuthSession } from '@/utils/deriv-oauth';
 import { getOAuthConfig } from '@/utils/oauth-config';
 import {
     authData$,
@@ -274,6 +275,18 @@ export default class ClientStore {
     };
 
     getToken = () => {
+        // The new Options API session holds the access token in sessionStorage
+        // only. It is never copied into localStorage. The trade engine needs a
+        // non-empty, non-secret marker here: the socket is already authorized
+        // with a one-time password for this account, and the engine uses the
+        // shared connection. The real token is not exposed to generated code.
+        if (!getOAuthConfig().is_legacy_app) {
+            const session = getOAuthSession();
+            if (session && this.loginid && session.accounts.some(account => account.account_id === this.loginid)) {
+                return `oauth-options-session:${this.loginid}`;
+            }
+            return '';
+        }
         const accountList = JSON.parse(localStorage.getItem('accountsList') ?? '{}');
         return accountList[this.loginid] ?? '';
     };
@@ -353,6 +366,7 @@ export default class ClientStore {
         localStorage.removeItem('authToken');
         localStorage.removeItem('clientAccounts');
         removeCookies('client_information');
+        if (!getOAuthConfig().is_legacy_app) clearOAuthSession();
 
         setIsAuthorized(false);
         setAccountList([]);

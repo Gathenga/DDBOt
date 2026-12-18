@@ -1,255 +1,376 @@
-import { useEffect } from 'react';
-import { lazy, Suspense, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { CurrencyIcon } from '@/components/currency/currency-icon';
-import { addComma, getDecimalPlaces } from '@/components/shared';
-import Popover from '@/components/shared_ui/popover';
+import { getDecimalPlaces } from '@/components/shared';
 import { api_base } from '@/external/bot-skeleton';
+import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useOauth2 } from '@/hooks/auth/useOauth2';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
-import { setActiveOAuthAccount } from '@/utils/deriv-oauth';
 import {
-    convertAmount,
-    DISPLAY_CURRENCY_FLAGS,
-    formatDisplayBalanceNumber,
-    useDisplayCurrency,
-} from '@/utils/display-currency';
-import { waitForDomElement } from '@/utils/dom-observer';
+    refreshOAuthAccounts,
+    setActiveOAuthAccount,
+    startDerivOAuthLogin,
+    type TDerivOAuthSession,
+} from '@/utils/deriv-oauth';
+import { buildOAuthAllAccountsBalance } from '@/utils/deriv-options';
 import { getOAuthConfig } from '@/utils/oauth-config';
-import { Analytics } from '@deriv-com/analytics';
 import { localize } from '@deriv-com/translations';
-import { AccountSwitcher as UIAccountSwitcher, Loader, useDevice } from '@deriv-com/ui';
-import DemoAccounts from './common/demo-accounts';
-import RealAccounts from './common/real-accounts';
-import { TAccountSwitcher, TAccountSwitcherProps, TModifiedAccount } from './common/types';
-import { LOW_RISK_COUNTRIES } from './utils';
+import { TAccountSwitcher } from './common/types';
 import './account-switcher.scss';
+import './davies-account-switcher.scss';
 
-const AccountInfoWallets = lazy(() => import('./wallets/account-info-wallets'));
-
-const tabs_labels = {
-    demo: localize('Demo'),
-    real: localize('Real'),
+type TAccountRow = {
+    loginid: string;
+    is_virtual: boolean;
+    currency: string;
+    balance: number;
+    is_active: boolean;
 };
 
-const RenderAccountItems = ({
-    isVirtual,
-    modifiedCRAccountList,
-    modifiedMFAccountList,
-    modifiedVRTCRAccountList,
-    switchAccount,
-    activeLoginId,
-    client,
-}: TAccountSwitcherProps) => {
-    const { oAuthLogout } = useOauth2({ handleLogout: async () => client.logout(), client });
-    const is_low_risk_country = LOW_RISK_COUNTRIES().includes(client.account_settings?.country_code ?? '');
-    const is_virtual = !!isVirtual;
-    const residence = client.residence;
+const CURRENCY_FLAGS: Record<string, string> = {
+    USD: '🇺🇸',
+    EUR: '🇪🇺',
+    GBP: '🇬🇧',
+    AUD: '🇦🇺',
+    CAD: '🇨🇦',
+    JPY: '🇯🇵',
+    BTC: '₿',
+    ETH: 'Ξ',
+    USDT: '₮',
+};
 
-    useEffect(() => {
-        // Update the max-height from the accordion content set from deriv-com/ui
-        const parent_container = document.getElementsByClassName('account-switcher-panel')?.[0] as HTMLDivElement;
-        if (!isVirtual && parent_container) {
-            parent_container.style.maxHeight = '70vh';
-            waitForDomElement('.deriv-accordion__content', parent_container)?.then((accordionElement: unknown) => {
-                const element = accordionElement as HTMLDivElement;
-                if (element) {
-                    element.style.maxHeight = '70vh';
-                }
-            });
-        }
-    }, [isVirtual]);
-
-    if (is_virtual) {
-        return (
-            <>
-                <DemoAccounts
-                    modifiedVRTCRAccountList={modifiedVRTCRAccountList as TModifiedAccount[]}
-                    switchAccount={switchAccount}
-                    activeLoginId={activeLoginId}
-                    isVirtual={is_virtual}
-                    tabs_labels={tabs_labels}
-                    oAuthLogout={oAuthLogout}
-                    is_logging_out={client.is_logging_out}
-                />
-            </>
-        );
-    } else {
-        return (
-            <RealAccounts
-                modifiedCRAccountList={modifiedCRAccountList as TModifiedAccount[]}
-                modifiedMFAccountList={modifiedMFAccountList as TModifiedAccount[]}
-                switchAccount={switchAccount}
-                isVirtual={is_virtual}
-                tabs_labels={tabs_labels}
-                is_low_risk_country={is_low_risk_country}
-                oAuthLogout={oAuthLogout}
-                loginid={activeLoginId}
-                is_logging_out={client.is_logging_out}
-                upgradeable_landing_companies={client?.landing_companies?.all_company ?? null}
-                residence={residence}
-            />
-        );
+const formatNative = (value: number, currency: string): string => {
+    if (!Number.isFinite(value)) return `0.00 ${currency}`;
+    let decimals = 2;
+    try {
+        decimals = Math.max(2, Math.min(8, getDecimalPlaces(currency)));
+    } catch {
+        decimals = 2;
     }
+    return `${value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })} ${currency}`;
 };
+
+const AccountSection = ({
+    title,
+    tone,
+    rows,
+    active_id,
+    connection_open,
+    disabled,
+    busy_id,
+    on_select,
+    empty_text,
+    action,
+}: {
+    title: string;
+    tone: 'real' | 'demo';
+    rows: TAccountRow[];
+    active_id: string;
+    connection_open: boolean;
+    disabled: boolean;
+    busy_id: string;
+    on_select: (loginid: string) => void;
+    empty_text?: string;
+    action?: React.ReactNode;
+}) => (
+    <section className={`davies-acc__section davies-acc__section--${tone}`} aria-label={title}>
+        <header className='davies-acc__section-head'>
+            <span className={`davies-acc__dot davies-acc__dot--${tone}`} aria-hidden='true' />
+            <span>{title}</span>
+            <span className='davies-acc__section-count'>{rows.length}</span>
+        </header>
+        {rows.length === 0 && (
+            <div className='davies-acc__empty'>
+                <p>{empty_text ?? localize('No account in this Deriv session.')}</p>
+                {action}
+            </div>
+        )}
+        {rows.map(row => {
+            const selected = row.loginid === active_id;
+            const connected = selected && connection_open;
+            const busy = busy_id === row.loginid;
+            return (
+                <button
+                    key={row.loginid}
+                    type='button'
+                    role='menuitemradio'
+                    aria-checked={selected}
+                    aria-label={`${title} ${row.loginid}, ${formatNative(row.balance, row.currency)}${selected ? ', selected' : ''}`}
+                    className={`davies-acc__item${selected ? ' is-selected' : ''}`}
+                    disabled={disabled || busy}
+                    onClick={() => on_select(row.loginid)}
+                >
+                    <span className='davies-acc__flag' aria-hidden='true'>
+                        <CurrencyIcon currency={row.currency.toLowerCase()} isVirtual={row.is_virtual} />
+                    </span>
+                    <span className='davies-acc__item-main'>
+                        <span className='davies-acc__id'>{row.loginid}</span>
+                        <span className='davies-acc__meta'>
+                            <span className='davies-acc__currency'>
+                                {CURRENCY_FLAGS[row.currency.toUpperCase()] ?? ''} {row.currency}
+                            </span>
+                            <span
+                                className={`davies-acc__status ${connected ? 'is-connected' : selected ? 'is-connecting' : ''}`}
+                            >
+                                <i aria-hidden='true' />
+                                {busy
+                                    ? localize('Switching…')
+                                    : connected
+                                      ? localize('Connected')
+                                      : selected
+                                        ? localize('Connecting')
+                                        : localize('Available')}
+                            </span>
+                        </span>
+                    </span>
+                    <span className='davies-acc__item-balance'>
+                        <strong>{formatNative(row.balance, row.currency)}</strong>
+                        {selected && <em>{localize('Selected')}</em>}
+                    </span>
+                </button>
+            );
+        })}
+    </section>
+);
 
 const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
-    const { isDesktop } = useDevice();
-    const { accountList } = useApiBase();
-    const { ui, run_panel, client } = useStore();
-    const { accounts } = client;
-    const { currency: display_currency, rates } = useDisplayCurrency();
-    const native_currency = String(client.currency || activeAccount?.currency || 'USD').toUpperCase();
-    const native_balance = Number(client.balance);
-    const converted = Number.isFinite(native_balance)
-        ? convertAmount(native_balance, native_currency, display_currency, rates?.per_usd ?? null)
-        : null;
-    const shown_balance =
-        converted !== null ? formatDisplayBalanceNumber(converted) : String(activeAccount?.balance ?? '0');
-    const shown_currency =
-        converted !== null ? `${DISPLAY_CURRENCY_FLAGS[display_currency]} ${display_currency}` : native_currency;
-    const shown_account = activeAccount
-        ? {
-              ...activeAccount,
-              balance: shown_balance,
-              currency: shown_currency,
-          }
-        : activeAccount;
-    const { toggleAccountsDialog, is_accounts_switcher_on, account_switcher_disabled_message } = ui;
-    const { is_stop_button_visible } = run_panel;
-    const has_wallet = Object.keys(accounts).some(id => accounts[id].account_category === 'wallet');
+    const { client, run_panel } = useStore();
+    const { connectionStatus } = useApiBase();
+    const [is_open, setOpen] = useState(false);
+    const [busy_id, setBusyId] = useState('');
+    const [refreshing, setRefreshing] = useState(false);
+    const [message, setMessage] = useState('');
+    const wrap_ref = useRef<HTMLDivElement>(null);
+    const oauth = getOAuthConfig();
+    const connection_open = connectionStatus === CONNECTION_STATUS.OPENED;
+    const switching_disabled = run_panel?.is_stop_button_visible;
 
-    const modifiedAccountList = useMemo(() => {
-        return accountList?.map(account => {
+    const { oAuthLogout } = useOauth2({ handleLogout: async () => client.logout(), client });
+
+    const active_id = client.loginid || activeAccount?.loginid || '';
+    const active_row = client.accounts?.[active_id];
+    const is_virtual = active_row ? !!active_row.is_virtual : !!client.is_virtual;
+    const trigger_currency = String(client.currency || active_row?.currency || activeAccount?.currency || 'USD').toUpperCase();
+    const trigger_balance = Number(
+        client.all_accounts_balance?.accounts?.[active_id]?.balance ?? client.balance ?? activeAccount?.balance ?? 0
+    );
+
+    const rows = useMemo<TAccountRow[]>(() => {
+        const source = client.account_list?.length ? client.account_list : Object.values(client.accounts ?? {});
+        return source.map(account => {
+            const entry = account as unknown as { balance?: number };
+            const balance = client.all_accounts_balance?.accounts?.[account.loginid]?.balance ?? entry.balance ?? 0;
             return {
-                ...account,
-                balance: addComma(
-                    client.all_accounts_balance?.accounts?.[account?.loginid]?.balance?.toFixed(
-                        getDecimalPlaces(account.currency)
-                    ) ?? '0'
-                ),
-                currencyLabel: account?.is_virtual
-                    ? tabs_labels.demo
-                    : (client.website_status?.currencies_config?.[account?.currency]?.name ?? account?.currency),
-                icon: (
-                    <CurrencyIcon
-                        currency={account?.currency?.toLowerCase()}
-                        isVirtual={Boolean(account?.is_virtual)}
-                    />
-                ),
-                isVirtual: Boolean(account?.is_virtual),
-                isActive: account?.loginid === activeAccount?.loginid,
+                loginid: account.loginid,
+                is_virtual: !!account.is_virtual,
+                currency: String(account.currency || 'USD').toUpperCase(),
+                balance: Number(balance),
+                is_active: account.loginid === active_id,
             };
         });
-    }, [
-        accountList,
-        client.all_accounts_balance?.accounts,
-        client.website_status?.currencies_config,
-        activeAccount?.loginid,
-    ]);
-    const modifiedCRAccountList = useMemo(() => {
-        return modifiedAccountList?.filter(account => account?.loginid?.includes('CR')) ?? [];
-    }, [modifiedAccountList]);
+    }, [client.account_list, client.accounts, client.all_accounts_balance?.accounts, active_id]);
 
-    const modifiedMFAccountList = useMemo(() => {
-        return modifiedAccountList?.filter(account => account?.loginid?.includes('MF')) ?? [];
-    }, [modifiedAccountList]);
+    const real_rows = useMemo(
+        () => rows.filter(row => !row.is_virtual).sort((a, b) => a.currency.localeCompare(b.currency)),
+        [rows]
+    );
+    const demo_rows = useMemo(() => rows.filter(row => row.is_virtual), [rows]);
 
-    const modifiedVRTCRAccountList = useMemo(() => {
-        return modifiedAccountList?.filter(account => account?.isVirtual || account?.loginid?.includes('VRT')) ?? [];
-    }, [modifiedAccountList]);
+    const refreshAccounts = useCallback(async () => {
+        if (oauth.is_legacy_app) return;
+        setRefreshing(true);
+        try {
+            const session: TDerivOAuthSession | null = await refreshOAuthAccounts();
+            if (session) {
+                client.setAllAccountsBalance(buildOAuthAllAccountsBalance(session) as never);
+                if (session.active_account_id) client.setLoginId(session.active_account_id);
+                if (api_base.api) api_base.applyOAuthAccount(session);
+            }
+        } finally {
+            setRefreshing(false);
+        }
+    }, [client, oauth.is_legacy_app]);
 
-    const switchAccount = async (loginId: number) => {
-        if (loginId.toString() === activeAccount?.loginid) return;
+    useEffect(() => {
+        if (!is_open) return;
+        void refreshAccounts();
+        const on_pointer = (event: MouseEvent) => {
+            if (wrap_ref.current && !wrap_ref.current.contains(event.target as Node)) setOpen(false);
+        };
+        const on_key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') setOpen(false);
+        };
+        document.addEventListener('mousedown', on_pointer);
+        document.addEventListener('keydown', on_key);
+        return () => {
+            document.removeEventListener('mousedown', on_pointer);
+            document.removeEventListener('keydown', on_key);
+        };
+    }, [is_open, refreshAccounts]);
 
-        if (!getOAuthConfig().is_legacy_app) {
-            // New Deriv OAuth app: change the active account in the session,
-            // then open a fresh one-time-password socket for that account.
-            const next = setActiveOAuthAccount(loginId.toString());
-            if (!next) return;
-            await api_base?.init(true);
-            const selected = modifiedAccountList?.find(acc => acc.loginid === loginId.toString());
-            if (selected) {
-                const account_param = selected.isVirtual ? 'demo' : selected.currency;
-                const search_params = new URLSearchParams(window.location.search);
-                search_params.set('account', account_param);
-                sessionStorage.setItem('query_param_currency', account_param);
-                window.history.pushState({}, '', `${window.location.pathname}?${search_params.toString()}`);
+    const set_url_account = (is_demo_account: boolean, currency: string) => {
+        const account_param = is_demo_account ? 'demo' : currency;
+        const search_params = new URLSearchParams(window.location.search);
+        search_params.set('account', account_param);
+        try {
+            sessionStorage.setItem('query_param_currency', account_param);
+        } catch {
+            // URL state still works without storage.
+        }
+        window.history.pushState({}, '', `${window.location.pathname}?${search_params.toString()}`);
+    };
+
+    const switchAccount = async (loginid: string) => {
+        if (loginid === active_id || switching_disabled || busy_id) return;
+        const row = rows.find(item => item.loginid === loginid);
+        setMessage('');
+        if (!oauth.is_legacy_app) {
+            const next = setActiveOAuthAccount(loginid);
+            if (!next) {
+                setMessage(localize('This account is not in the current Deriv session. Sign in with Deriv again.'));
+                return;
+            }
+            setBusyId(loginid);
+            try {
+                // Update the header at once, then move the trading socket to
+                // the new account with its own one-time-password connection.
+                client.setLoginId(loginid);
+                if (row) {
+                    client.setCurrency(row.currency);
+                    client.setBalance(String(row.balance));
+                    set_url_account(row.is_virtual, row.currency);
+                }
+                setOpen(false);
+                await api_base.init(true);
+            } catch {
+                setMessage(localize('The account switch did not complete. Press refresh and try again.'));
+            } finally {
+                setBusyId('');
             }
             return;
         }
 
+        // Legacy app flow (numeric app id, stored account tokens).
         const account_list = JSON.parse(localStorage.getItem('accountsList') ?? '{}');
-        const token = account_list[loginId];
+        const token = account_list[loginid];
         if (!token) return;
         localStorage.setItem('authToken', token);
-        localStorage.setItem('active_loginid', loginId.toString());
-        const account_type =
-            loginId
-                .toString()
-                .match(/[a-zA-Z]+/g)
-                ?.join('') || '';
-
-        Analytics.setAttributes({
-            account_type,
-        });
+        localStorage.setItem('active_loginid', loginid);
+        setOpen(false);
         await api_base?.init(true);
-        const search_params = new URLSearchParams(window.location.search);
-        const selected_account = modifiedAccountList.find(acc => acc.loginid === loginId.toString());
-        if (!selected_account) return;
-        const account_param = selected_account.is_virtual ? 'demo' : selected_account.currency;
-        search_params.set('account', account_param);
-        sessionStorage.setItem('query_param_currency', account_param);
-        window.history.pushState({}, '', `${window.location.pathname}?${search_params.toString()}`);
+        if (row) set_url_account(row.is_virtual, row.currency);
+    };
+
+    const authorize_real = async () => {
+        setMessage('');
+        try {
+            await startDerivOAuthLogin({ account: 'real' });
+        } catch (error) {
+            setMessage(error instanceof Error ? error.message : localize('Could not start the Deriv sign-in.'));
+        }
     };
 
     return (
-        activeAccount &&
-        (has_wallet ? (
-            <Suspense fallback={<Loader />}>
-                <AccountInfoWallets is_dialog_on={is_accounts_switcher_on} toggleDialog={toggleAccountsDialog} />
-            </Suspense>
-        ) : (
-            <Popover
-                className='run-panel__info'
-                classNameBubble='run-panel__info--bubble'
-                alignment='bottom'
-                message={account_switcher_disabled_message}
-                zIndex='5'
+        <div className='davies-acc' ref={wrap_ref}>
+            <button
+                type='button'
+                className={`davies-acc__trigger${is_open ? ' is-open' : ''} ${is_virtual ? 'is-demo' : 'is-real'}`}
+                aria-haspopup='menu'
+                aria-expanded={is_open}
+                aria-label={`${is_virtual ? 'Demo' : 'Real'} account ${active_id || ''}, ${formatNative(trigger_balance, trigger_currency)}. Open account selector.`}
+                onClick={() => setOpen(open => !open)}
+                disabled={!activeAccount && !active_id}
             >
-                <UIAccountSwitcher
-                    activeAccount={shown_account as unknown as Parameters<typeof UIAccountSwitcher>[0]['activeAccount']}
-                    isDisabled={is_stop_button_visible}
-                    tabsLabels={tabs_labels}
-                    modalContentStyle={{
-                        content: {
-                            top: isDesktop ? '30%' : '50%',
-                            borderRadius: '10px',
-                        },
-                    }}
-                >
-                    <UIAccountSwitcher.Tab title={tabs_labels.real}>
-                        <RenderAccountItems
-                            modifiedCRAccountList={modifiedCRAccountList as TModifiedAccount[]}
-                            modifiedMFAccountList={modifiedMFAccountList as TModifiedAccount[]}
-                            switchAccount={switchAccount}
-                            activeLoginId={activeAccount?.loginid}
-                            client={client}
-                        />
-                    </UIAccountSwitcher.Tab>
-                    <UIAccountSwitcher.Tab title={tabs_labels.demo}>
-                        <RenderAccountItems
-                            modifiedVRTCRAccountList={modifiedVRTCRAccountList as TModifiedAccount[]}
-                            switchAccount={switchAccount}
-                            isVirtual
-                            activeLoginId={activeAccount?.loginid}
-                            client={client}
-                        />
-                    </UIAccountSwitcher.Tab>
-                </UIAccountSwitcher>
-            </Popover>
-        ))
+                <span className={`davies-acc__type ${is_virtual ? 'is-demo' : 'is-real'}`}>
+                    {is_virtual ? localize('DEMO') : localize('REAL')}
+                </span>
+                <span className='davies-acc__trigger-flag' aria-hidden='true'>
+                    <CurrencyIcon currency={trigger_currency.toLowerCase()} isVirtual={is_virtual} />
+                </span>
+                <span className='davies-acc__trigger-id'>
+                    <span className='davies-acc__id-short'>{active_id || '—'}</span>
+                    <span className='davies-acc__id-currency'>{trigger_currency}</span>
+                </span>
+                <span className='davies-acc__trigger-balance'>{formatNative(trigger_balance, trigger_currency)}</span>
+                <span className='davies-acc__chevron' aria-hidden='true'>
+                    ▾
+                </span>
+            </button>
+
+            {is_open && (
+                <div className='davies-acc__panel' role='menu' aria-label={localize('Account selector')}>
+                    <div className='davies-acc__panel-head'>
+                        <div>
+                            <strong>{localize('Accounts')}</strong>
+                            <span>{localize('Real and demo accounts in this Deriv session')}</span>
+                        </div>
+                        <button
+                            type='button'
+                            className='davies-acc__refresh'
+                            onClick={() => void refreshAccounts()}
+                            disabled={refreshing || oauth.is_legacy_app}
+                            title={localize('Read the accounts and balances from Deriv again')}
+                        >
+                            {refreshing ? localize('Refreshing…') : localize('Refresh')}
+                        </button>
+                    </div>
+
+                    {message && (
+                        <p className='davies-acc__message' role='alert'>
+                            {message}
+                        </p>
+                    )}
+
+                    <AccountSection
+                        title={localize('REAL ACCOUNT')}
+                        tone='real'
+                        rows={real_rows}
+                        active_id={active_id}
+                        connection_open={connection_open}
+                        disabled={switching_disabled}
+                        busy_id={busy_id}
+                        on_select={loginid => void switchAccount(loginid)}
+                        empty_text={localize(
+                            'No real account is authorized in this Deriv session. Sign in with Deriv again and allow access to your real account.'
+                        )}
+                        action={
+                            <button type='button' className='davies-acc__authorize' onClick={() => void authorize_real()}>
+                                {localize('Authorize real account')}
+                            </button>
+                        }
+                    />
+
+                    <AccountSection
+                        title={localize('DEMO ACCOUNT')}
+                        tone='demo'
+                        rows={demo_rows}
+                        active_id={active_id}
+                        connection_open={connection_open}
+                        disabled={switching_disabled}
+                        busy_id={busy_id}
+                        on_select={loginid => void switchAccount(loginid)}
+                        empty_text={localize('No demo account is in this Deriv session.')}
+                    />
+
+                    {switching_disabled && (
+                        <p className='davies-acc__hint'>
+                            {localize('Stop the bot before you switch accounts.')}
+                        </p>
+                    )}
+
+                    <footer className='davies-acc__footer'>
+                        <span className='davies-acc__conn'>
+                            <i className={connection_open ? 'is-live' : 'is-off'} aria-hidden='true' />
+                            {connection_open ? localize('Deriv connected') : localize('Deriv reconnecting')}
+                        </span>
+                        <button type='button' className='davies-acc__signout' onClick={() => void oAuthLogout()}>
+                            {localize('Sign out')}
+                        </button>
+                    </footer>
+                </div>
+            )}
+        </div>
     );
 });
 

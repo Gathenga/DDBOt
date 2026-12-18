@@ -28,13 +28,30 @@ export const useTradingSession = (): TTradingSession => {
 
     React.useEffect(() => {
         let cancelled = false;
+        let poll: number | null = null;
         const sync = () => {
-            if (!cancelled) setMarkets(normaliseMarkets(api_base.active_symbols));
+            if (cancelled) return;
+            const next = normaliseMarkets(api_base.active_symbols);
+            if (next.length) {
+                setMarkets(next);
+                if (poll !== null) {
+                    window.clearInterval(poll);
+                    poll = null;
+                }
+            }
         };
         sync();
         api_base.active_symbols_promise?.then(sync).catch(() => undefined);
+        window.addEventListener('davies:active-symbols-updated', sync);
+        // The market list can arrive after this view mounts (connection or
+        // account switch). Poll cheaply until the first real list arrives.
+        if (!normaliseMarkets(api_base.active_symbols).length) {
+            poll = window.setInterval(sync, 1500);
+        }
         return () => {
             cancelled = true;
+            window.removeEventListener('davies:active-symbols-updated', sync);
+            if (poll !== null) window.clearInterval(poll);
         };
     }, [connectionStatus]);
 

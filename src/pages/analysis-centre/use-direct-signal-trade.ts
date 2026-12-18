@@ -2,7 +2,9 @@ import React from 'react';
 import { useStore } from '@/hooks/useStore';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import {
+    closeSignalConfig,
     isRealAuthorized,
+    openSignalConfig,
     startSignalExecution,
     stopSignalExecution,
     useSignalTradeStore,
@@ -36,8 +38,15 @@ export const useDirectSignalTrade = () => {
         [loginid, currency, balance, is_demo, session.is_connected, session.is_logged_in]
     );
 
+    const configure = React.useCallback((signal: TSignal) => {
+        openSignalConfig(signal);
+    }, []);
+
     return {
         execute,
+        configure,
+        close_config: closeSignalConfig,
+        config_signal: store.config_signal,
         stop: stopSignalExecution,
         running: store.trade.running,
         executing_signal_id: store.trade.signal_id,

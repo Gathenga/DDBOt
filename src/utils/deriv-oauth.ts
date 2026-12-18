@@ -39,6 +39,73 @@ export type TDerivOAuthSession = {
 
 export type TOAuthCallbackResult = { ok: true; session: TDerivOAuthSession } | { ok: false; message: string };
 
+/** A Deriv demo (virtual) account from the Options accounts endpoint. */
+export const isOAuthDemoAccount = (account: Pick<TDerivOAuthAccount, 'account_type' | 'account_id'>): boolean =>
+    account.account_type === 'demo' ||
+    account.account_type === 'virtual' ||
+    /^VR/i.test(String(account.account_id ?? ''));
+
+/** Pick the account that matches a login request hint (account id, 'demo', or currency). */
+export const pickRequestedOAuthAccount = (
+    accounts: TDerivOAuthAccount[],
+    wanted: string | null | undefined,
+    previous_active_id?: string
+): string => {
+    const hint = String(wanted ?? '').trim();
+    const valid = accounts ?? [];
+    if (valid.length === 0) return '';
+    if (previous_active_id && valid.some(account => account.account_id === previous_active_id)) {
+        return previous_active_id;
+    }
+    if (hint) {
+        const by_id = valid.find(account => account.account_id === hint || account.account_id === hint.toUpperCase());
+        if (by_id) return by_id.account_id;
+        const lower = hint.toLowerCase();
+        if (lower === 'demo' || lower === 'virtual') {
+            const demo = valid.find(account => isOAuthDemoAccount(account));
+            if (demo) return demo.account_id;
+        } else {
+            const real = valid.find(
+                account => !isOAuthDemoAccount(account) && String(account.currency || '').toLowerCase() === lower
+            );
+            if (real) return real.account_id;
+        }
+    }
+    // No hint: open the real account when the session has one. DEMO stays
+    // available in the switcher and is always one click away.
+    const real = valid.find(account => !isOAuthDemoAccount(account));
+    return (real ?? valid[0]).account_id;
+};
+
+/**
+ * Re-read the accounts that this OAuth session can use, with their current
+ * native balances. The access token is only sent in the Authorization header.
+ * The active account is kept when it is still in the list.
+ */
+export const refreshOAuthAccounts = async (
+    deps: { storage?: Storage; fetchImpl?: TFetch; config?: TOAuthConfig } = {}
+): Promise<TDerivOAuthSession | null> => {
+    const config = deps.config ?? getOAuthConfig();
+    const storage = getStorage(deps.storage);
+    const session = getOAuthSession(storage);
+    if (!session) return null;
+    const fetchImpl: TFetch = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+    try {
+        const accounts = await fetchAccounts(config, session.access_token, fetchImpl);
+        if (!Array.isArray(accounts)) return session;
+        const active_account_id =
+            session.active_account_id && accounts.some(account => account.account_id === session.active_account_id)
+                ? session.active_account_id
+                : (accounts.find(account => !isOAuthDemoAccount(account)) ?? accounts[0])?.account_id ?? '';
+        const next: TDerivOAuthSession = { ...session, accounts, active_account_id };
+        storage.setItem(SESSION_KEY, JSON.stringify(next));
+        return next;
+    } catch {
+        // Keep the known session. The caller shows the stored accounts.
+        return session;
+    }
+};
+
 type TFetch = typeof fetch;
 
 type TOAuthDeps = {
@@ -311,8 +378,12 @@ export const handleOAuthCallback = async (
         const accounts = await fetchAccounts(config, token.access_token, fetchImpl);
 
         const wanted_account = storage.getItem(ACCOUNT_KEY);
-        const matched = accounts.find(account => account.account_id === wanted_account);
-        const active_account_id = matched?.account_id ?? accounts[0]?.account_id ?? '';
+        const previous_session = getOAuthSession(storage);
+        const active_account_id = pickRequestedOAuthAccount(
+            accounts,
+            wanted_account,
+            previous_session?.active_account_id
+        );
 
         const session: TDerivOAuthSession = {
             access_token: token.access_token,

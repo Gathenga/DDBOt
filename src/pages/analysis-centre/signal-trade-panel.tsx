@@ -224,8 +224,8 @@ const SignalTradePanel = observer(() => {
                     )}
                     <div className='ac-trade-panel__editor-foot'>
                         <p className='ac-note'>
-                            These settings apply to every prediction card you click in AI Smart Scan and Signal Scanner.
-                            DEMO is used by default. Deriv confirms the minimum stake in the live quote.
+                            These settings apply when you click a prediction card in AI Smart Scan or Signal Scanner and
+                            press START BOT. DEMO is used by default. Deriv confirms the minimum stake in the live quote.
                         </p>
                         <button type='button' className='ac-btn' onClick={resetSignalTradeSettings}>
                             Reset defaults
@@ -236,8 +236,8 @@ const SignalTradePanel = observer(() => {
 
             {is_real && !real_authorized && (
                 <p className='ac-alert ac-alert--warn'>
-                    REAL account detected. Open Trading settings and authorize REAL trading before you click a
-                    prediction card.
+                    REAL account detected. Open Trading settings and authorize REAL trading before you start a signal
+                    bot.
                 </p>
             )}
 

@@ -8,6 +8,9 @@ import { run_panel } from '@/constants/run-panel';
 import { api_base, ErrorTypes, MessageTypes, observer, unrecoverable_errors } from '@/external/bot-skeleton';
 import { getSelectedTradeType } from '@/external/bot-skeleton/scratch/utils';
 // import { journalError, switch_account_notification } from '@/utils/bot-notifications';
+import { buildOAuthAuthData } from '@/utils/deriv-options';
+import { getOAuthSession } from '@/utils/deriv-oauth';
+import { getOAuthConfig } from '@/utils/oauth-config';
 import GTM from '@/utils/gtm';
 import { helpers } from '@/utils/store-helpers';
 import { Buy, ProposalOpenContract } from '@deriv/api-types';
@@ -65,6 +68,7 @@ export default class RunPanelStore {
             closeMultiplierContract: action,
             showStopMultiplierContractDialog: action,
             showLoginDialog: action,
+            showConnectionErrorDialog: action,
             showRealAccountDialog: action,
             showClearStatDialog: action,
             showIncompatibleStrategyDialog: action,
@@ -189,24 +193,63 @@ export default class RunPanelStore {
         const is_ios = mobileOSDetect() === 'iOS';
         this.dbot.saveRecentWorkspace();
         this.dbot.unHighlightAllBlocks();
-        // The trade engine and the header must read the same session. If the
-        // verified Options API connection is live but the UI store has not
-        // caught up yet, sync the store now instead of asking for a new login.
-        if (!client.is_logged_in && api_base.is_authorized) {
-            const auth = (api_base.account_info ?? {}) as {
-                loginid?: string;
-                account_list?: Array<Record<string, unknown>>;
-            };
-            const resolved_id = auth.loginid || api_base.account_id || '';
-            if (resolved_id) {
-                if (Array.isArray(auth.account_list) && auth.account_list.length) {
-                    client.setAccountList(auth.account_list as never);
-                }
-                client.setLoginId(resolved_id);
-                client.setIsLoggedIn(true);
+        // The trade engine and the header must read the same session. The
+        // Options API keeps its authorized session in sessionStorage, so seed
+        // the store from the verified connection or from that session before
+        // deciding that the user is logged out.
+        const is_options = !getOAuthConfig().is_legacy_app;
+        const oauth_session = is_options ? getOAuthSession() : null;
+        const auth = (api_base.account_info ||
+            (oauth_session ? buildOAuthAuthData(oauth_session) : null)) as {
+            loginid?: string;
+            currency?: string;
+            balance?: number;
+            account_list?: Array<Record<string, unknown>>;
+        } | null;
+        const resolved_id = client.loginid || auth?.loginid || api_base.account_id || oauth_session?.active_account_id || '';
+        const resolved_account = resolved_id
+            ? auth?.account_list?.find(item => item.loginid === resolved_id)
+            : undefined;
+        if (resolved_id && (api_base.is_authorized || oauth_session)) {
+            if (Array.isArray(auth?.account_list) && auth.account_list.length) {
+                client.setAccountList(auth.account_list as never);
+            }
+            client.setLoginId(resolved_id);
+            client.setIsLoggedIn(true);
+            if (resolved_account?.currency) client.setCurrency(String(resolved_account.currency));
+            else if (auth?.currency) client.setCurrency(String(auth.currency));
+            const native_balance = (resolved_account as { balance?: number } | undefined)?.balance ?? auth?.balance;
+            if (typeof native_balance === 'number' && Number.isFinite(native_balance)) {
+                client.setBalance(String(native_balance));
             }
         }
-        if (!client.is_logged_in) {
+        if (!client.is_logged_in || !client.loginid) {
+            this.showLoginDialog();
+            return;
+        }
+        if (!api_base.api || api_base.api.connection?.readyState !== 1) {
+            this.showConnectionErrorDialog(
+                localize('Deriv is not connected'),
+                localize('The connection to Deriv is not open. Wait for the connection to return, then press Run again. No trade was sent.')
+            );
+            return;
+        }
+        if (is_options) {
+            if (!oauth_session) {
+                this.showConnectionErrorDialog(
+                    localize('Deriv session expired'),
+                    localize('Your Deriv session has expired. Sign in with Deriv again, then press Run. No trade was sent.')
+                );
+                return;
+            }
+            if (!client.getToken(client.loginid)) {
+                this.showConnectionErrorDialog(
+                    localize('Account is not authorized'),
+                    localize('The selected Deriv account is not authorized on this connection. Switch accounts or sign in with Deriv again. No trade was sent.')
+                );
+                return;
+            }
+        } else if (!client.getToken(client.loginid)) {
             this.showLoginDialog();
             return;
         }
@@ -417,6 +460,17 @@ export default class RunPanelStore {
             cancel_button_text: localize('Log in'),
             dismissable: false,
             is_closed_on_cancel: false,
+        };
+        this.is_dialog_open = true;
+    };
+
+    showConnectionErrorDialog = (title: string, message: string) => {
+        this.onOkButtonClick = this.onCloseDialog;
+        this.onCancelButtonClick = this.onCloseDialog;
+        this.dialog_options = {
+            title,
+            message,
+            ok_button_text: localize('Close'),
         };
         this.is_dialog_open = true;
     };

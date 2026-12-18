@@ -10,7 +10,7 @@
  * module adapts messages in both directions so they can reuse the one shared
  * connection. No token is logged, put in a URL by this app, or saved here.
  */
-import type { TDerivOAuthAccount, TDerivOAuthSession } from './deriv-oauth';
+import { isOAuthDemoAccount, type TDerivOAuthAccount, type TDerivOAuthSession } from './deriv-oauth';
 
 export const DERIV_OPTIONS_API_BASE = 'https://api.derivws.com';
 export const DERIV_OPTIONS_WS_PUBLIC = 'wss://api.derivws.com/trading/v1/options/ws/public';
@@ -471,7 +471,7 @@ export const buildOAuthAccountList = (session: TDerivOAuthSession) =>
         loginid: account.account_id,
         token: '',
         currency: account.currency,
-        is_virtual: account.account_type === 'demo' ? 1 : 0,
+        is_virtual: isOAuthDemoAccount(account) ? 1 : 0,
         account_category: 'trading',
         landing_company_name: '',
         is_disabled: 0,
@@ -539,7 +539,7 @@ export const buildOAuthClientAccounts = (session: TDerivOAuthSession) => {
         result[account.account_id] = {
             loginid: account.account_id,
             currency: account.currency,
-            is_virtual: account.account_type === 'demo' ? 1 : 0,
+            is_virtual: isOAuthDemoAccount(account) ? 1 : 0,
             account_type: account.account_type,
         };
     });

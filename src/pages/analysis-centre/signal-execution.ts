@@ -27,7 +27,7 @@ export const DEFAULT_SIGNAL_TRADE_SETTINGS: TSignalTradeSettings = {
     max_trades: '5',
     max_consecutive_losses: '3',
     max_consecutive_wins: '3',
-    continuous: false,
+    continuous: true,
     expiry_handling: 'stop_now',
 };
 

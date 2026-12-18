@@ -69,10 +69,10 @@ class APIBase {
     time_interval: ReturnType<typeof setInterval> | null = null;
     has_active_symbols = false;
     is_stopping = false;
-    active_symbols = [];
+    active_symbols: Array<{ symbol: string; pip: string; [key: string]: unknown }> = [];
     current_auth_subscriptions: SubscriptionPromise[] = [];
     is_authorized = false;
-    active_symbols_promise: Promise<void> | null = null;
+    active_symbols_promise: Promise<unknown> | null = null;
     common_store: CommonStore | undefined;
     landing_company: string | null = null;
 
@@ -177,6 +177,10 @@ class APIBase {
             this.options_status_message === ''
         ) {
             if (session && target_account) this.applyOAuthAccount(session);
+            if (!this.has_active_symbols && !this.active_symbols_promise) {
+                this.active_symbols_promise = this.getActiveSymbols();
+            }
+            this.toggleRunButton(false);
             chart_api.attach(this.api);
             return;
         }
@@ -203,6 +207,7 @@ class APIBase {
                     setConnectionStatus(CONNECTION_STATUS.CLOSED);
                     this.scheduleOptionsReconnect();
                 }
+                this.toggleRunButton(false);
                 return;
             }
         }
@@ -263,17 +268,23 @@ class APIBase {
                 this.scheduleOptionsReconnect();
             }
             setIsAuthorizing(false);
+            this.toggleRunButton(false);
             return;
         }
 
         if (session && target_account) {
             this.applyOAuthAccount(session);
             setIsAuthorizing(false);
-            await this.subscribe();
         }
 
-        if (!this.has_active_symbols) {
+        // Load the market list on every fresh connection. This runs in
+        // parallel with the account streams: a slow stream, a failed stream or
+        // a stream that retries must never hold back the market list.
+        if (!this.has_active_symbols || !this.active_symbols.length) {
             this.active_symbols_promise = this.getActiveSymbols();
+        }
+        if (session && target_account) {
+            this.subscribe().catch(() => undefined);
         }
         this.toggleRunButton(false);
         chart_api.attach(api);
@@ -549,26 +560,43 @@ class APIBase {
     }
 
     getActiveSymbols = async () => {
-        await doUntilDone(() => this.api?.send({ active_symbols: 'brief' }), [], this).then(
-            ({ active_symbols = [], error = {} }) => {
-                const pip_sizes = {};
-                if (active_symbols.length) this.has_active_symbols = true;
-                active_symbols.forEach(({ symbol, pip }: { symbol: string; pip: string }) => {
-                    (pip_sizes as Record<string, number>)[symbol] = +(+pip).toExponential().substring(3);
-                });
-                this.pip_sizes = pip_sizes as Record<string, number>;
-                this.toggleRunButton(false);
-                this.active_symbols = active_symbols;
-                try {
-                    window.dispatchEvent(
-                        new CustomEvent('davies:active-symbols-updated', { detail: { count: active_symbols.length } })
-                    );
-                } catch {
-                    // CustomEvent can be blocked in some test environments.
-                }
-                return active_symbols || error;
+        if (!this.api) return [];
+        try {
+            const response = await doUntilDone(
+                () => this.api?.send({ active_symbols: 'brief' }),
+                ['RateLimit', 'DisconnectError'],
+                this
+            );
+            const active_symbols = Array.isArray((response as { active_symbols?: unknown })?.active_symbols)
+                ? ((response as { active_symbols: Array<{ symbol: string; pip: string }> }).active_symbols ?? [])
+                : [];
+            const pip_sizes = {};
+            if (active_symbols.length) this.has_active_symbols = true;
+            active_symbols.forEach(({ symbol, pip }) => {
+                (pip_sizes as Record<string, number>)[symbol] = +(+pip).toExponential().substring(3);
+            });
+            this.pip_sizes = pip_sizes as Record<string, number>;
+            this.toggleRunButton(false);
+            if (active_symbols.length) this.active_symbols = active_symbols;
+            try {
+                window.dispatchEvent(
+                    new CustomEvent('davies:active-symbols-updated', { detail: { count: active_symbols.length } })
+                );
+            } catch {
+                // CustomEvent can be blocked in some test environments.
             }
-        );
+            if (!active_symbols.length && !this.options_status_message) {
+                this.options_status_message = 'Deriv did not send the market list. Check the connection.';
+            }
+            return active_symbols;
+        } catch (error) {
+            const message =
+                (error as { error?: { message?: string } })?.error?.message ||
+                (error as Error)?.message ||
+                'Deriv did not send the market list. Check the connection.';
+            if (!this.options_status_message) this.options_status_message = message;
+            return [];
+        }
     };
 
     toggleRunButton = (toggle: boolean) => {

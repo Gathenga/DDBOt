@@ -57,7 +57,7 @@
 .tj-head {
     display: flex;
     flex-wrap: wrap;
-    align-items: flex-end;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 0.8rem;
     padding: 1rem 1.4rem;
@@ -672,9 +672,6 @@
     }
 
     th {
-        position: sticky;
-        top: 0;
-        z-index: 1;
         background: var(--general-section-1);
         font-size: 0.95rem;
         font-weight: 700;
@@ -967,13 +964,13 @@ body[data-davies-mode='light'] .tj-session-row {
     box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
 }
 
-@media (max-width: 1279px) {
+@media (width <= 1279px) {
     .tj-filters {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 1023px) {
+@media (width <= 1023px) {
     .trading-journal {
         height: var(--tab-content-height-mobile);
         min-height: 42rem;
@@ -1027,7 +1024,7 @@ body[data-davies-mode='light'] .tj-session-row {
     }
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
     .tj-filters {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -1103,7 +1100,7 @@ body[data-davies-mode='light'] .tj-session-row {
     }
 }
 
-@media (max-width: 900px) {
+@media (width <= 900px) {
     .tj-overview {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }

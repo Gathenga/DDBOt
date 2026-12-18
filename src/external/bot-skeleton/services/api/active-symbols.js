@@ -16,20 +16,34 @@ export default class ActiveSymbols {
     }
 
     async retrieveActiveSymbols(is_forced_update = false) {
-        await this.trading_times.initialise();
+        // The Options API list has its own open/closed flags per symbol. The
+        // legacy trading_times request is not needed there, so a slow or
+        // unsupported trading_times answer cannot block the market list.
+        if (!api_base.isOptionsMode()) {
+            try {
+                await this.trading_times.initialise();
+            } catch {
+                // The market list still works without trading times.
+            }
+        }
 
-        if (!is_forced_update && this.is_initialised) {
+        if (!is_forced_update && this.is_initialised && this.active_symbols.length) {
             await this.init_promise;
             return this.active_symbols;
         }
 
         this.is_initialised = true;
 
-        if (api_base.has_active_symbols) {
+        if (api_base.has_active_symbols && (api_base?.active_symbols ?? []).length) {
             this.active_symbols = api_base?.active_symbols ?? [];
         } else {
-            await api_base.active_symbols_promise;
+            await api_base.active_symbols_promise?.catch(() => undefined);
             this.active_symbols = api_base?.active_symbols ?? [];
+            // One fresh request when the first answer was empty. No invented markets.
+            if (!this.active_symbols.length && api_base.api) {
+                await api_base.getActiveSymbols?.();
+                this.active_symbols = api_base?.active_symbols ?? [];
+            }
         }
 
         this.processed_symbols = this.processActiveSymbols();

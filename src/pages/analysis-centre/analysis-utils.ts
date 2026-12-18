@@ -126,6 +126,48 @@ export type TOverUnderStats = {
     sample_size: number;
 };
 
+export type TBarrierStats = {
+    barrier: number;
+    over_count: number;
+    equal_count: number;
+    under_count: number;
+    over_rate: number;
+    equal_rate: number;
+    under_rate: number;
+    sample_size: number;
+};
+
+/**
+ * Real counts for the analysis barrier B:
+ * Over B = digits B+1..9, Equal B = digit B, Under B = digits 0..B-1.
+ * This is a descriptive statistic, not the purchase barrier of a contract.
+ */
+export const calculateBarrierStats = (digits: number[], barrier: number): TBarrierStats => {
+    const safe_barrier = Number.isFinite(barrier) ? Math.max(0, Math.min(9, Math.round(barrier))) : 5;
+    const sample_size = digits.length;
+    const over_count = digits.filter(digit => digit > safe_barrier).length;
+    const equal_count = digits.filter(digit => digit === safe_barrier).length;
+    const under_count = digits.filter(digit => digit < safe_barrier).length;
+    const rate = (count: number) => (sample_size ? count / sample_size : 0);
+    return {
+        barrier: safe_barrier,
+        over_count,
+        equal_count,
+        under_count,
+        over_rate: rate(over_count),
+        equal_rate: rate(equal_count),
+        under_rate: rate(under_count),
+        sample_size,
+    };
+};
+
+/** Last digits with their even/odd class. 0,2,4,6,8 = even; 1,3,5,7,9 = odd. */
+export const recentParity = (digits: number[], limit = 12): Array<{ digit: number; parity: 'even' | 'odd' }> =>
+    digits.slice(-Math.max(1, limit)).map(digit => ({
+        digit,
+        parity: digit % 2 === 0 ? 'even' : 'odd',
+    }));
+
 /** Expected rate for "over N" is (9 - N) / 10. For "under N" it is N / 10. */
 export const expectedOverRate = (over: number): number => Math.max(0, 9 - over) / 10;
 export const expectedUnderRate = (under: number): number => Math.max(0, under) / 10;
