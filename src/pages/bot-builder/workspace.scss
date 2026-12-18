@@ -52,8 +52,14 @@ body > .blocklyWidgetDiv {
     }
 
     // Push the canvas below the open tools drawer so it never covers blocks.
+    // Use padding on the workspace root (not margin) so the absolutely
+    // positioned toolbar stays at the top and only the canvas moves down.
+    body.davies-mobile-tools-open #scratch_div {
+        padding-top: 20rem;
+        box-sizing: border-box;
+    }
+
     body.davies-mobile-tools-open .injectionDiv {
-        margin-top: 20rem;
         height: calc(100vh - 36.4rem);
         min-height: 16rem;
     }
