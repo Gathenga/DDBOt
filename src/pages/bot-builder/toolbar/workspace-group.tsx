@@ -48,6 +48,19 @@ const WorkspaceGroup = observer(() => {
     };
 
     React.useEffect(() => {
+        const is_open = is_mobile_tools_open && !isDesktop;
+        document.body.classList.toggle('davies-mobile-tools-open', is_open);
+        const timer = setTimeout(() => {
+            const blockly = getBotBlockly();
+            blockly?.svgResize?.(blockly.derivWorkspace);
+        }, 80);
+        return () => {
+            clearTimeout(timer);
+            document.body.classList.remove('davies-mobile-tools-open');
+        };
+    }, [is_mobile_tools_open, isDesktop]);
+
+    React.useEffect(() => {
         if (!is_fullscreen) return;
         document.body.classList.add('davies-workspace-fullscreen');
         const onKeyDown = (event: KeyboardEvent) => {
