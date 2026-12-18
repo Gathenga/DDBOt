@@ -3,6 +3,7 @@ import classNames from 'classnames';
 import ContentLoader from 'react-content-loader';
 import Money from '@/components/shared_ui/money';
 import { TContractInfo } from '@/components/summary/summary-card.types';
+import { getMarketName } from '@/components/shared';
 import { popover_zindex } from '@/constants/z-indexes';
 import { getContractTypeName } from '@/external/bot-skeleton';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
@@ -108,6 +109,11 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
         <div className='transactions__popover-content'>
             <PopoverItem title={<Localize i18n_default_text='Contract ID' />}>
                 <div className='transactions__popover-value'>{contract_id ?? '—'}</div>
+            </PopoverItem>
+            <PopoverItem title={<Localize i18n_default_text='Market' />}>
+                <div className='transactions__popover-value'>
+                    {getMarketName(contract.underlying_symbol ?? '') ?? contract.underlying_symbol ?? '—'}
+                </div>
             </PopoverItem>
             <PopoverItem title={<Localize i18n_default_text='Contract type' />}>
                 <div className='transactions__popover-value'>{getContractTypeName(contract)}</div>

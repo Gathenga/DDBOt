@@ -1,6 +1,7 @@
 import { ReactElement } from 'react';
 import classNames from 'classnames';
 import ContentLoader from 'react-content-loader';
+import { getMarketName } from '@/components/shared';
 import { getContractTypeName } from '@/external/bot-skeleton';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
 import { localize } from '@deriv-com/translations';
@@ -88,6 +89,13 @@ export default function MobileTransactionCards({ transaction }: { transaction: T
                         </div>
                     }
                 />
+            </div>
+            <div className={`${PARENT_CLASS}__card__row`}>
+                <CardColumn
+                    title='Market'
+                    label={getMarketName(transaction?.underlying_symbol ?? '') ?? transaction?.underlying_symbol ?? '—'}
+                />
+                <CardColumn title='Contract type' label={getContractTypeName(transaction)} right_aligned />
             </div>
             <div className={`${PARENT_CLASS}__card__row`}>
                 <CardColumn title='Contract ID' label={transaction?.contract_id ?? transaction?.transaction_ids?.buy ?? '—'} />

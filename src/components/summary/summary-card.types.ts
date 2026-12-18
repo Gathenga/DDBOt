@@ -16,6 +16,7 @@ export type TContractInfo = Omit<
     exit_tick_time?: TDateType;
     purchase_time_display?: string;
     settlement_time_display?: string;
+    underlying_symbol?: string;
     verdict?: string;
 };
 

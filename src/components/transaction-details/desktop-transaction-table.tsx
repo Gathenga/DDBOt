@@ -6,7 +6,7 @@ import { getContractTypeName } from '@/external/bot-skeleton';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
 import { localize } from '@deriv-com/translations';
 import { MarketIcon } from '../market/market-icon';
-import { convertDateFormat } from '../shared';
+import { convertDateFormat, getMarketName } from '../shared';
 import Popover from '../shared_ui/popover';
 import { TradeTypeIcon } from '../trade-type/trade-type-icon';
 import { TColumn, TDesktopTransactionTable, TTableCell } from './transaction-details.types';
@@ -98,18 +98,29 @@ export default function DesktopTransactionTable({
                                 />
                                 <TableCell
                                     label={
-                                        <IconWrapper
-                                            message={data?.display_name}
-                                            icon={<MarketIcon type={data?.underlying} size='sm' />}
-                                        />
+                                        <div className={`${PARENT_CLASS}__cell-with-text`}>
+                                            <IconWrapper
+                                                message={data?.display_name ?? data?.underlying_symbol}
+                                                icon={<MarketIcon type={data?.underlying} size='sm' />}
+                                            />
+                                            <span>
+                                                {data?.display_name ??
+                                                    getMarketName(data?.underlying_symbol ?? '') ??
+                                                    data?.underlying_symbol ??
+                                                    '—'}
+                                            </span>
+                                        </div>
                                     }
                                 />
                                 <TableCell
                                     label={
-                                        <IconWrapper
-                                            message={getContractTypeName(data)}
-                                            icon={<TradeTypeIcon type={data?.contract_type} size='sm' />}
-                                        />
+                                        <div className={`${PARENT_CLASS}__cell-with-text`}>
+                                            <IconWrapper
+                                                message={getContractTypeName(data)}
+                                                icon={<TradeTypeIcon type={data?.contract_type} size='sm' />}
+                                            />
+                                            <span>{getContractTypeName(data)}</span>
+                                        </div>
                                     }
                                 />
                                 <TableCell label={data?.entry_tick ?? '—'} />

@@ -20,6 +20,7 @@ export type TTransaction = {
     exit_tick_time: string;
     settlement_time_display?: string;
     purchase_time_display?: string;
+    underlying_symbol?: string;
     status?: string;
     is_completed: boolean;
     payout: number;
