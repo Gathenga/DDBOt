@@ -1,5 +1,6 @@
 import React from 'react';
 import { observer } from 'mobx-react-lite';
+import { api_base } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
 import MarketSelect from '@/pages/trading-tools/components/market-select';
@@ -398,6 +399,12 @@ const AnalysisCentre = observer(() => {
     const direct = useDirectSignalTrade();
     const [tab, setTab] = React.useState<TTab>('circles');
     const [scanner_open, setScannerOpen] = React.useState(false);
+
+    // The Analysis Tool also opens as its own page (/analysis-tool). Start the
+    // shared Deriv connection there when the main app shell did not start it.
+    React.useEffect(() => {
+        if (!api_base.api) api_base.init()?.catch?.(() => undefined);
+    }, []);
     const live_status: TLiveTickStatus =
         connectionStatus === CONNECTION_STATUS.OPENED
             ? 'live'
