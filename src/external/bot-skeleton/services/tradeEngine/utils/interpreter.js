@@ -1,4 +1,3 @@
-import { isMultiplierContract } from '@/components/shared';
 import cloneThorough from '@/utils/clone';
 import JSInterpreter from '@deriv/js-interpreter';
 import { unrecoverable_errors } from '../../../constants/messages';
@@ -177,15 +176,33 @@ const Interpreter = () => {
                         resolve();
                     });
                 } else if (
+                    bot.tradeEngine.contractId &&
                     bot.tradeEngine.isSold === false &&
-                    !$scope.is_error_triggered &&
-                    isMultiplierContract(bot?.tradeEngine?.data?.contract?.contract_type ?? '')
+                    !$scope.is_error_triggered
                 ) {
-                    globalObserver.register('contract.status', async contractStatus => {
-                        if (contractStatus.id === 'contract.sold') {
-                            terminateSession().then(() => resolve());
-                        }
-                    });
+                    // A contract is still open. Wait for its real settlement before
+                    // removing subscriptions, so the final result, exit spot and
+                    // profit/loss reach the transaction panel and the journal.
+                    api_base.is_stopping = true;
+                    let settled = false;
+                    const finishStop = () => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(settle_timeout);
+                        globalObserver.unregister('contract.status', on_contract_status);
+                        terminateSession().then(() => {
+                            api_base.is_stopping = false;
+                            resolve();
+                        });
+                    };
+                    const on_contract_status = contractStatus => {
+                        if (contractStatus.id === 'contract.sold') finishStop();
+                    };
+                    const settle_timeout = setTimeout(finishStop, 30000);
+                    globalObserver.register('contract.status', on_contract_status);
+                    // If the user already pressed Stop again or a sold event was
+                    // missed, the short safety timer still closes the session.
+                    if (bot.tradeEngine.isSold !== false) finishStop();
                 } else {
                     api_base.is_stopping = true;
                     terminateSession().then(() => {

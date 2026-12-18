@@ -55,6 +55,8 @@ describe('transaction accounting', () => {
         expect(contract.entry_tick_time).toBeTruthy();
         expect(contract.exit_tick_time).toBeTruthy();
         expect(contract.purchase_time_display).not.toContain('1970');
+        expect(contract.purchase_time_display).not.toContain('58933');
+        expect(contract.purchase_time_display).toContain('2026-12-18');
         expect(contract.settlement_time_display).toBeTruthy();
     });
 

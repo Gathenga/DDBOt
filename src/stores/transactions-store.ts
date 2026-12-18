@@ -42,22 +42,26 @@ export const toNumber = (value: unknown): number | undefined => {
     return Number.isFinite(number) ? number : undefined;
 };
 
-const toTimeMillis = (value: unknown): unknown => {
+// formatDate / toMoment expect epoch in seconds (or a date string).
+// Deriv sends seconds. Convert milliseconds to seconds if a provider sends them.
+const toTimeInput = (value: unknown): string | number | undefined => {
     if (value === null || value === undefined || value === '') return undefined;
-    if (typeof value === 'number') return value < 1e12 ? value * 1000 : value;
-    if (typeof value === 'string' && /^\d+$/.test(value.trim())) {
-        const number = Number(value);
-        return number < 1e12 ? number * 1000 : number;
+    let numeric: number | undefined;
+    if (typeof value === 'number') numeric = value;
+    else if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())) numeric = Number(value);
+    if (numeric !== undefined) {
+        if (!Number.isFinite(numeric)) return undefined;
+        return numeric > 1e12 ? numeric / 1000 : numeric;
     }
-    return value;
+    return String(value);
 };
 
 const formatTimeValue = (value: unknown): string | undefined => {
-    const millis = toTimeMillis(value);
-    if (millis === undefined) return undefined;
+    const input = toTimeInput(value);
+    if (input === undefined) return undefined;
     try {
-        const formatted = formatDate(millis as never, 'YYYY-M-D HH:mm:ss [GMT]');
-        return formatted && formatted !== 'Invalid date' ? formatted : undefined;
+        const formatted = formatDate(input as never, 'YYYY-M-D HH:mm:ss [GMT]');
+        return formatted && formatted !== 'Invalid date' && !/^(NaN|Invalid)/i.test(formatted) ? formatted : undefined;
     } catch {
         return undefined;
     }
