@@ -189,20 +189,23 @@ const Interpreter = () => {
                         if (settled) return;
                         settled = true;
                         clearTimeout(settle_timeout);
-                        globalObserver.unregister('contract.status', on_contract_status);
+                        clearInterval(settle_poll);
                         terminateSession().then(() => {
                             api_base.is_stopping = false;
                             resolve();
                         });
                     };
-                    const on_contract_status = contractStatus => {
-                        if (contractStatus.id === 'contract.sold') finishStop();
-                    };
-                    const settle_timeout = setTimeout(finishStop, 30000);
-                    globalObserver.register('contract.status', on_contract_status);
-                    // If the user already pressed Stop again or a sold event was
-                    // missed, the short safety timer still closes the session.
-                    if (bot.tradeEngine.isSold !== false) finishStop();
+                    const is_contract_settled = () =>
+                        !bot.tradeEngine.contractId || bot.tradeEngine.isSold !== false;
+                    // Poll the contract state directly. Other listeners can remove
+                    // globalObserver handlers while stopping, which would leave the
+                    // bot waiting for the full safety timeout after settlement.
+                    const settle_poll = setInterval(() => {
+                        if (is_contract_settled()) finishStop();
+                    }, 100);
+                    const settle_timeout = setTimeout(finishStop, 15000);
+                    // If the contract already settled before Stop was pressed, close now.
+                    if (is_contract_settled()) finishStop();
                 } else {
                     api_base.is_stopping = true;
                     terminateSession().then(() => {
