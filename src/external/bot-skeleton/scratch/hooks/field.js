@@ -1,8 +1,14 @@
 import { runInvisibleEvents } from '../utils';
 
 window.Blockly.FieldDropdown.prototype.updateOptions = function (dropdown_options, options = {}) {
+    // Only close the open menu when it belongs to this field. Background
+    // option refreshes on other blocks must never close the menu the user
+    // has open.
     if (window.Blockly.DropDownDiv.isVisible()) {
-        window.Blockly.DropDownDiv.hideWithoutAnimation();
+        const owner = window.Blockly.DropDownDiv.getOwner?.();
+        if (!owner || owner === this) {
+            window.Blockly.DropDownDiv.hideWithoutAnimation();
+        }
     }
 
     this.menuGenerator_ = dropdown_options;

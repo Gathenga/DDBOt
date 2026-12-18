@@ -71,8 +71,16 @@ window.Blockly.Blocks.trade_definition_contracttype = {
             return;
         }
 
-        if (event.type === window.Blockly.Events.BLOCK_CHANGE && is_load_event) {
+        if (
+            event.type === window.Blockly.Events.BLOCK_CHANGE &&
+            is_load_event &&
+            event.name !== 'TYPE_LIST' &&
+            event.name !== 'PURCHASE_LIST'
+        ) {
             // Loaded bots keep their stored contract type when it is valid.
+            // Ignore the change events that this option refresh causes itself;
+            // otherwise loading a bot repeats the refresh forever and closes
+            // any open dropdown.
             const trade_definition_block = this.workspace.getTradeDefinitionBlock();
             const trade_type_field = trade_definition_block
                 ?.getChildByType('trade_definition_tradetype')
