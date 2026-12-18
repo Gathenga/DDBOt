@@ -1,9 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
+import CurrencyFlag from '@/components/display-currency/currency-flag';
+import DisplayCurrencySwitcher from '@/components/display-currency/display-currency-switcher';
+import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import type ClientStore from '@/stores/client-store';
 import type JournalStore from '@/stores/journal-store';
 import type LoadModalStore from '@/stores/load-modal-store';
 import type RunPanelStore from '@/stores/run-panel-store';
-import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
+import {
+    DISPLAY_CURRENCY_EVENT,
+    DISPLAY_CURRENCY_NAMES,
+    isDisplayCurrency,
+} from '@/utils/display-currency';
 import {
     buildCumulativeProfit,
     buildDailyPerformance,
@@ -20,15 +27,8 @@ import {
     type TRates,
     type TSessionStats,
 } from './command-centre-utils';
-import type { TMarket, TDashboardTrade, TTick, TSessionEvent } from './use-command-centre-data';
+import type { TDashboardTrade, TMarket, TSessionEvent,TTick } from './use-command-centre-data';
 import { DISPLAY_CURRENCY_KEY } from './use-command-centre-data';
-import DisplayCurrencySwitcher from '@/components/display-currency/display-currency-switcher';
-import {
-    DISPLAY_CURRENCY_FLAGS,
-    DISPLAY_CURRENCY_NAMES,
-    DISPLAY_CURRENCY_EVENT,
-    isDisplayCurrency,
-} from '@/utils/display-currency';
 
 const readDisplayCurrency = (fallback: string) => {
     try {
@@ -78,7 +78,6 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
         ? convertAmount(balance_number, account_currency, display_currency, rates)
         : null;
     const rate_is_loading = rates.status === 'loading' || rates.status === 'idle';
-    const display_flag = DISPLAY_CURRENCY_FLAGS[display_currency];
     const display_name = DISPLAY_CURRENCY_NAMES[display_currency];
     const today = filterTradesByRange(trades, 'today');
     const today_profit = today.length
@@ -116,7 +115,7 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                     {has_balance && display_currency !== account_currency && (
                         <div className='cc-account__converted' aria-live='polite'>
                             <span className='cc-account__converted-flag' aria-hidden='true'>
-                                {display_flag}
+                                <CurrencyFlag code={display_currency} />
                             </span>
                             {estimate !== null ? (
                                 <>

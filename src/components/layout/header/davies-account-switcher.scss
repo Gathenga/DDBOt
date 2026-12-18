@@ -91,6 +91,22 @@
         font-size: 1.25rem;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
+
+        small {
+            margin-inline-start: 0.3rem;
+            font-size: 0.82em;
+            font-weight: 600;
+            color: var(--text-less-prominent);
+        }
+    }
+
+    &__trigger-flag-svg {
+        width: 2rem;
+    }
+
+    &__inline-flag {
+        width: 1.4rem;
+        box-shadow: none;
     }
 
     &__chevron {
@@ -440,6 +456,10 @@
         &__trigger-flag {
             width: 1.7rem;
             height: 1.7rem;
+        }
+
+        &__trigger-flag-svg {
+            width: 1.7rem;
         }
 
         &__panel {

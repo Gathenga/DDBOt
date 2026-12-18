@@ -1,12 +1,12 @@
 import React from 'react';
 import {
     DISPLAY_CURRENCIES,
-    DISPLAY_CURRENCY_FLAGS,
     DISPLAY_CURRENCY_NAMES,
     DISPLAY_CURRENCY_SYMBOLS,
     type TDisplayCurrency,
     useDisplayCurrency,
 } from '@/utils/display-currency';
+import CurrencyFlag from './currency-flag';
 import './display-currency-switcher.scss';
 
 type TDisplayCurrencySwitcherProps = {
@@ -55,9 +55,9 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
         ? 'Loading live exchange rates'
         : error
           ? 'Exchange rate is temporarily unavailable. The rate is retried automatically.'
-          : rates?.source
-            ? `Rates: ${rates.source}${rates.updated_at ? ` · updated ${new Date(rates.updated_at).toLocaleString()}` : ''}`
-            : 'Display only. Your account currency and stakes stay unchanged.';
+                      : rates?.source
+              ? `${rates.cached ? 'Cached rate' : 'Live rates'}: ${rates.source.replace(/^Cached rate \(?|\)$/g, '')}${rates.updated_at ? ` · updated ${new Date(rates.updated_at).toLocaleString()}` : ''}`
+              : 'Display only. Your account currency and stakes stay unchanged.';
 
     return (
         <div
@@ -82,7 +82,7 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
                 }}
             >
                 <span className='dcs__flag' aria-hidden='true'>
-                    {DISPLAY_CURRENCY_FLAGS[currency]}
+                    <CurrencyFlag code={currency} className='dcs__flag-svg' />
                 </span>
                 <span className='dcs__code'>{currency}</span>
                 <span className={`dcs__dot${loading ? ' is-loading' : rates ? ' is-ready' : ' is-waiting'}`} aria-hidden='true' />
@@ -105,7 +105,7 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
                                     onClick={() => select_currency(code)}
                                 >
                                     <span className='dcs__flag dcs__flag--option' aria-hidden='true'>
-                                        {DISPLAY_CURRENCY_FLAGS[code]}
+                                        <CurrencyFlag code={code} className='dcs__flag-svg' />
                                     </span>
                                     <span className='dcs__option-text'>
                                         <strong>

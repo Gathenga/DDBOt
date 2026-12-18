@@ -155,13 +155,14 @@ export default class SummaryCardStore {
     }
 
     onBotContractEvent(contract: TContractInfo) {
-        const { profit } = contract;
+        const profit = Number(contract.profit) || 0;
         const indicative = getIndicativePrice(contract as ProposalOpenContract);
         this.profit = profit;
 
-        if (this.contract_id !== contract.id) {
+        const current_id = contract.contract_id ?? contract.id;
+        if (this.contract_id !== current_id) {
             this.clear(false);
-            this.contract_id = contract.id;
+            this.contract_id = current_id;
             this.indicative = indicative;
         }
 

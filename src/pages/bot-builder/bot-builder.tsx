@@ -36,6 +36,17 @@ const BotBuilder = observer(() => {
     }, [onMount, onUnmount]);
 
     React.useEffect(() => {
+        if (active_tab !== 1) return;
+        // Blockly must recalculate its size after the tab becomes visible again,
+        // otherwise fields can be drawn at the old position.
+        const timer = setTimeout(() => {
+            const workspace = window.Blockly?.derivWorkspace;
+            if (workspace) window.Blockly?.svgResize?.(workspace);
+        }, 80);
+        return () => clearTimeout(timer);
+    }, [active_tab, is_loading]);
+
+    React.useEffect(() => {
         const workspace = window.Blockly?.derivWorkspace;
         if (workspace && is_running && !is_blockly_listener_registered.current) {
             is_blockly_listener_registered.current = true;

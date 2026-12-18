@@ -306,19 +306,31 @@ export const doUntilDone = (promiseFn, errors_to_ignore, api_base) => {
 
 export const createDetails = contract => {
     const { sell_price: sellPrice, buy_price: buyPrice, currency } = contract;
-    const profit = getRoundedNumber(sellPrice - buyPrice, currency);
+    const profit = getRoundedNumber(Number(sellPrice) - Number(buyPrice), currency);
     const result = profit < 0 ? 'loss' : 'win';
+    // Deriv sends tick fields for tick contracts and spot fields for other
+    // contracts. Read both so entry/exit values are never missing.
+    const entryValue = contract.entry_tick ?? contract.entry_spot ?? contract.entry_tick_display_value ?? contract.entry_spot_display_value;
+    const exitValue = contract.exit_tick ?? contract.exit_spot ?? contract.exit_tick_display_value ?? contract.exit_spot_display_value;
+    const entryTime = contract.entry_tick_time ?? contract.entry_spot_time ?? contract.purchase_time;
+    const exitTime = contract.exit_tick_time ?? contract.exit_spot_time ?? contract.sell_time;
+    const formatSpotTime = value => {
+        if (value === undefined || value === null || value === '') return '';
+        const seconds = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : Number(value);
+        if (!Number.isFinite(seconds)) return '';
+        return formatTime(parseInt(`${seconds}000`), 'HH:mm:ss');
+    };
 
     return [
-        contract.transaction_ids.buy,
+        contract.transaction_ids?.buy,
         +contract.buy_price,
         +contract.sell_price,
         profit,
         contract.contract_type,
-        formatTime(parseInt(`${contract.entry_tick_time}000`), 'HH:mm:ss'),
-        +contract.entry_tick,
-        formatTime(parseInt(`${contract.exit_tick_time}000`), 'HH:mm:ss'),
-        +contract.exit_tick,
+        formatSpotTime(entryTime),
+        entryValue === undefined ? NaN : +entryValue,
+        formatSpotTime(exitTime),
+        exitValue === undefined ? NaN : +exitValue,
         +(contract.barrier ? contract.barrier : 0),
         result,
     ];

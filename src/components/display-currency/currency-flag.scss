@@ -1,0 +1,10 @@
+.currency-flag {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: auto;
+    aspect-ratio: 3 / 2;
+    border-radius: 0.2rem;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 14%);
+    vertical-align: middle;
+}

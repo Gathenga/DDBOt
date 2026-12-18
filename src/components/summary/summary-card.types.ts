@@ -14,6 +14,9 @@ export type TContractInfo = Omit<
     entry_tick_time?: TDateType;
     exit_tick?: TDateType;
     exit_tick_time?: TDateType;
+    purchase_time_display?: string;
+    settlement_time_display?: string;
+    verdict?: string;
 };
 
 export interface TSummaryCardProps {

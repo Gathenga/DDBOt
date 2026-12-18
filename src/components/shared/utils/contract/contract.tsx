@@ -123,6 +123,8 @@ export const getCancellationPrice = (contract_info: TContractInfo) => {
 export const isEnded = (contract_info: TContractInfo) =>
     !!(
         (contract_info.status && contract_info.status !== 'open') ||
+        contract_info.is_sold === true ||
+        Number(contract_info.is_sold) === 1 ||
         contract_info.is_expired ||
         contract_info.is_settleable
     );

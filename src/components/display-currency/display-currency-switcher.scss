@@ -127,9 +127,16 @@
         }
     }
 
+    &__flag-svg {
+        width: 2rem;
+    }
+
     &__flag--option {
         width: 2.4rem;
-        font-size: 1.9rem;
+
+        .dcs__flag-svg {
+            width: 2.4rem;
+        }
     }
 
     &__option-text {
@@ -183,13 +190,14 @@
         opacity: 1;
         transform: scale(1);
     }
+
     50% {
         opacity: 0.45;
         transform: scale(0.82);
     }
 }
 
-@media (max-width: 600px) {
+@media (width <= 600px) {
     .dcs {
         &__trigger {
             height: 3.4rem;

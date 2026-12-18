@@ -106,16 +106,10 @@ export const validateSignalTradeSettings = (
             errors.push(
                 `The maximum martingale stake (${max_potential_stake.toFixed(2)}) is more than the account balance.`
             );
-        } else if (
-            settings.stop_loss.trim() !== '' &&
-            stop_loss !== null &&
-            Number.isFinite(stop_loss) &&
-            max_potential_stake > stop_loss
-        ) {
-            errors.push(
-                'The maximum martingale stake is more than the stop loss. Lower the progression or raise the stop loss.'
-            );
         }
+        // Stop loss limits the session profit/loss, not one stake. The execution
+        // loop stops as soon as the settled total reaches the stop loss, so a
+        // valid martingale is not rejected when the last step is above it.
     }
 
     if (errors.length) return { ok: false, errors };

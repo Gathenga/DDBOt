@@ -260,6 +260,22 @@
         }
     }
 
+    &__open {
+        font-size: 1rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--text-less-prominent);
+    }
+
+    &__pl--win {
+        color: var(--text-profit-success);
+    }
+
+    &__pl--loss {
+        color: var(--text-loss-danger);
+    }
+
     &__info {
         &-header {
             font-weight: bold;

@@ -47,7 +47,7 @@ export const FX_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
 export const FX_FALLBACK_URL = 'https://api.frankfurter.app/latest?from=USD';
 export const FX_TERTIARY_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json';
 export const FX_BTC_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot';
-const FX_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const FX_CACHE_TTL_MS = 15 * 60 * 1000;
 const FX_REQUEST_TIMEOUT_MS = 7000;
 const DERIV_RATE_TIMEOUT_MS = 2500;
 

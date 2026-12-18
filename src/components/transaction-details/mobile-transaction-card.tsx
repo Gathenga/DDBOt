@@ -90,31 +90,52 @@ export default function MobileTransactionCards({ transaction }: { transaction: T
                 />
             </div>
             <div className={`${PARENT_CLASS}__card__row`}>
-                <CardColumn title='Ref. ID' label={transaction?.transaction_ids?.buy} />
-            </div>
-            <div className={`${PARENT_CLASS}__card__row`}>
+                <CardColumn title='Contract ID' label={transaction?.contract_id ?? transaction?.transaction_ids?.buy ?? '—'} />
                 <CardColumn
-                    title='Timestamp'
-                    label={convertDateFormat(
-                        transaction?.date_start,
-                        'YYYY-M-D HH:mm:ss [GMT]',
-                        'YYYY-MM-DD HH:mm:ss [GMT]'
-                    )}
-                />
-                <CardColumn
-                    title='Entry Spot'
-                    label={transaction?.entry_tick}
+                    title='Status'
+                    label={
+                        transaction?.is_completed
+                            ? (Number(transaction?.profit) || 0) >= 0
+                                ? localize('Won')
+                                : localize('Lost')
+                            : localize('Open')
+                    }
                     right_aligned
-                    loader={!transaction.entry_tick}
                 />
             </div>
             <div className={`${PARENT_CLASS}__card__row`}>
-                <CardColumn title='Buy Price' label={Math.abs(transaction?.buy_price ?? 0).toFixed(2)} />
                 <CardColumn
-                    title='Exit Spot'
-                    label={transaction?.exit_tick}
+                    title='Purchase time'
+                    label={
+                        convertDateFormat(
+                            transaction?.date_start,
+                            'YYYY-M-D HH:mm:ss [GMT]',
+                            'YYYY-MM-DD HH:mm:ss [GMT]'
+                        ) || '—'
+                    }
+                />
+                <CardColumn
+                    title='Settlement time'
+                    label={
+                        convertDateFormat(
+                            transaction?.settlement_time_display ?? transaction?.exit_tick_time,
+                            'YYYY-M-D HH:mm:ss [GMT]',
+                            'YYYY-MM-DD HH:mm:ss [GMT]'
+                        ) || '—'
+                    }
                     right_aligned
-                    loader={!transaction.exit_tick}
+                />
+            </div>
+            <div className={`${PARENT_CLASS}__card__row`}>
+                <CardColumn title='Entry Spot' label={transaction?.entry_tick ?? '—'} />
+                <CardColumn title='Exit Spot' label={transaction?.exit_tick ?? '—'} right_aligned />
+            </div>
+            <div className={`${PARENT_CLASS}__card__row`}>
+                <CardColumn title='Buy Price' label={Math.abs(Number(transaction?.buy_price) || 0).toFixed(2)} />
+                <CardColumn
+                    title='Potential payout'
+                    label={Math.abs(Number(transaction?.payout) || 0).toFixed(2)}
+                    right_aligned
                 />
             </div>
 
@@ -122,17 +143,20 @@ export default function MobileTransactionCards({ transaction }: { transaction: T
                 <CardColumn title='Profit / Loss' large_title />
                 <CardColumn
                     label={
-                        <div
-                            className={classNames({
-                                [`${PARENT_CLASS}__card__profit--win`]: transaction?.profit > 0,
-                                [`${PARENT_CLASS}__card__profit--loss`]: transaction?.profit < 0,
-                            })}
-                        >
-                            {Math.abs(transaction?.profit ?? 0).toFixed(2)}
-                        </div>
+                        transaction?.is_completed ? (
+                            <div
+                                className={classNames({
+                                    [`${PARENT_CLASS}__card__profit--win`]: (Number(transaction?.profit) || 0) >= 0,
+                                    [`${PARENT_CLASS}__card__profit--loss`]: (Number(transaction?.profit) || 0) < 0,
+                                })}
+                            >
+                                {Math.abs(Number(transaction?.profit) || 0).toFixed(2)}
+                            </div>
+                        ) : (
+                            '—'
+                        )
                     }
                     right_aligned
-                    loader={!transaction.is_completed}
                 />
             </div>
         </div>

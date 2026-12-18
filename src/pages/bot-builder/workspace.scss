@@ -31,6 +31,25 @@
     position: relative;
     touch-action: none;
     overflow: hidden;
+
+    // The DAVIES toolbox is an overlay on the left (23.6rem wide). Move the
+    // Blockly canvas beside it so the overlay never covers fields or blocks.
+    @include desktop-screen {
+        margin-inline-start: 23.6rem;
+        width: calc(100% - 23.6rem);
+    }
+}
+
+// Keep Blockly's own dropdown menu above app panels and modals.
+body > .blocklyDropDownDiv,
+body > .blocklyWidgetDiv {
+    z-index: 2147482500 !important;
+}
+
+@include mobile-or-tablet-screen {
+    #scratch_div .toolbar__wrapper {
+        top: 0.6rem;
+    }
 }
 
 .davies-workspace-loading {

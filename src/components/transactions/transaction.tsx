@@ -86,76 +86,121 @@ const PopoverItem = ({ icon, title, children }: TPopoverItem) => (
     </div>
 );
 
-const PopoverContent = ({ contract }: TPopoverContent) => (
-    <div className='transactions__popover-content'>
-        {contract.transaction_ids && (
-            <PopoverItem title={<Localize i18n_default_text='Reference IDs' />}>
-                {contract.transaction_ids.buy && (
-                    <div className='transactions__popover-value'>
-                        {`${contract.transaction_ids.buy} ${localize('(Buy)')}`}
-                    </div>
-                )}
-                {contract.transaction_ids.sell && (
-                    <div className='transactions__popover-value'>
-                        {`${contract.transaction_ids.sell} ${localize('(Sell)')}`}
-                    </div>
-                )}
+const formatContractTime = (value?: string | number) => {
+    if (!value) return '—';
+    const formatted = convertDateFormat(value, 'YYYY-M-D HH:mm:ss [GMT]', 'YYYY-MM-DD HH:mm:ss [GMT]');
+    return formatted || String(value);
+};
+
+const formatMoneyValue = (value: unknown, currency?: string) => {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return '—';
+    return `${number.toFixed(2)}${currency ? ` ${currency}` : ''}`;
+};
+
+const PopoverContent = ({ contract }: TPopoverContent) => {
+    const contract_id = contract.contract_id ?? contract.transaction_ids?.buy;
+    const is_settled = !!contract.is_completed;
+    const profit = Number(contract.profit) || 0;
+    const status_text = is_settled ? (profit > 0 ? localize('Won') : localize('Lost')) : localize('Open');
+
+    return (
+        <div className='transactions__popover-content'>
+            <PopoverItem title={<Localize i18n_default_text='Contract ID' />}>
+                <div className='transactions__popover-value'>{contract_id ?? '—'}</div>
             </PopoverItem>
-        )}
-        {contract.tick_count && (
-            <PopoverItem title={localize('Duration')}>
-                <div className='transactions__popover-value'>{`${contract.tick_count} ${localize('ticks')}`}</div>
+            <PopoverItem title={<Localize i18n_default_text='Contract type' />}>
+                <div className='transactions__popover-value'>{getContractTypeName(contract)}</div>
             </PopoverItem>
-        )}
-        {(contract.barrier && (
-            <PopoverItem title={localize('Barrier')}>
-                <div className='transactions__popover-value'>{contract.barrier}</div>
-            </PopoverItem>
-        )) ||
-            (contract.high_barrier && contract.low_barrier && (
-                <PopoverItem title={localize('Barriers')}>
-                    <div className='transactions__popover-value'>{`${contract.high_barrier} ${localize(
-                        '(High)'
-                    )}`}</div>
-                    <div className='transactions__popover-value'>{`${contract.low_barrier} ${localize('(Low)')}`}</div>
-                </PopoverItem>
-            ))}
-        {contract.date_start && (
-            <PopoverItem title={localize('Start time')}>
-                <div className='transactions__popover-value'>
-                    {convertDateFormat(contract.date_start, 'YYYY-M-D HH:mm:ss [GMT]', 'YYYY-MM-DD HH:mm:ss [GMT]')}
+            <PopoverItem title={<Localize i18n_default_text='Status' />}>
+                <div
+                    className={classNames('transactions__popover-value', {
+                        'transactions__pl--win': is_settled && profit >= 0,
+                        'transactions__pl--loss': is_settled && profit < 0,
+                    })}
+                >
+                    {is_settled ? (profit >= 0 ? `+${profit.toFixed(2)}` : `-${Math.abs(profit).toFixed(2)}`) : status_text}
+                    {' · '}
+                    {status_text}
                 </div>
             </PopoverItem>
-        )}
-        {contract.entry_tick && (
+            {contract.transaction_ids && (
+                <PopoverItem title={<Localize i18n_default_text='Reference IDs' />}>
+                    {contract.transaction_ids.buy && (
+                        <div className='transactions__popover-value'>
+                            {`${contract.transaction_ids.buy} ${localize('(Buy)')}`}
+                        </div>
+                    )}
+                    {contract.transaction_ids.sell && (
+                        <div className='transactions__popover-value'>
+                            {`${contract.transaction_ids.sell} ${localize('(Sell)')}`}
+                        </div>
+                    )}
+                </PopoverItem>
+            )}
+            {contract.tick_count && (
+                <PopoverItem title={localize('Duration')}>
+                    <div className='transactions__popover-value'>{`${contract.tick_count} ${localize('ticks')}`}</div>
+                </PopoverItem>
+            )}
+            {(contract.barrier && (
+                <PopoverItem title={localize('Barrier')}>
+                    <div className='transactions__popover-value'>{contract.barrier}</div>
+                </PopoverItem>
+            )) ||
+                (contract.high_barrier && contract.low_barrier && (
+                    <PopoverItem title={localize('Barriers')}>
+                        <div className='transactions__popover-value'>{`${contract.high_barrier} ${localize(
+                            '(High)'
+                        )}`}</div>
+                        <div className='transactions__popover-value'>{`${contract.low_barrier} ${localize('(Low)')}`}</div>
+                    </PopoverItem>
+                ))}
+            <PopoverItem title={localize('Purchase time')}>
+                <div className='transactions__popover-value'>
+                    {formatContractTime(contract.purchase_time_display ?? contract.date_start)}
+                </div>
+            </PopoverItem>
+            <PopoverItem title={localize('Settlement time')}>
+                <div className='transactions__popover-value'>
+                    {formatContractTime(contract.settlement_time_display ?? contract.exit_tick_time)}
+                </div>
+            </PopoverItem>
             <PopoverItem title={localize('Entry spot')}>
-                <div className='transactions__popover-value'>{contract.entry_tick}</div>
+                <div className='transactions__popover-value'>{contract.entry_tick ?? '—'}</div>
                 {contract.entry_tick_time && (
-                    <div className='transactions__popover-value'>
-                        {convertDateFormat(
-                            contract.entry_tick_time,
-                            'YYYY-M-D HH:mm:ss [GMT]',
-                            'YYYY-MM-DD HH:mm:ss [GMT]'
-                        )}
-                    </div>
+                    <div className='transactions__popover-value'>{formatContractTime(contract.entry_tick_time)}</div>
                 )}
             </PopoverItem>
-        )}
-        {(contract.exit_tick && contract.exit_tick_time && (
             <PopoverItem title={localize('Exit spot')}>
-                <div className='transactions__popover-value'>{contract.exit_tick}</div>
+                <div className='transactions__popover-value'>{contract.exit_tick ?? '—'}</div>
+                {contract.exit_tick_time && (
+                    <div className='transactions__popover-value'>{formatContractTime(contract.exit_tick_time)}</div>
+                )}
+            </PopoverItem>
+            <PopoverItem title={localize('Purchase price')}>
                 <div className='transactions__popover-value'>
-                    {convertDateFormat(contract.exit_tick_time, 'YYYY-M-D HH:mm:ss [GMT]', 'YYYY-MM-DD HH:mm:ss [GMT]')}
+                    {formatMoneyValue(contract.buy_price, contract.currency)}
                 </div>
             </PopoverItem>
-        )) ||
-            (contract.exit_tick && (
-                <PopoverItem title={localize('Exit time')}>
-                    <div className='transactions__popover-value'>{contract.exit_tick}</div>
-                </PopoverItem>
-            ))}
-    </div>
-);
+            <PopoverItem title={localize('Potential payout')}>
+                <div className='transactions__popover-value'>{formatMoneyValue(contract.payout, contract.currency)}</div>
+            </PopoverItem>
+            <PopoverItem title={localize('Actual profit/loss')}>
+                <div
+                    className={classNames('transactions__popover-value', {
+                        'transactions__pl--win': is_settled && profit >= 0,
+                        'transactions__pl--loss': is_settled && profit < 0,
+                    })}
+                >
+                    {is_settled
+                        ? `${profit >= 0 ? '+' : '-'}${Math.abs(profit).toFixed(2)}${contract.currency ? ` ${contract.currency}` : ''}`
+                        : localize('Open contract — not settled yet')}
+                </div>
+            </PopoverItem>
+        </div>
+    );
+};
 
 const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TTransaction) => {
     return (
@@ -197,14 +242,14 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                     <TransactionIconWithText
                         icon={<LegacyRadioOnIcon height={10} width={10} />}
                         title={localize('Entry spot')}
-                        message={contract?.entry_tick ?? <TransactionFieldLoader />}
+                        message={contract ? (contract.entry_tick ?? '—') : <TransactionFieldLoader />}
                     />
                 </div>
                 <div className='transactions__cell transactions__exit-spot'>
                     <TransactionIconWithText
                         icon={<LegacyRadioOffIcon height={10} width={10} />}
                         title={localize('Exit spot')}
-                        message={contract?.exit_tick ?? <TransactionFieldLoader />}
+                        message={contract ? (contract.exit_tick ?? '—') : <TransactionFieldLoader />}
                     />
                 </div>
                 <div className='transactions__cell transactions__stake'>
@@ -218,12 +263,18 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                     {contract?.is_completed ? (
                         <div
                             className={classNames({
-                                'transactions__profit--win': contract?.profit && contract?.profit >= 0,
-                                'transactions__profit--loss': contract?.profit && contract?.profit < 0,
+                                'transactions__profit--win': (Number(contract.profit) || 0) >= 0,
+                                'transactions__profit--loss': (Number(contract.profit) || 0) < 0,
                             })}
                         >
-                            <Money amount={Math.abs(contract.profit || 0)} currency={contract.currency} show_currency />
+                            <Money
+                                amount={Math.abs(Number(contract.profit) || 0)}
+                                currency={contract.currency}
+                                show_currency
+                            />
                         </div>
+                    ) : contract ? (
+                        <span className='transactions__open'>{localize('Open')}</span>
                     ) : (
                         <TransactionFieldLoader />
                     )}

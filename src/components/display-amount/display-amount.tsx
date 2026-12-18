@@ -1,4 +1,5 @@
-import { convertAmount, DISPLAY_CURRENCY_FLAGS, formatDisplayAmount, useDisplayCurrency } from '@/utils/display-currency';
+import { convertAmount, formatDisplayAmount, useDisplayCurrency } from '@/utils/display-currency';
+import CurrencyFlag from '../display-currency/currency-flag';
 import './display-amount.scss';
 
 type TDisplayAmount = {
@@ -33,7 +34,7 @@ const DisplayAmount = ({ amount, currency, className }: TDisplayAmount) => {
             }
         >
             <span className='display-amount__flag' aria-hidden='true'>
-                {DISPLAY_CURRENCY_FLAGS[display_currency]}
+                <CurrencyFlag code={display_currency} />
             </span>{' '}
             {text}
         </span>

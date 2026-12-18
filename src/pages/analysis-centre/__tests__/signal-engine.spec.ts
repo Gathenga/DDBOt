@@ -217,7 +217,22 @@ describe('signal trade settings', () => {
         }
     });
 
-    it('rejects a martingale stake above the balance or stop loss', () => {
+    it('accepts the default martingale when the stop loss is below the last step', () => {
+        const result = validateSignalTradeSettings(
+            {
+                ...DEFAULT_SIGNAL_TRADE_SETTINGS,
+                stake: '1',
+                stop_loss: '5',
+                martingale_enabled: true,
+                martingale_multiplier: '2',
+                martingale_max_progression: '3',
+            },
+            100
+        );
+        expect(result.ok).toBe(true);
+    });
+
+    it('rejects a martingale stake above the balance', () => {
         const result = validateSignalTradeSettings(
             {
                 ...DEFAULT_SIGNAL_TRADE_SETTINGS,

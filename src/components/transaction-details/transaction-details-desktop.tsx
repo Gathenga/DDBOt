@@ -9,13 +9,15 @@ import './transaction-details-desktop.scss';
 
 const transaction_columns = (): TColumn[] => [
     { key: 'timestamp', label: localize('Timestamp'), extra_class: '--grow-big' },
-    { key: 'reference', label: localize('Reference'), extra_class: '--grow-mid' },
+    { key: 'contract_id', label: localize('Contract ID'), extra_class: '--grow-big' },
     { key: 'market', label: localize('Market') },
     { key: 'contract_type', label: localize('Trade type') },
     { key: 'entry_tick', label: localize('Entry spot') },
     { key: 'exit_tick', label: localize('Exit spot') },
     { key: 'buy_price', label: localize('Buy price') },
+    { key: 'payout', label: localize('Potential payout') },
     { key: 'profit', label: localize('Profit/Loss') },
+    { key: 'status', label: localize('Status') },
 ];
 
 /* TODO: Add back account & balance when we have support from transaction store */
@@ -48,9 +50,9 @@ const TransactionDetailsDesktop = observer(() => {
                     boundary='.main'
                     header={localize('Transactions detailed summary')}
                     onClose={() => toggleTransactionDetailsModal(false)}
-                    modalWidth={882}
-                    modalHeight={404}
-                    minWidth={882}
+                    modalWidth={1100}
+                    modalHeight={440}
+                    minWidth={960}
                     minHeight={404}
                     enableResizing
                 >

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { observer } from 'mobx-react-lite';
 import { CurrencyIcon } from '@/components/currency/currency-icon';
+import CurrencyFlag from '@/components/display-currency/currency-flag';
 import { getDecimalPlaces } from '@/components/shared';
 import { api_base } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
@@ -14,6 +15,13 @@ import {
     type TDerivOAuthSession,
 } from '@/utils/deriv-oauth';
 import { buildOAuthAllAccountsBalance } from '@/utils/deriv-options';
+import {
+    convertAmount,
+    DISPLAY_CURRENCY_SYMBOLS,
+    formatDisplayAmount,
+    formatDisplayBalanceNumber,
+    useDisplayCurrency,
+} from '@/utils/display-currency';
 import { getOAuthConfig } from '@/utils/oauth-config';
 import { localize } from '@deriv-com/translations';
 import { TAccountSwitcher } from './common/types';
@@ -39,6 +47,9 @@ const CURRENCY_FLAGS: Record<string, string> = {
     ETH: 'Ξ',
     USDT: '₮',
 };
+
+const FLAG_CURRENCIES = ['USD', 'GBP', 'KES', 'EUR'];
+const hasSvgFlag = (currency: string) => FLAG_CURRENCIES.includes(currency.toUpperCase());
 
 const formatNative = (value: number, currency: string): string => {
     if (!Number.isFinite(value)) return `0.00 ${currency}`;
@@ -108,7 +119,16 @@ const AccountSection = ({
                         <span className='davies-acc__id'>{row.loginid}</span>
                         <span className='davies-acc__meta'>
                             <span className='davies-acc__currency'>
-                                {CURRENCY_FLAGS[row.currency.toUpperCase()] ?? ''} {row.currency}
+                                {hasSvgFlag(row.currency) ? (
+                                    <CurrencyFlag
+                                        code={row.currency}
+                                        className='davies-acc__inline-flag'
+                                        title={`${row.currency} flag`}
+                                    />
+                                ) : (
+                                    <>{CURRENCY_FLAGS[row.currency.toUpperCase()] ?? ''} </>
+                                )}{' '}
+                                {row.currency}
                             </span>
                             <span
                                 className={`davies-acc__status ${connected ? 'is-connected' : selected ? 'is-connecting' : ''}`}
@@ -141,6 +161,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const [busy_id, setBusyId] = useState('');
     const [refreshing, setRefreshing] = useState(false);
     const [message, setMessage] = useState('');
+    const { currency: display_currency, rates } = useDisplayCurrency();
     const wrap_ref = useRef<HTMLDivElement>(null);
     const oauth = getOAuthConfig();
     const connection_open = connectionStatus === CONNECTION_STATUS.OPENED;
@@ -155,6 +176,20 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const trigger_balance = Number(
         client.all_accounts_balance?.accounts?.[active_id]?.balance ?? client.balance ?? activeAccount?.balance ?? 0
     );
+    // The top-right balance follows the selected display currency. The
+    // converted value is for display only; trades keep the native currency.
+    const converted_trigger_balance =
+        display_currency !== trigger_currency
+            ? convertAmount(trigger_balance, trigger_currency, display_currency, rates?.per_usd ?? null)
+            : null;
+    const native_balance_text = formatNative(trigger_balance, trigger_currency);
+    const display_balance_text =
+        converted_trigger_balance !== null
+            ? `${DISPLAY_CURRENCY_SYMBOLS[display_currency]}${formatDisplayBalanceNumber(converted_trigger_balance)}`
+            : null;
+    const trigger_balance_aria = display_balance_text
+        ? `${native_balance_text} (shown as ${formatDisplayAmount(converted_trigger_balance as number, display_currency)} ${display_currency}, display only)`
+        : native_balance_text;
 
     const rows = useMemo<TAccountRow[]>(() => {
         const source = client.account_list?.length ? client.account_list : Object.values(client.accounts ?? {});
@@ -278,7 +313,8 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 className={`davies-acc__trigger${is_open ? ' is-open' : ''} ${is_virtual ? 'is-demo' : 'is-real'}`}
                 aria-haspopup='menu'
                 aria-expanded={is_open}
-                aria-label={`${is_virtual ? 'Demo' : 'Real'} account ${active_id || ''}, ${formatNative(trigger_balance, trigger_currency)}. Open account selector.`}
+                aria-label={`${is_virtual ? 'Demo' : 'Real'} account ${active_id || ''}, ${trigger_balance_aria} in account currency ${trigger_currency}. Open account selector.`}
+                title={`Account currency: ${trigger_currency}. ${trigger_balance_aria}`}
                 onClick={() => setOpen(open => !open)}
                 disabled={!activeAccount && !active_id}
             >
@@ -286,13 +322,26 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                     {is_virtual ? localize('DEMO') : localize('REAL')}
                 </span>
                 <span className='davies-acc__trigger-flag' aria-hidden='true'>
-                    <CurrencyIcon currency={trigger_currency.toLowerCase()} isVirtual={is_virtual} />
+                    {hasSvgFlag(display_currency) ? (
+                        <CurrencyFlag code={display_currency} className='davies-acc__trigger-flag-svg' />
+                    ) : (
+                        <CurrencyIcon currency={trigger_currency.toLowerCase()} isVirtual={is_virtual} />
+                    )}
                 </span>
                 <span className='davies-acc__trigger-id'>
                     <span className='davies-acc__id-short'>{active_id || '—'}</span>
                     <span className='davies-acc__id-currency'>{trigger_currency}</span>
                 </span>
-                <span className='davies-acc__trigger-balance'>{formatNative(trigger_balance, trigger_currency)}</span>
+                <span className='davies-acc__trigger-balance' data-display-currency={display_currency}>
+                    {display_balance_text ? (
+                        <>
+                            {display_balance_text}
+                            <small>{display_currency}</small>
+                        </>
+                    ) : (
+                        native_balance_text
+                    )}
+                </span>
                 <span className='davies-acc__chevron' aria-hidden='true'>
                     ▾
                 </span>

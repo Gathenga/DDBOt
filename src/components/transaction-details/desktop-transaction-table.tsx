@@ -4,6 +4,7 @@ import ContentLoader from 'react-content-loader';
 import { transaction_elements } from '@/constants/transactions';
 import { getContractTypeName } from '@/external/bot-skeleton';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
+import { localize } from '@deriv-com/translations';
 import { MarketIcon } from '../market/market-icon';
 import { convertDateFormat } from '../shared';
 import Popover from '../shared_ui/popover';
@@ -76,7 +77,10 @@ export default function DesktopTransactionTable({
                     const { data, type } = transaction;
                     if (type === transaction_elements.CONTRACT) {
                         return (
-                            <div className={`${PARENT_CLASS}__table-row`} key={data?.transaction_ids?.buy}>
+                            <div
+                                className={`${PARENT_CLASS}__table-row`}
+                                key={data?.contract_id ?? data?.transaction_ids?.buy}
+                            >
                                 <TableCell
                                     label={
                                         data?.date_start &&
@@ -89,8 +93,8 @@ export default function DesktopTransactionTable({
                                     extra_classes={[`${PARENT_CLASS}__table-cell--grow-big`]}
                                 />
                                 <TableCell
-                                    label={data?.transaction_ids?.buy}
-                                    extra_classes={[`${PARENT_CLASS}__table-cell--grow-mid`]}
+                                    label={data?.contract_id ?? data?.transaction_ids?.buy}
+                                    extra_classes={[`${PARENT_CLASS}__table-cell--grow-big`]}
                                 />
                                 <TableCell
                                     label={
@@ -108,21 +112,34 @@ export default function DesktopTransactionTable({
                                         />
                                     }
                                 />
-                                <TableCell label={data?.entry_tick} loader={!data?.entry_tick} />
-                                <TableCell label={data?.exit_tick} loader={!data.exit_tick} />
-                                <TableCell label={Math.abs(data?.buy_price ?? 0).toFixed(2)} />
+                                <TableCell label={data?.entry_tick ?? '—'} />
+                                <TableCell label={data?.exit_tick ?? '—'} />
+                                <TableCell label={Math.abs(Number(data?.buy_price) || 0).toFixed(2)} />
+                                <TableCell label={Math.abs(Number(data?.payout) || 0).toFixed(2)} />
                                 <TableCell
                                     label={
-                                        <div
-                                            className={classNames({
-                                                [`${PARENT_CLASS}__profit--win`]: data?.profit > 0,
-                                                [`${PARENT_CLASS}__profit--loss`]: data?.profit < 0,
-                                            })}
-                                        >
-                                            {Math.abs(data?.profit ?? 0).toFixed(2)}
-                                        </div>
+                                        data?.is_completed ? (
+                                            <div
+                                                className={classNames({
+                                                    [`${PARENT_CLASS}__profit--win`]: (Number(data?.profit) || 0) >= 0,
+                                                    [`${PARENT_CLASS}__profit--loss`]: (Number(data?.profit) || 0) < 0,
+                                                })}
+                                            >
+                                                {Math.abs(Number(data?.profit) || 0).toFixed(2)}
+                                            </div>
+                                        ) : (
+                                            '—'
+                                        )
                                     }
-                                    loader={!data.is_completed}
+                                />
+                                <TableCell
+                                    label={
+                                        data?.is_completed
+                                            ? (Number(data?.profit) || 0) >= 0
+                                                ? localize('Won')
+                                                : localize('Lost')
+                                            : localize('Open')
+                                    }
                                 />
                             </div>
                         );

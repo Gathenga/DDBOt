@@ -18,6 +18,9 @@ export type TTransaction = {
     entry_tick_time: string;
     exit_tick: string;
     exit_tick_time: string;
+    settlement_time_display?: string;
+    purchase_time_display?: string;
+    status?: string;
     is_completed: boolean;
     payout: number;
     profit: number;
@@ -44,6 +47,9 @@ export type TStatistics = {
     total_profit: number;
     total_stake: number;
     won_contracts: number;
+    open_contracts?: number;
+    open_stake?: number;
+    realised_profit?: number;
 };
 
 export type TTransactionStore = {

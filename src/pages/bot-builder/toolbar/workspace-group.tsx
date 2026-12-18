@@ -35,6 +35,17 @@ const WorkspaceGroup = observer(() => {
     const [is_xml_import_open, setXmlImportOpen] = React.useState(false);
     const [is_fullscreen, setFullscreen] = React.useState(false);
     const [is_clear_open, setClearOpen] = React.useState(false);
+    const [is_mobile_tools_open, setMobileToolsOpen] = React.useState(false);
+
+    // On mobile the tools open as a compact drawer. Each action closes the
+    // drawer so the workspace and dropdowns stay clear.
+    const closeMobileTools = () => {
+        if (!isDesktop) setMobileToolsOpen(false);
+    };
+    const runToolbarAction = (action: () => void) => () => {
+        action();
+        closeMobileTools();
+    };
 
     React.useEffect(() => {
         if (!is_fullscreen) return;
@@ -65,15 +76,32 @@ const WorkspaceGroup = observer(() => {
     };
 
     return (
-        <div className='toolbar__wrapper'>
-            <div className='toolbar__group toolbar__group-btn' data-testid='dt_toolbar_group_btn'>
+        <div className={classNames('toolbar__wrapper', { 'toolbar__wrapper--mobile-open': is_mobile_tools_open })}>
+            {!isDesktop && (
+                <button
+                    type='button'
+                    className='toolbar__mobile-toggle'
+                    onClick={() => setMobileToolsOpen(open => !open)}
+                    aria-expanded={is_mobile_tools_open}
+                    aria-controls='db-mobile-workspace-tools'
+                    data-testid='dt_toolbar_mobile_toggle'
+                >
+                    <span aria-hidden='true'>☰</span>
+                    <span>{is_mobile_tools_open ? localize('Close tools') : localize('Tools')}</span>
+                </button>
+            )}
+            <div
+                className='toolbar__group toolbar__group-btn'
+                id='db-mobile-workspace-tools'
+                data-testid='dt_toolbar_group_btn'
+            >
                 <ToolbarIcon
                     popover_message={localize('Reset')}
                     icon={
                         <span
                             id='db-toolbar__reset-button'
                             className='toolbar__icon'
-                            onClick={onResetClick}
+                            onClick={runToolbarAction(onResetClick)}
                             data-testid='dt_toolbar_reset_button'
                         >
                             <LabelPairedArrowsRotateMdRegularIcon />
@@ -87,7 +115,7 @@ const WorkspaceGroup = observer(() => {
                             className='toolbar__icon'
                             id='db-toolbar__import-button'
                             data-testid='dt_toolbar_import_button'
-                            onClick={() => {
+                            onClick={runToolbarAction(() => {
                                 setPreviewOnPopup(true);
                                 toggleLoadModal();
                                 rudderStackSendOpenEvent({
@@ -96,7 +124,7 @@ const WorkspaceGroup = observer(() => {
                                     subform_name: 'load_strategy',
                                     load_strategy_tab: 'recent',
                                 });
-                            }}
+                            })}
                         >
                             <LabelPairedFolderOpenMdRegularIcon />
                         </span>
@@ -109,7 +137,7 @@ const WorkspaceGroup = observer(() => {
                             className='toolbar__icon'
                             id='db-toolbar__save-button'
                             data-testid='dt_toolbar_save_button'
-                            onClick={toggleSaveModal}
+                            onClick={runToolbarAction(toggleSaveModal)}
                         >
                             <LabelPairedFloppyDiskMdRegularIcon />
                         </span>
@@ -118,7 +146,7 @@ const WorkspaceGroup = observer(() => {
                 <button
                     type='button'
                     className='toolbar__chip'
-                    onClick={() => setMyBotsOpen(true)}
+                    onClick={runToolbarAction(() => setMyBotsOpen(true))}
                     title={localize('My bots')}
                     data-testid='dt_toolbar_my_bots'
                 >
@@ -127,7 +155,7 @@ const WorkspaceGroup = observer(() => {
                 <button
                     type='button'
                     className='toolbar__chip'
-                    onClick={() => setXmlImportOpen(true)}
+                    onClick={runToolbarAction(() => setXmlImportOpen(true))}
                     title={localize('Import XML')}
                     data-testid='dt_toolbar_xml_import'
                 >
@@ -140,7 +168,7 @@ const WorkspaceGroup = observer(() => {
                             className='toolbar__icon'
                             id='db-toolbar__sort-button'
                             data-testid='dt_toolbar_sort_button'
-                            onClick={onSortClick}
+                            onClick={runToolbarAction(onSortClick)}
                         >
                             <LabelPairedObjectsAlignLeftMdRegularIcon />
                         </span>
@@ -155,7 +183,7 @@ const WorkspaceGroup = observer(() => {
                                 <span
                                     className='toolbar__icon'
                                     id='db-toolbar__charts-button'
-                                    onClick={() => setChartModalVisibility()}
+                                    onClick={runToolbarAction(() => setChartModalVisibility())}
                                 >
                                     <LabelPairedChartLineMdRegularIcon />
                                 </span>
@@ -167,7 +195,7 @@ const WorkspaceGroup = observer(() => {
                                 <span
                                     className='toolbar__icon'
                                     id='db-toolbar__tradingview-button'
-                                    onClick={() => setTradingViewModalVisibility()}
+                                    onClick={runToolbarAction(() => setTradingViewModalVisibility())}
                                 >
                                     <LabelPairedChartTradingviewMdRegularIcon />
                                 </span>
@@ -185,7 +213,7 @@ const WorkspaceGroup = observer(() => {
                             })}
                             id='db-toolbar__undo-button'
                             data-testid='dt_toolbar_undo_button'
-                            onClick={() => onUndoClick(/* redo */ false)}
+                            onClick={runToolbarAction(() => onUndoClick(/* redo */ false))}
                         >
                             <LabelPairedArrowRotateLeftMdRegularIcon />
                         </span>
@@ -200,7 +228,7 @@ const WorkspaceGroup = observer(() => {
                             })}
                             id='db-toolbar__redo-button'
                             data-testid='dt_toolbar_redo_button'
-                            onClick={() => onUndoClick(/* redo */ true)}
+                            onClick={runToolbarAction(() => onUndoClick(/* redo */ true))}
                         >
                             <LabelPairedArrowRotateRightMdRegularIcon />
                         </span>
@@ -214,7 +242,7 @@ const WorkspaceGroup = observer(() => {
                             className='toolbar__icon'
                             id='db-toolbar__zoom-in-button'
                             data-testid='dt_toolbar_zoom_in_button'
-                            onClick={() => onZoomInOutClick(/* in */ true)}
+                            onClick={runToolbarAction(() => onZoomInOutClick(/* in */ true))}
                         >
                             <LabelPairedMagnifyingGlassPlusMdRegularIcon />
                         </span>
@@ -227,7 +255,7 @@ const WorkspaceGroup = observer(() => {
                             className='toolbar__icon'
                             id='db-toolbar__zoom-out'
                             data-testid='dt_toolbar_zoom_out_button'
-                            onClick={() => onZoomInOutClick(/* in */ false)}
+                            onClick={runToolbarAction(() => onZoomInOutClick(/* in */ false))}
                         >
                             <LabelPairedMagnifyingGlassMinusMdRegularIcon />
                         </span>
@@ -239,7 +267,7 @@ const WorkspaceGroup = observer(() => {
                         <span
                             className='toolbar__icon'
                             id='db-toolbar__clear-button'
-                            onClick={() => setClearOpen(true)}
+                            onClick={runToolbarAction(() => setClearOpen(true))}
                             data-testid='dt_toolbar_clear_button'
                         >
                             <LabelPairedTrashSmRegularIcon />
@@ -249,7 +277,7 @@ const WorkspaceGroup = observer(() => {
                 <button
                     type='button'
                     className={classNames('toolbar__chip', { 'is-active': is_fullscreen })}
-                    onClick={() => setFullscreen(!is_fullscreen)}
+                    onClick={runToolbarAction(() => setFullscreen(!is_fullscreen))}
                     aria-pressed={is_fullscreen}
                     data-testid='dt_toolbar_fullscreen'
                 >

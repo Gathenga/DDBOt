@@ -89,6 +89,7 @@
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
+
         /* Leave room for the app run panel that sits at the bottom. */
         padding: 1.4rem 1.6rem 8.5rem;
     }
@@ -954,21 +955,26 @@ body[data-davies-mode='light'] .tt-account {
     box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
 }
 
-@media (max-width: 1280px) {
+@media (width <= 1280px) {
     .tt-form--bulk {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 }
 
-@media (max-width: 1023px) {
+@media (width <= 1023px) {
     .trading-tools {
         height: var(--tab-content-height-mobile);
-        min-height: 40rem;
+        min-height: 0;
 
         &__head {
             flex-direction: column;
             align-items: stretch;
+            gap: 0.6rem;
             padding: 0.9rem 1rem;
+        }
+
+        &__titles {
+            flex: 0 0 auto;
         }
 
         &__tabs {
@@ -1008,7 +1014,7 @@ body[data-davies-mode='light'] .tt-account {
     }
 }
 
-@media (max-width: 640px) {
+@media (width <= 640px) {
     .tt-form--two,
     .tt-form--bulk {
         grid-template-columns: minmax(0, 1fr);
