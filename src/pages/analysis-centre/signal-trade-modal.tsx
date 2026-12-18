@@ -43,7 +43,7 @@ type TSignalTradeModalProps = {
 
 const SignalTradeModal = ({ signal, onClose }: TSignalTradeModalProps) => {
     const session = useTradingSession();
-    const { client } = useStore() ?? {};
+    const client = useStore()?.client;
     const native_currency = String(client?.currency || session.currency || 'USD').toUpperCase();
     const loginid = client?.loginid || session.loginid || '';
     const native_balance = Number(client?.balance ?? session.balance ?? 0);

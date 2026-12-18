@@ -14,7 +14,8 @@ import type { TSignal } from './signal-engine';
 /** Connect prediction cards to the shared execution engine and active Deriv account. */
 export const useDirectSignalTrade = () => {
     const session = useTradingSession();
-    const { client } = useStore();
+    const root_store = useStore();
+    const client = root_store?.client;
     const store = useSignalTradeStore();
 
     const loginid = client?.loginid || session.loginid || '';

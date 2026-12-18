@@ -23,7 +23,11 @@ export type TTradingSession = {
  */
 export const useTradingSession = (): TTradingSession => {
     const { connectionStatus, isAuthorized } = useApiBase();
-    const { client } = useStore();
+    // The store is created after the first render. A page that opens before
+    // the store exists must not crash; it shows the signed-out state until
+    // the store is ready.
+    const store = useStore();
+    const client = store?.client;
     const [markets, setMarkets] = React.useState<TChartMarket[]>(() => normaliseMarkets(api_base.active_symbols));
 
     React.useEffect(() => {

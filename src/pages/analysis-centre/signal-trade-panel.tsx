@@ -26,7 +26,8 @@ const PHASE_LABEL: Record<TDirectTradePhase, string> = {
 
 const SignalTradePanel = observer(() => {
     const session = useTradingSession();
-    const { client } = useStore();
+    const root_store = useStore();
+    const client = root_store?.client;
     const { settings, trade } = useSignalTradeStore();
     const [is_editing, setEditing] = React.useState(false);
 
