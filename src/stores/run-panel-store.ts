@@ -646,6 +646,7 @@ export default class RunPanelStore {
             // - When bot was running and an error happens
             this.error_type = undefined;
             this.is_sell_requested = false;
+            this.setIsRunning(false);
             this.setContractStage(contract_stages.CONTRACT_CLOSED);
             ui.setAccountSwitcherDisabledMessage();
             this.unregisterBotListeners();
