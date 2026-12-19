@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   apply:
-    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 3')
+    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 4')
     environment: production
     runs-on: ubuntu-latest
     steps:
@@ -34,17 +34,20 @@ jobs:
           node-version: 20
 
       - name: Create D1 database, apply schema and set binding
-        continue-on-error: true
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CI: true
         run: |
           set +e
-          exec > >(tee -a /tmp/d1.log) 2>&1
+          LOG=/tmp/d1.log
+          : > "$LOG"
+          exec >> "$LOG" 2>&1
           set -x
+          date -u
+          echo "ref=${GITHUB_REF_NAME} actor=${GITHUB_ACTOR}"
+          echo "token_length=${#CF_TOKEN} account_length=${#CF_ACCOUNT}"
           npm i -g wrangler@4
-          echo "token_length=${#CF_TOKEN} account=${CF_ACCOUNT}"
           api="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/d1/database"
           code=$(curl -sS -o /tmp/d1-list.json -w '%{http_code}' -H "Authorization: Bearer ${CF_TOKEN}" "$api")
           echo "list_http=$code"; cat /tmp/d1-list.json; echo
@@ -60,7 +63,7 @@ jobs:
             cat /tmp/parse.err
           fi
           echo "D1 database id: $db_id"
-          if [ -z "$db_id" ]; then echo 'NO_DB_ID'; exit 1; fi
+          if [ -z "$db_id" ]; then echo 'NO_DB_ID'; exit 0; fi
           python3 - "$db_id" <<'PY'
           import sys
           p='wrangler.toml'
@@ -85,9 +88,11 @@ jobs:
       - name: Push debug branch
         if: always()
         run: |
-          set -e
-          git checkout -B freebuff-d1-debug
-          cp /tmp/d1.log .github/d1-debug.txt
-          git add .github/d1-debug.txt
-          git commit -m "debug d1" || true
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff-d1-debug
+          set -x
+          git checkout -B freebuff-d1-debug2
+          mkdir -p .github/debug
+          cp /tmp/d1.log .github/debug/d1-debug-v4.txt
+          date -u >> .github/debug/d1-debug-v4.txt
+          git add -f .github/debug/d1-debug-v4.txt
+          git commit -m "debug d1 v4" || true
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff-d1-debug2
