@@ -3,8 +3,8 @@
 .exec-panel {
     position: fixed;
     inset-inline-start: 24.8rem;
-    bottom: 1.4rem;
-    z-index: 7;
+    bottom: calc(10.6rem + env(safe-area-inset-bottom, 0px));
+    z-index: 9;
     width: min(54rem, calc(100vw - 24.8rem - 39rem));
     min-width: 34rem;
     border: 1px solid var(--border-normal);
