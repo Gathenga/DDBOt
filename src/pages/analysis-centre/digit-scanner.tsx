@@ -11,7 +11,7 @@ import {
     evaluateMarket,
     getScannerStrategy,
     recommendMarket,
-    SCANNER_HIGH_CONFIDENCE,
+    SCANNER_LIMITED_SAMPLE,
     SCANNER_NO_OPPORTUNITY_TEXT,
     SCANNER_STRATEGIES,
     type TScannerEvaluation,
@@ -94,10 +94,14 @@ const ruleLabel = (rule: TScannerRule | null) => (rule ? `${rule.side.toUpperCas
 
 const statusLabel = (evaluation: TScannerEvaluation): string => {
     if (evaluation.quality === 'high_confidence') return 'HIGH CONFIDENCE';
-    if (evaluation.quality === 'moderate' || evaluation.quality === 'weak') return 'WATCHLIST';
+    if (evaluation.quality === 'moderate') return 'SUPPORTED EDGE';
+    if (evaluation.quality === 'weak') return 'LIMITED EVIDENCE';
     if (evaluation.quality === 'no_edge') return 'NO EDGE';
     return 'INSUFFICIENT DATA';
 };
+
+const limitedEvidence = (evaluation: TScannerEvaluation): boolean =>
+    evaluation.sample_size < SCANNER_LIMITED_SAMPLE;
 
 const DigitDistribution = ({ evaluation }: { evaluation: TScannerEvaluation }) => {
     const max = Math.max(1, ...evaluation.digit_counts);
@@ -544,12 +548,14 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                 </p>
             </details>
             <div className='ds-market__actions'>
-                {evaluation.high_confidence ? (
+                {evaluation.suitable ? (
                     <button type='button' className='ds-btn ds-btn--primary' onClick={() => openConfig(evaluation)} data-testid='ds-set-load'>
                         SET AND LOAD BOT
                     </button>
                 ) : (
-                    <span className='ds-muted'>Not recommended at the {SCANNER_HIGH_CONFIDENCE}% high-confidence bar.</span>
+                    <span className='ds-muted'>
+                        No statistically supported edge in this scan. Not recommended.
+                    </span>
                 )}
             </div>
         </article>
@@ -564,7 +570,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         <h2 id='digit-scanner-title'>Find the strongest OVER / UNDER market</h2>
                         <p>
                             Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and a separate signal-strength score.
-                            No guaranteed wins. Loading never starts a trade.
+                            The strongest statistically supported market is shown even below 90% confidence. No guaranteed wins. Loading never starts a trade.
                         </p>
                     </div>
                     <div className='ds-head__right'>
@@ -636,7 +642,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {best ? (
                                         <section className='ds-best' data-testid='ds-best'>
                                             <div className='ds-best__glow' aria-hidden='true' />
-                                            <span className='ds-best__kicker'>BEST MARKET IDENTIFIED</span>
+                                            <span className='ds-best__kicker'>STRONGEST AVAILABLE OPPORTUNITY</span>
                                             <div className='ds-best__grid'>
                                                 <div>
                                                     <h3>{best.name}</h3>
@@ -645,13 +651,26 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                                     </p>
                                                     <p className='ds-best__reason'>{best.reason}</p>
                                                     <div className='ds-best__meta'>
-                                                        <span>Market suitability: <strong>{best.confidence}% conservative confidence</strong></span>
+                                                        <span>Conservative confidence: <strong>{best.confidence}%</strong></span>
                                                         <span>Signal strength: <strong>{best.signal_strength}/100</strong></span>
                                                         <span>Historical sample: <strong>{best.sample_size} ticks ({best.validation_size} out-of-sample)</strong></span>
                                                         <span>Empirical win rate: <strong>{formatPercent(best.out_of_sample_rate)}</strong></span>
                                                         <span>Estimated probability: <strong>{formatPercent(best.estimated_probability)}</strong></span>
-                                                        <span>Analysis status: <strong>LIVE</strong></span>
+                                                        <span>Confidence level: <strong>{best.high_confidence ? 'High (90% or above)' : 'Below 90% — not high confidence'}</strong></span>
                                                     </div>
+                                                    {!best.high_confidence && (
+                                                        <p className='ds-warn' data-testid='ds-below-90-note'>
+                                                            This is the strongest available opportunity, but its conservative confidence is below 90%.
+                                                            {limitedEvidence(best)
+                                                                ? ` The sample is small (${best.sample_size} ticks), so the evidence is limited.`
+                                                                : ' Treat it with caution. It is not a guarantee.'}
+                                                        </p>
+                                                    )}
+                                                    {best.high_confidence && limitedEvidence(best) && (
+                                                        <p className='ds-warn'>
+                                                            The confidence is high, but the sample is small ({best.sample_size} ticks). The evidence is limited.
+                                                        </p>
+                                                    )}
                                                     <button type='button' className='ds-btn ds-btn--primary ds-btn--big' onClick={() => openConfig(best)} data-testid='ds-set-load-best'>
                                                         SET AND LOAD BOT
                                                     </button>
@@ -670,8 +689,9 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                             <div>
                                                 <h3>{SCANNER_NO_OPPORTUNITY_TEXT}</h3>
                                                 <p>
-                                                    No market reached the {SCANNER_HIGH_CONFIDENCE}% conservative confidence bar for {strategy.label}.
-                                                    The strongest candidate is shown first below for inspection only. The scanner did not force a recommendation.
+                                                    No eligible market showed a statistically supported edge for {strategy.label} in this scan.
+                                                    Markets with too little live tick data, stale ticks, or no Deriv {strategy.contract_type} support are excluded.
+                                                    The ranked candidates are shown below for inspection only. The scanner did not force a recommendation.
                                                 </p>
                                             </div>
                                         </section>
@@ -680,8 +700,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {top_ranked.length > 0 && (
                                         <section className='ds-ranked'>
                                             <div className='ds-section-head'>
-                                                <h3>{best ? 'Alternative eligible markets' : 'Strongest candidates (not recommended)'}</h3>
-                                                <span className='ds-muted'>Ranked by conservative confidence, then signal strength and sample size</span>
+                                                <h3>{best ? 'Market ranking (strongest first)' : 'Ranked candidates (not recommended)'}</h3>
+                                                <span className='ds-muted'>Ranked by conservative confidence, then signal strength and sample size. Inspect any market below.</span>
                                             </div>
                                             <div className='ds-market-grid'>
                                                 {top_ranked.map((evaluation, index) => renderEvaluationCard(evaluation, index, best?.symbol === evaluation.symbol))}
@@ -701,8 +721,9 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     <h3>Ready to scan</h3>
                                     <p>
                                         Choose a strategy above, then scan the eligible Deriv synthetic and derived markets. The scanner downloads real tick
-                                        history for each market, validates on a separate out-of-sample window and ranks the markets. If the evidence is not
-                                        strong, it shows <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
+                                        history for each market, validates on a separate out-of-sample window and ranks the markets. It shows the strongest
+                                        statistically supported opportunity even below 90% confidence. If none exists, it shows{' '}
+                                        <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
                                     </p>
                                     <p className='ds-warn'>
                                         A statistical confidence score is not a guarantee. Trading digit contracts carries risk of loss. Martingale recovery can

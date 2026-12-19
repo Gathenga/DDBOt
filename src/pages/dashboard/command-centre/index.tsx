@@ -129,7 +129,7 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
                     />
                 );
             case 'performance':
-                return <PerformanceWidget stats={stats} />;
+                return <PerformanceWidget stats={stats} currency={client.currency || 'USD'} />;
             case 'markets':
                 return (
                     <MarketCentre

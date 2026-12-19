@@ -12,6 +12,7 @@ import {
     type TAuthorizedAccount,
     TRADING_CURRENCIES,
 } from '../trading-currency';
+import { getDisplayCurrency, setDisplayCurrency } from '../display-currency';
 
 jest.mock('@/external/bot-skeleton', () => ({
     api_base: { init: jest.fn(async () => undefined) },
@@ -41,6 +42,17 @@ describe('trading currency options', () => {
         expect(findAccountForCurrency(accounts, 'GBP', true)).toBeNull();
         // A disabled account is not offered.
         expect(findAccountForCurrency(accounts, 'EUR', false)).toBeNull();
+    });
+});
+
+describe('display currency is separate from the Deriv account', () => {
+    it('changes the display currency without touching any Deriv account', () => {
+        window.localStorage.clear();
+        const before = window.localStorage.getItem('active_loginid');
+        setDisplayCurrency('KES');
+        expect(getDisplayCurrency()).toBe('KES');
+        expect(window.localStorage.getItem('active_loginid')).toBe(before);
+        expect(findAccountForCurrency(accounts, 'KES', true)?.loginid).toBe('VRTC2');
     });
 });
 

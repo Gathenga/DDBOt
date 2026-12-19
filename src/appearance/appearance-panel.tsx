@@ -1,17 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from '@/hooks/useStore';
-import { DISPLAY_CURRENCIES, useDisplayCurrency } from '@/utils/display-currency';
+import { DISPLAY_CURRENCIES, DISPLAY_CURRENCY_LABELS, setDisplayCurrency, useDisplayCurrency } from '@/utils/display-currency';
 import { getOAuthConfig } from '@/utils/oauth-config';
-import { convertWorkspaceStakes, getPreserveStakeValue } from '@/utils/stake-currency';
 import { getSoundSettings, playTradeSound, playUiSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
-import {
-    currencyLabel,
-    findAccountForCurrency,
-    getAuthorizedAccounts,
-    isTradingCurrency,
-    switchTradingCurrency,
-    type TTradingCurrency,
-} from '@/utils/trading-currency';
 import { AccentName, InterfaceMode, THEME_META, ThemeMode, ThemeName, THEMES } from './appearance-store';
 import useAppearance from './use-appearance';
 import './appearance.scss';
@@ -78,42 +69,7 @@ const AppearancePanel = () => {
     const store = useStore();
     const client = store?.client;
     const { currency: display_currency, rates } = useDisplayCurrency();
-    const [currency_message, setCurrencyMessage] = useState('');
-    const [currency_busy, setCurrencyBusy] = useState(false);
     const active_currency = String(client?.currency || '').toUpperCase();
-    const selected_currency =
-        client?.is_logged_in && isTradingCurrency(active_currency) ? active_currency : display_currency;
-    const accounts = getAuthorizedAccounts(client);
-    const active_account = accounts.find(account => account.loginid === client?.loginid);
-    const bot_running = !!store?.run_panel?.is_stop_button_visible;
-
-    const change_trading_currency = async (code: TTradingCurrency) => {
-        if (currency_busy) return;
-        setCurrencyBusy(true);
-        setCurrencyMessage('');
-        const previous_currency = active_currency || display_currency;
-        try {
-            const result = await switchTradingCurrency(code, { client, bot_running });
-            if (!result.ok) {
-                setCurrencyMessage(result.message);
-                return;
-            }
-            if (getPreserveStakeValue() && previous_currency !== code) {
-                const conversion = convertWorkspaceStakes(previous_currency, code, rates?.per_usd ?? null);
-                if (conversion.error) {
-                    setCurrencyMessage(conversion.error);
-                    return;
-                }
-                setCurrencyMessage(
-                    `Switched to ${currencyLabel(code)}. Converted ${conversion.converted} stake value(s) from ${previous_currency} to ${code}.`
-                );
-                return;
-            }
-            setCurrencyMessage(`Switched to ${currencyLabel(code)}.`);
-        } finally {
-            setCurrencyBusy(false);
-        }
-    };
     const [sound, setSound] = useState<TSoundSettings>(() => getSoundSettings());
     const updateSound = (patch: Partial<TSoundSettings>) => setSound(setSoundSettings(patch));
     const oauth = getOAuthConfig();
@@ -289,60 +245,38 @@ const AppearancePanel = () => {
                             </fieldset>
 
                             <fieldset className='appearance-panel__group'>
-                                <legend className='appearance-panel__legend'>Trading currency</legend>
+                                <legend className='appearance-panel__legend'>Display currency</legend>
                                 <p className='appearance-panel__subhint'>
-                                    The choice switches to your authorized Deriv account in that currency. Stakes,
-                                    payouts and trades then use that account currency.
+                                    This only converts amounts on screen. It does not switch your Deriv account
+                                    or change stakes, trades or payouts.
                                 </p>
                                 <select
                                     className='appearance-select'
-                                    aria-label='Trading currency'
-                                    value={selected_currency}
-                                    disabled={currency_busy || bot_running}
+                                    aria-label='Display currency'
+                                    value={display_currency}
                                     onChange={event =>
-                                        void change_trading_currency(event.target.value as TTradingCurrency)
+                                        setDisplayCurrency(
+                                            event.target.value as (typeof DISPLAY_CURRENCIES)[number]
+                                        )
                                     }
                                 >
-                                    {DISPLAY_CURRENCIES.map(code => {
-                                        const account = findAccountForCurrency(
-                                            accounts,
-                                            code,
-                                            active_account?.is_virtual
-                                        );
-                                        const availability = !client?.is_logged_in
-                                            ? 'sign in first'
-                                            : account
-                                              ? `${account.is_virtual ? 'Demo' : 'Real'} ${account.loginid}`
-                                              : 'no account';
-                                        return (
-                                            <option key={code} value={code}>
-                                                {currencyLabel(code)} — {availability}
-                                            </option>
-                                        );
-                                    })}
+                                    {DISPLAY_CURRENCIES.map(code => (
+                                        <option key={code} value={code}>
+                                            {DISPLAY_CURRENCY_LABELS[code]} — {DISPLAY_CURRENCY_LABELS[code] === code ? 'convert displayed amounts' : 'display only'}
+                                        </option>
+                                    ))}
                                 </select>
-                                {bot_running && (
-                                    <p className='appearance-panel__subhint'>
-                                        Stop the bot before you change the trading currency.
-                                    </p>
-                                )}
-                                {currency_message && (
-                                    <p className='appearance-panel__notice' role='alert'>
-                                        {currency_message}
-                                    </p>
-                                )}
                                 <p className='appearance-panel__subhint'>
                                     {client?.is_logged_in
-                                        ? `Deriv account currency: ${active_currency || '—'}.`
-                                        : 'Sign in with Deriv to switch to Cash (KES), USD, GBP or EUR.'}
+                                        ? `Deriv account currency: ${active_currency || '—'}. Trades always use ${active_currency || 'the account currency'}.`
+                                        : 'Sign in with Deriv to load your account balance. The display choice still applies.'}
                                 </p>
                                 <p className='appearance-panel__subhint'>
                                     {rates
                                         ? `${rates.cached ? 'Cached rate' : 'Live rates'} from ${rates.source}, updated ${new Date(
                                               rates.updated_at ?? Date.now()
-                                          ).toLocaleTimeString()}. Used only to convert stake values when
-                                          "Keep the same stake value" is enabled.`
-                                        : 'Loading exchange rates for stake conversion…'}
+                                          ).toLocaleTimeString()}.`
+                                        : 'Loading exchange rates for the display conversion…'}
                                 </p>
                             </fieldset>
 

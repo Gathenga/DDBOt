@@ -9,9 +9,15 @@
  *  - estimated probability: a smoothed estimate with a Wilson 95% lower bound
  *  - signal strength: a 0-100 score for how large and how stable the edge is
  *
- * The confidence score used for recommendations is the Wilson lower bound of
- * the out-of-sample win rate. This is deliberately conservative: a run of lucky
- * ticks in a small sample cannot produce a 90+ score.
+ * The confidence score shown for a market is the Wilson lower bound of the
+ * out-of-sample win rate. It is deliberately conservative: a run of lucky ticks
+ * in a small sample cannot produce a high score.
+ *
+ * There is NO mandatory 90% confidence threshold. The scanner recommends the
+ * strongest available market whose out-of-sample edge is statistically
+ * supported (the conservative lower bound is above the even-chance rate). The
+ * confidence score may be below 90%. A low score and a small sample are shown
+ * clearly as limited evidence.
  */
 
 export type TScanSide = 'over' | 'under';
@@ -49,13 +55,17 @@ export const SCANNER_STRATEGIES: TBarrierStrategy[] = [
 export const getScannerStrategy = (id: string): TBarrierStrategy =>
     SCANNER_STRATEGIES.find(item => item.id === id) ?? SCANNER_STRATEGIES[0];
 
-/** Minimum validation sample and confidence needed before a market is recommended. */
+/** Minimum validation sample needed before a market can be evaluated. */
 export const SCANNER_MIN_SAMPLE = 120;
 export const SCANNER_MIN_VALIDATION = 60;
+/** The 90% level is only a label for a very strong result. It is not a gate. */
 export const SCANNER_HIGH_CONFIDENCE = 90;
+/** A sample below these sizes is shown as limited evidence. */
+export const SCANNER_LIMITED_SAMPLE = 300;
+export const SCANNER_LIMITED_VALIDATION = 90;
 export const SCANNER_TRAIN_SHARE = 0.7;
 
-export const SCANNER_NO_OPPORTUNITY_TEXT = 'NO HIGH-CONFIDENCE OPPORTUNITY FOUND.';
+export const SCANNER_NO_OPPORTUNITY_TEXT = 'NO STATISTICALLY SUPPORTED OPPORTUNITY FOUND.';
 
 export const conditionMatches = (digit: number, side: TScanSide, barrier: number): boolean =>
     side === 'over' ? digit > barrier : digit < barrier;
@@ -194,6 +204,8 @@ export const evaluateMarket = (
     const vol_level = volatilityLevel(volatility);
 
     const enough_data = sample_size >= SCANNER_MIN_SAMPLE && validation_size >= SCANNER_MIN_VALIDATION;
+    const limited_evidence =
+        sample_size < SCANNER_LIMITED_SAMPLE || validation_size < SCANNER_LIMITED_VALIDATION;
     let quality: TScannerEvaluation['quality'] = 'insufficient_data';
     let suitable = false;
     let high_confidence = false;
@@ -206,15 +218,18 @@ export const evaluateMarket = (
     } else if (edge <= 0 || interval.lower <= expected_rate) {
         quality = 'no_edge';
         reason = `${selected.label} won ${pct(out_of_sample_rate)} of ${validation_size} validation ticks. This is not better than the even-chance rate of ${pct(expected_rate)} with statistical confidence.`;
-    } else if (confidence >= SCANNER_HIGH_CONFIDENCE) {
-        quality = 'high_confidence';
-        suitable = true;
-        high_confidence = true;
-        reason = `${selected.label} won ${pct(out_of_sample_rate)} of ${validation_size} out-of-sample ticks (training window ${pct(train_rate)}). The conservative 95% lower bound is ${confidence}%, above the even-chance rate of ${pct(expected_rate)}. Past frequency still does not guarantee the next tick.`;
     } else {
+        // Any market with a statistically supported edge can be shown, even
+        // when the conservative confidence is below 90%.
         suitable = true;
-        quality = confidence >= 75 ? 'moderate' : 'weak';
-        reason = `${selected.label} showed an out-of-sample win rate of ${pct(out_of_sample_rate)} (${validation_matches} of ${validation_size}) against an even-chance rate of ${pct(expected_rate)}. The conservative confidence is ${confidence}%, below the ${SCANNER_HIGH_CONFIDENCE}% high-confidence bar.`;
+        high_confidence = confidence >= SCANNER_HIGH_CONFIDENCE;
+        quality = high_confidence ? 'high_confidence' : confidence >= 70 ? 'moderate' : 'weak';
+        const evidence_note = limited_evidence
+            ? ` Only ${sample_size} ticks (${validation_size} out-of-sample) were available, so the evidence is limited.`
+            : '';
+        reason = `${selected.label} won ${pct(out_of_sample_rate)} of ${validation_size} out-of-sample ticks (${validation_matches} of ${validation_size}; training window ${pct(train_rate)}) against an even-chance rate of ${pct(expected_rate)}. Estimated probability is ${pct(estimated_probability)}. The conservative confidence is ${confidence}%, above the even-chance rate, so the edge is statistically supported.${
+            high_confidence ? '' : ' It is below the 90% level, so this is not a high-confidence result.'
+        }${evidence_note} Past frequency still does not guarantee the next tick.`;
     }
 
     return {
@@ -255,15 +270,14 @@ export const evaluateMarket = (
 };
 
 /**
- * Rank all evaluated markets and pick a recommendation only when real evidence
- * meets the high-confidence bar. When no market qualifies, `best` is null and
- * the message says so. Never forces a recommendation.
+ * Rank all evaluated markets and show the strongest available opportunity.
+ * Any market with enough fresh live ticks and a statistically supported edge
+ * qualifies, even when its confidence is below 90%. When no market qualifies,
+ * `best` is null and the message explains that no supported opportunity exists.
+ * The scanner never forces a recommendation and never invents evidence.
  */
 export const recommendMarket = (evaluations: TScannerEvaluation[]): TScannerRecommendation => {
     const ranked = [...evaluations].sort((a, b) => {
-        const a_high = a.high_confidence ? 1 : 0;
-        const b_high = b.high_confidence ? 1 : 0;
-        if (a_high !== b_high) return b_high - a_high;
         const a_ok = a.suitable ? 1 : 0;
         const b_ok = b.suitable ? 1 : 0;
         if (a_ok !== b_ok) return b_ok - a_ok;
@@ -274,7 +288,7 @@ export const recommendMarket = (evaluations: TScannerEvaluation[]): TScannerReco
             b.sample_size - a.sample_size
         );
     });
-    const best = ranked.find(item => item.high_confidence) ?? null;
+    const best = ranked.find(item => item.suitable) ?? null;
     if (!best) {
         return {
             best: null,
@@ -285,8 +299,8 @@ export const recommendMarket = (evaluations: TScannerEvaluation[]): TScannerReco
     }
     return {
         best,
-        high_confidence: true,
-        message: `Best market identified: ${best.name} for ${best.strategy_label}.`,
+        high_confidence: best.high_confidence,
+        message: `Strongest available opportunity: ${best.name} for ${best.strategy_label} at ${best.confidence}% conservative confidence.`,
         ranked,
     };
 };

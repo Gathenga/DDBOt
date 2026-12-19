@@ -6,7 +6,15 @@ import type ClientStore from '@/stores/client-store';
 import type JournalStore from '@/stores/journal-store';
 import type LoadModalStore from '@/stores/load-modal-store';
 import type RunPanelStore from '@/stores/run-panel-store';
-import { DISPLAY_CURRENCY_EVENT, DISPLAY_CURRENCY_NAMES, isDisplayCurrency } from '@/utils/display-currency';
+import {
+    DISPLAY_CURRENCY_EVENT,
+    DISPLAY_CURRENCY_NAMES,
+    formatDisplayAmount,
+    formatDisplaySignedAmount,
+    formatNativeAmount,
+    isDisplayCurrency,
+    useDisplayMoney,
+} from '@/utils/display-currency';
 import {
     buildCumulativeProfit,
     buildDailyPerformance,
@@ -71,6 +79,14 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
     const estimate = has_balance ? convertAmount(balance_number, account_currency, display_currency, rates) : null;
     const rate_is_loading = rates.status === 'loading' || rates.status === 'idle';
     const display_name = DISPLAY_CURRENCY_NAMES[display_currency];
+    const converted_view = display_currency !== account_currency && estimate !== null;
+    const native_balance_text = formatNativeAmount(balance_number, account_currency);
+    const convert_pl = (value: number) => convertAmount(value, account_currency, display_currency, rates);
+    const pl_text = (value: number) => {
+        const converted = display_currency !== account_currency ? convert_pl(value) : null;
+        if (converted !== null) return formatDisplaySignedAmount(converted, display_currency);
+        return formatSignedAmount(value, account_currency);
+    };
     const today = filterTradesByRange(trades, 'today');
     const today_profit = today.length
         ? today.filter(trade => !trade.is_open).reduce((total, trade) => total + trade.profit, 0)
@@ -91,16 +107,29 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
 
             <div className='cc-account__main'>
                 <div className='cc-account__balance-block'>
-                    <span className='cc-label'>Account balance ({account_currency})</span>
+                    <span className='cc-label'>
+                        Account balance
+                        {has_balance
+                            ? display_currency !== account_currency
+                                ? ` (shown in ${display_currency})`
+                                : ` (${account_currency})`
+                            : ''}
+                    </span>
                     <div className='cc-account__balance-row'>
                         <strong className='cc-account__balance'>
-                            {has_balance ? formatAmount(balance_number, account_currency, 2) : '—'}
+                            {has_balance
+                                ? converted_view && estimate !== null
+                                    ? formatDisplayAmount(estimate, display_currency)
+                                    : formatAmount(balance_number, account_currency, 2)
+                                : '—'}
                         </strong>
                         <DisplayCurrencySwitcher variant='inline' />
                     </div>
                     <span className='cc-account__balance-note'>
                         {client.is_logged_in
-                            ? `Actual Deriv account balance in ${account_currency}. Use the currency menu to switch to your Deriv account in Cash (KES), USD, GBP or EUR.`
+                            ? converted_view
+                                ? `Native Deriv balance: ${native_balance_text}. The ${display_name} amount is a display conversion only. Your account, stakes and trades stay in ${account_currency}.`
+                                : `Actual Deriv account balance in ${account_currency}. Use the currency menu to show it in Cash (KES), USD, GBP or EUR. This is a display conversion only.`
                             : 'Sign in to load your account balance.'}
                     </span>
 
@@ -111,17 +140,17 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                             </span>
                             {estimate !== null ? (
                                 <>
-                                    <strong>≈ {formatAmount(estimate, display_currency, 2)}</strong>
+                                    <strong>{native_balance_text} native</strong>
                                     <span>
-                                        Estimated display value in {display_name} ({display_currency})
+                                        Converted to {display_name} ({display_currency}) for display.
                                     </span>
                                 </>
                             ) : rate_is_loading ? (
-                                <span>Loading the {display_currency} display rate…</span>
+                                <span>Loading the {display_currency} display rate… The native balance stays visible.</span>
                             ) : (
                                 <span>
-                                    {display_currency} display rate is temporarily unavailable. It retries
-                                    automatically.
+                                    {display_currency} display rate is temporarily unavailable. The native balance stays
+                                    visible and the rate retries automatically.
                                 </span>
                             )}
                         </div>
@@ -133,11 +162,11 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                 <p className='cc-callout'>
                     <strong>Display conversion only:</strong> the {display_name} amount is a converted view. Your real
                     balance, payouts and trade stakes stay in {account_currency}.
-                    {display_currency === 'BTC' && ' The BTC rate comes from the Coinbase spot price.'}
                     {rates.source && (
                         <span className='cc-callout__meta'>
                             {' '}
                             Rates: {rates.source}
+                            {rates.cached ? ' (cached)' : ''}
                             {rates.updated_at ? ` · updated ${new Date(rates.updated_at).toLocaleString()}` : ''}.
                         </span>
                     )}
@@ -161,15 +190,13 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                 <div>
                     <dt>Session profit/loss</dt>
                     <dd className={stats.total ? (stats.net >= 0 ? 'cc-up' : 'cc-down') : ''}>
-                        {stats.total
-                            ? `${formatSignedAmount(stats.net, account_currency)} (${stats.total} trades)`
-                            : 'No completed trades'}
+                        {stats.total ? `${pl_text(stats.net)} (${stats.total} trades)` : 'No completed trades'}
                     </dd>
                 </div>
                 <div>
                     <dt>Today&apos;s profit/loss</dt>
                     <dd className={today_profit !== null ? (today_profit >= 0 ? 'cc-up' : 'cc-down') : ''}>
-                        {today_profit === null ? 'No trades today' : formatSignedAmount(today_profit, account_currency)}
+                        {today_profit === null ? 'No trades today' : pl_text(today_profit)}
                     </dd>
                 </div>
                 <div>
@@ -189,8 +216,20 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
     );
 };
 
-export const PerformanceWidget = ({ stats }: { stats: TSessionStats }) => {
-    const currency_value = (value: number) => (stats.total ? value.toFixed(2) : '—');
+export const PerformanceWidget = ({ stats, currency }: { stats: TSessionStats; currency: string }) => {
+    const { display_currency, convert } = useDisplayMoney();
+    const currency_value = (value: number) => {
+        if (!stats.total) return '—';
+        const converted = convert(value, currency);
+        if (converted === null) return formatNativeAmount(value, currency);
+        return display_currency === currency
+            ? formatAmount(converted, currency, 2)
+            : formatDisplayAmount(converted, display_currency);
+    };
+    const native_note =
+        stats.total && display_currency !== currency
+            ? `Converted from ${currency} for display only. Stakes and trades stay in ${currency}.`
+            : null;
 
     const metrics = [
         { label: 'Total trades', value: stats.total ? String(stats.total) : '—' },
@@ -227,6 +266,7 @@ export const PerformanceWidget = ({ stats }: { stats: TSessionStats }) => {
                     </div>
                 ))}
             </div>
+            {native_note && <p className='cc-note'>{native_note}</p>}
             {!stats.total && (
                 <p className='cc-empty'>
                     No completed bot trades in this session. Run a bot to fill these values. Full account history is not
@@ -471,6 +511,7 @@ export const ChartsWidget = ({
     currency: string;
 }) => {
     const [range, setRange] = useState<TRange>('7d');
+    const { display_currency, convert } = useDisplayMoney();
     const ranges: { id: TRange; label: string }[] = [
         { id: 'today', label: 'Today' },
         { id: '7d', label: '7 days' },
@@ -529,7 +570,14 @@ export const ChartsWidget = ({
                     <div className='cc-chart__head'>
                         <span>Profit/loss history</span>
                         <span className={`cc-chart__meta ${range_stats.net >= 0 ? 'cc-up' : 'cc-down'}`}>
-                            {closed.length ? formatSignedAmount(range_stats.net, currency) : 'No trades'}
+                            {closed.length
+                                ? (() => {
+                                      const converted = convert(range_stats.net, currency);
+                                      if (converted === null || display_currency === currency)
+                                          return formatSignedAmount(range_stats.net, currency);
+                                      return formatDisplaySignedAmount(converted, display_currency);
+                                  })()
+                                : 'No trades'}
                         </span>
                     </div>
                     <LineChart values={cumulative} label='Profit and loss history' tone='profit' />
@@ -680,6 +728,16 @@ export const BotActivity = ({ run_panel, strategies, on_open_bot, on_open_strate
 
 export const RecentActivity = ({ trades, currency }: { trades: TDashboardTrade[]; currency: string }) => {
     const recent = trades.slice(0, 8);
+    const { display_currency, convert } = useDisplayMoney();
+    const money = (value: number, signed = false) => {
+        const converted = display_currency !== currency ? convert(value, currency) : null;
+        if (converted === null) return signed ? formatSignedAmount(value, currency) : formatAmount(value, currency, 2);
+        return signed
+            ? formatDisplaySignedAmount(converted, display_currency)
+            : formatDisplayAmount(converted, display_currency);
+    };
+    const native_title = (value: number) =>
+        display_currency !== currency ? `Original Deriv amount: ${formatNativeAmount(value, currency)}` : undefined;
 
     return (
         <div className='cc-card'>
@@ -718,10 +776,26 @@ export const RecentActivity = ({ trades, currency }: { trades: TDashboardTrade[]
                                     <td>{trade.date_label}</td>
                                     <td>{trade.market}</td>
                                     <td>{trade.contract}</td>
-                                    <td className='cc-mono'>{formatAmount(trade.stake, currency, 2)}</td>
-                                    <td className='cc-mono'>{formatAmount(trade.payout, currency, 2)}</td>
-                                    <td className={`cc-mono ${trade.profit >= 0 ? 'cc-up' : 'cc-down'}`}>
-                                        {trade.is_open ? 'Open' : formatSignedAmount(trade.profit, currency)}
+                                    <td className='cc-mono' title={native_title(trade.stake)}>
+                                        {money(trade.stake)}
+                                        {display_currency !== currency && (
+                                            <small className='cc-orig'>{formatNativeAmount(trade.stake, currency)}</small>
+                                        )}
+                                    </td>
+                                    <td className='cc-mono' title={native_title(trade.payout)}>
+                                        {money(trade.payout)}
+                                        {display_currency !== currency && (
+                                            <small className='cc-orig'>{formatNativeAmount(trade.payout, currency)}</small>
+                                        )}
+                                    </td>
+                                    <td
+                                        className={`cc-mono ${trade.profit >= 0 ? 'cc-up' : 'cc-down'}`}
+                                        title={trade.is_open ? undefined : native_title(trade.profit)}
+                                    >
+                                        {trade.is_open ? 'Open' : money(trade.profit, true)}
+                                        {!trade.is_open && display_currency !== currency && (
+                                            <small className='cc-orig'>{formatNativeAmount(trade.profit, currency)}</small>
+                                        )}
                                     </td>
                                     <td>
                                         <span

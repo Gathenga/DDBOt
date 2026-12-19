@@ -93,6 +93,21 @@ describe('scanner engine', () => {
         expect(result.best?.symbol).toBe('R_75');
     });
 
+    it('recommends the strongest supported market even when confidence is below 90%', () => {
+        // 82% validation wins for OVER 2 (even-chance 70%): a supported edge
+        // with conservative confidence around 75%, below the old 90% bar.
+        const digits = Array.from({ length: 500 }, (_, index) => (index % 50 < 41 ? 8 : 2));
+        const scan = evaluateMarket(makeInput(digits), getScannerStrategy('over-2'), now_ms);
+        expect(scan.suitable).toBe(true);
+        expect(scan.high_confidence).toBe(false);
+        expect(scan.confidence).toBeLessThan(SCANNER_HIGH_CONFIDENCE);
+        expect(scan.confidence).toBeGreaterThan(70);
+        const result = recommendMarket([scan]);
+        expect(result.best?.symbol).toBe('R_75');
+        expect(result.high_confidence).toBe(false);
+        expect(result.message).not.toBe(SCANNER_NO_OPPORTUNITY_TEXT);
+    });
+
     it('distinguishes empirical win rate, estimated probability and signal strength', () => {
         const digits = Array.from({ length: 400 }, (_, index) => (index % 5 === 0 ? 0 : 9));
         const scan = evaluateMarket(makeInput(digits), getScannerStrategy('over-2'), now_ms);

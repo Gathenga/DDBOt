@@ -250,6 +250,14 @@ body[data-davies-interface='glass'] .command-centre__header {
     color: var(--text-loss-danger, #ff5b64) !important;
 }
 
+.cc-orig {
+    display: block;
+    font-size: 0.92em;
+    font-weight: 500;
+    color: var(--text-less-prominent);
+    white-space: nowrap;
+}
+
 .cc-mono {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

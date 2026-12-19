@@ -380,6 +380,37 @@ export const formatDisplayBalanceNumber = (amount: number): string => {
     }
 };
 
+/** Signed display amount, for example +KSh1,300.00 or -KSh50.00. */
+export const formatDisplaySignedAmount = (amount: number, currency: TDisplayCurrency): string => {
+    if (!Number.isFinite(amount)) return '—';
+    const sign = amount > 0 ? '+' : amount < 0 ? '−' : '';
+    return `${sign}${formatDisplayAmount(Math.abs(amount), currency)}`;
+};
+
+/** Original Deriv amount and currency, shown next to a converted display value. */
+export const formatNativeAmount = (amount: number, currency: string): string => {
+    const code = String(currency || '').toUpperCase();
+    if (!Number.isFinite(amount)) return `— ${code}`.trim();
+    return `${amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${code}`;
+};
+
+/**
+ * One shared conversion hook for every financial display. It always converts
+ * from the real underlying account currency, never from a converted value.
+ */
+export const useDisplayMoney = () => {
+    const { currency: display_currency, rates, loading, error } = useDisplayCurrency();
+    const per_usd = rates?.per_usd ?? null;
+    return {
+        display_currency,
+        rates,
+        loading,
+        error,
+        convert: (amount: number, from_currency: string) =>
+            convertAmount(amount, from_currency, display_currency, per_usd),
+    };
+};
+
 export const useDisplayCurrency = () => {
     const [currency, setCurrencyState] = React.useState<TDisplayCurrency>(() => getDisplayCurrency());
     const [rates, setRates] = React.useState<TRates | null>(() => readCachedRates() ?? readCachedRates(true));
@@ -438,3 +469,5 @@ export const useDisplayCurrency = () => {
 
     return { currency, rates, loading, error, setCurrency: setDisplayCurrency };
 };
+
+export type TDisplayMoney = ReturnType<typeof useDisplayMoney>;

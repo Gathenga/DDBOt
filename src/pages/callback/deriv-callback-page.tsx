@@ -10,18 +10,9 @@ import {
     TDerivOAuthAccount,
     TDerivOAuthSession,
 } from '@/utils/deriv-oauth';
-import { setDisplayCurrency } from '@/utils/display-currency';
-import { isTradingCurrency } from '@/utils/trading-currency';
 import './deriv-callback-page.scss';
 
 type TStatus = 'working' | 'error' | 'success' | 'signed_out';
-
-/** The saved display currency always follows the real active account currency. */
-const syncDisplayCurrency = (session: TDerivOAuthSession) => {
-    const active = session.accounts.find(account => account.account_id === session.active_account_id);
-    const code = String(active?.currency || '').toUpperCase();
-    if (isTradingCurrency(code)) setDisplayCurrency(code);
-};
 
 const DerivOAuthCallbackPage = () => {
     const started_ref = useRef(false);
@@ -41,7 +32,6 @@ const DerivOAuthCallbackPage = () => {
             const existing = getOAuthSession();
             if (existing) {
                 setSession(existing);
-                syncDisplayCurrency(existing);
                 setStatus('success');
             } else {
                 setStatus('signed_out');
@@ -52,7 +42,6 @@ const DerivOAuthCallbackPage = () => {
         handleOAuthCallback(window.location.search).then(result => {
             if (result.ok) {
                 setSession(result.session);
-                syncDisplayCurrency(result.session);
                 setStatus('success');
             } else {
                 setMessage(result.message);
@@ -84,8 +73,8 @@ const DerivOAuthCallbackPage = () => {
         const next = setActiveOAuthAccount(account.account_id);
         if (next) {
             setSession(next);
-            syncDisplayCurrency(next);
             // If the app connection is already open, move it to this account.
+            // The display currency preference is not touched.
             if (api_base.api) api_base.init(true);
         }
     }, []);
