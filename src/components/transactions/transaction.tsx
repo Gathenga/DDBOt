@@ -1,6 +1,7 @@
 import React from 'react';
 import classNames from 'classnames';
 import ContentLoader from 'react-content-loader';
+import DisplayAmount from '@/components/display-amount/display-amount';
 import { getMarketName } from '@/components/shared';
 import Money from '@/components/shared_ui/money';
 import { TContractInfo } from '@/components/summary/summary-card.types';
@@ -164,10 +165,20 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
             <PopoverItem title={localize('Purchase price')}>
                 <div className='transactions__popover-value'>
                     {formatMoneyValue(contract.buy_price, contract.currency)}
+                    <DisplayAmount
+                        amount={Number(contract.buy_price)}
+                        currency={String(contract.currency || '')}
+                    />
                 </div>
             </PopoverItem>
             <PopoverItem title={localize('Potential payout')}>
-                <div className='transactions__popover-value'>{formatMoneyValue(contract.payout, contract.currency)}</div>
+                <div className='transactions__popover-value'>
+                    {formatMoneyValue(contract.payout, contract.currency)}
+                    <DisplayAmount
+                        amount={Number(contract.payout)}
+                        currency={String(contract.currency || '')}
+                    />
+                </div>
             </PopoverItem>
             <PopoverItem title={localize('Actual profit/loss')}>
                 <div
@@ -179,6 +190,9 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
                     {is_settled
                         ? `${profit >= 0 ? '+' : '-'}${Math.abs(profit).toFixed(2)}${contract.currency ? ` ${contract.currency}` : ''}`
                         : localize('Open contract — not settled yet')}
+                    {is_settled && (
+                        <DisplayAmount amount={profit} currency={String(contract.currency || '')} />
+                    )}
                 </div>
             </PopoverItem>
         </div>

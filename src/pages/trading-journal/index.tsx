@@ -513,19 +513,39 @@ const TradingJournal = () => {
                             </div>
                             <div>
                                 <dt>{localize('Average win')}</dt>
-                                <dd>{metrics.average_win === null ? '—' : formatMoney(metrics.average_win, journal_currency)}</dd>
+                                <dd>
+                                    {metrics.average_win === null ? '—' : formatMoney(metrics.average_win, journal_currency)}
+                                    {metrics.average_win !== null && (
+                                        <DisplayAmount amount={metrics.average_win} currency={journal_currency} />
+                                    )}
+                                </dd>
                             </div>
                             <div>
                                 <dt>{localize('Average loss')}</dt>
-                                <dd>{metrics.average_loss === null ? '—' : formatMoney(metrics.average_loss, journal_currency)}</dd>
+                                <dd>
+                                    {metrics.average_loss === null ? '—' : formatMoney(metrics.average_loss, journal_currency)}
+                                    {metrics.average_loss !== null && (
+                                        <DisplayAmount amount={metrics.average_loss} currency={journal_currency} />
+                                    )}
+                                </dd>
                             </div>
                             <div>
                                 <dt>{localize('Largest win')}</dt>
-                                <dd>{metrics.largest_win === null ? '—' : formatMoney(metrics.largest_win, journal_currency)}</dd>
+                                <dd>
+                                    {metrics.largest_win === null ? '—' : formatMoney(metrics.largest_win, journal_currency)}
+                                    {metrics.largest_win !== null && (
+                                        <DisplayAmount amount={metrics.largest_win} currency={journal_currency} />
+                                    )}
+                                </dd>
                             </div>
                             <div>
                                 <dt>{localize('Largest loss')}</dt>
-                                <dd>{metrics.largest_loss === null ? '—' : formatMoney(metrics.largest_loss, journal_currency)}</dd>
+                                <dd>
+                                    {metrics.largest_loss === null ? '—' : formatMoney(metrics.largest_loss, journal_currency)}
+                                    {metrics.largest_loss !== null && (
+                                        <DisplayAmount amount={metrics.largest_loss} currency={journal_currency} />
+                                    )}
+                                </dd>
                             </div>
                         </dl>
                         {metrics.other_currency_count > 0 && (
