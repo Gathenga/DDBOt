@@ -793,9 +793,10 @@ export const appendCollapsedProcedureBlocksFields = instance => {
     }
 };
 
-/** Display code of the active Deriv account currency. Falls back to USD only before login. */
+/** Display code of the active Deriv account currency. Shows USD only while signed out. */
 export const getActiveCurrencyDisplayCode = () => {
-    const currency = DBotStore.instance?.client?.currency || config().lists.CURRENCY[0];
+    const client = DBotStore.instance?.client;
+    const currency = client?.is_logged_in && client?.currency ? client.currency : 'USD';
     return getCurrencyDisplayCode(String(currency || 'USD').toUpperCase());
 };
 

@@ -89,7 +89,10 @@ export const isDisplayCurrency = (value: unknown): value is TDisplayCurrency =>
 export const getDisplayCurrency = (): TDisplayCurrency => {
     try {
         const stored = window.localStorage.getItem(DISPLAY_CURRENCY_KEY);
-        return isDisplayCurrency(stored) ? stored : 'USD';
+        if (isDisplayCurrency(stored)) return stored;
+        // Drop a saved value from an older build (for example USDT).
+        if (stored) window.localStorage.removeItem(DISPLAY_CURRENCY_KEY);
+        return 'USD';
     } catch {
         return 'USD';
     }
