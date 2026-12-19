@@ -19,6 +19,7 @@
         font-size: 1.2rem;
         font-weight: 700;
         cursor: pointer;
+        touch-action: manipulation;
         transition:
             border-color 0.18s ease,
             background-color 0.18s ease,
@@ -39,6 +40,7 @@
         display: inline-flex;
         align-items: center;
         justify-content: center;
+        flex: 0 0 auto;
         font-size: 1.65rem;
         line-height: 1;
         filter: drop-shadow(0 1px 2px rgb(0 0 0 / 18%));
@@ -47,11 +49,13 @@
     &__code {
         letter-spacing: 0.04em;
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     &__dot {
         width: 0.65rem;
         height: 0.65rem;
+        flex: 0 0 auto;
         border-radius: 50%;
         background: var(--text-less-prominent);
 
@@ -71,6 +75,7 @@
     }
 
     &__chevron {
+        flex: 0 0 auto;
         color: var(--text-less-prominent);
         transition: transform 0.18s ease;
     }
@@ -79,24 +84,43 @@
         transform: rotate(180deg);
     }
 
+    &__scrim {
+        position: fixed;
+        inset: 0;
+        z-index: 2147482998;
+        background: rgb(0 0 0 / 38%);
+        touch-action: none;
+    }
+
     &__menu {
-        position: absolute;
-        top: calc(100% + 0.7rem);
-        inset-inline-end: 0;
-        z-index: 90;
+        position: fixed;
+        z-index: 2147482999;
         display: flex;
         flex-direction: column;
         gap: 0.2rem;
-        width: 27rem;
-        max-height: min(44rem, 70vh);
+        box-sizing: border-box;
+        width: 28rem;
+        max-width: calc(100vw - 1.6rem);
         margin: 0;
         padding: 0.6rem;
         overflow-y: auto;
+        overscroll-behavior: contain;
         list-style: none;
         border: 1px solid var(--border-normal);
         border-radius: 1.2rem;
         background: var(--general-main-1);
-        box-shadow: 0 1.4rem 4rem rgb(0 0 0 / 22%);
+        color: var(--text-general);
+        box-shadow: 0 1.4rem 4rem rgb(0 0 0 / 32%);
+        -webkit-overflow-scrolling: touch;
+    }
+
+    &__menu--sheet {
+        inset-inline: 0.8rem;
+        bottom: calc(0.8rem + env(safe-area-inset-bottom, 0px));
+        width: auto;
+        max-width: none;
+        max-height: min(70vh, calc(100vh - 1.6rem - env(safe-area-inset-bottom, 0px)));
+        border-radius: 1.4rem;
     }
 
     &__option {
@@ -104,6 +128,7 @@
         align-items: center;
         gap: 0.8rem;
         width: 100%;
+        min-height: 4.4rem;
         padding: 0.7rem 0.8rem;
         border: 0;
         border-radius: 0.8rem;
@@ -112,9 +137,14 @@
         font-family: inherit;
         text-align: start;
         cursor: pointer;
+        touch-action: manipulation;
 
         &:hover {
             background: var(--general-hover, var(--general-section-1));
+        }
+
+        &:active {
+            background: var(--state-active, var(--general-hover, var(--general-section-1)));
         }
 
         &:focus-visible {
@@ -141,18 +171,21 @@
 
     &__option-text {
         display: flex;
+        flex: 1 1 auto;
         flex-direction: column;
         gap: 0.1rem;
         min-width: 0;
 
         strong {
-            font-size: 1.2rem;
+            font-size: 1.25rem;
             color: var(--text-prominent);
+            white-space: nowrap;
         }
 
         small {
-            font-size: 1.05rem;
+            font-size: 1.08rem;
             color: var(--text-less-prominent);
+            white-space: nowrap;
         }
     }
 
@@ -202,16 +235,6 @@
         &__trigger {
             height: 3.4rem;
             padding: 0 0.75rem;
-        }
-
-        &__menu {
-            position: fixed;
-            top: auto;
-            bottom: 1rem;
-            inset-inline: 1rem;
-            width: auto;
-            max-height: 65vh;
-            border-radius: 1.4rem;
         }
     }
 }

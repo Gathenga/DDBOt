@@ -57,23 +57,34 @@ const EUR = (
     </>
 );
 
-/** Inline SVG flags: emoji flags show as letters on some desktop systems. */
+const USDT = (
+    <>
+        <rect width='24' height='16' rx='3' fill='#26a17b' />
+        <ellipse cx='12' cy='4.8' rx='6' ry='1.9' fill='#ffffff' />
+        <ellipse cx='12' cy='4.8' rx='3.9' ry='1' fill='#26a17b' />
+        <path d='M12 4.8V13.2' stroke='#ffffff' strokeWidth='1.8' strokeLinecap='round' />
+        <path d='M8.2 7.4c.9.5 2.2.8 3.8.8s2.9-.3 3.8-.8' fill='none' stroke='#ffffff' strokeWidth='1.2' strokeLinecap='round' />
+    </>
+);
+
+/** Inline SVG flags and the Tether icon: emoji flags show as letters on some systems. */
 const CurrencyFlag = ({ code, className, title }: TCurrencyFlagProps) => {
     const upper = String(code || '').toUpperCase();
     const shape =
-        upper === 'USD' ? USD : upper === 'GBP' ? GBP : upper === 'KES' ? KES : upper === 'EUR' ? EUR : null;
+        upper === 'USD' ? USD : upper === 'GBP' ? GBP : upper === 'KES' ? KES : upper === 'EUR' ? EUR : upper === 'USDT' ? USDT : null;
     if (!shape) return null;
+    const label = title ?? (upper === 'USDT' ? 'Tether (USDT) icon' : `${upper} flag`);
 
     return (
         <svg
             className={classNames('currency-flag', `currency-flag--${upper.toLowerCase()}`, className)}
             viewBox='0 0 24 16'
             role='img'
-            aria-label={title ?? `${upper} flag`}
+            aria-label={label}
             focusable='false'
             preserveAspectRatio='xMidYMid slice'
         >
-            <title>{title ?? `${upper} flag`}</title>
+            <title>{label}</title>
             {shape}
         </svg>
     );

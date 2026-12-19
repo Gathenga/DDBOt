@@ -8,45 +8,53 @@ import React from 'react';
  * UnknownMethod, and the wallet exchange-rate route needs the payment scope.
  * This module therefore falls back to public USD rate services:
  * 1. https://open.er-api.com/v6/latest/USD
- * 2. https://api.frankfurter.app/latest?from=USD
+ * 2. https://api.frankfurter.dev/v1/latest?base=USD
  * 3. https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json
- * The BTC rate comes from the Coinbase spot price.
+ * The BTC rate comes from the Coinbase spot price. The USDT rate comes from
+ * Coinbase, with Kraken as the fallback. No crypto rate is hardcoded.
  * When every provider fails, a clearly marked cached rate is returned.
  */
 
-export type TDisplayCurrency = 'USD' | 'GBP' | 'KES' | 'EUR';
+export type TDisplayCurrency = 'USD' | 'KES' | 'EUR' | 'GBP' | 'USDT';
 
-export const DISPLAY_CURRENCIES: TDisplayCurrency[] = ['USD', 'GBP', 'KES', 'EUR'];
+export const DISPLAY_CURRENCIES: TDisplayCurrency[] = ['USD', 'KES', 'EUR', 'GBP', 'USDT'];
 
 export const DISPLAY_CURRENCY_SYMBOLS: Record<TDisplayCurrency, string> = {
     USD: '$',
-    GBP: '£',
     KES: 'KSh',
     EUR: '€',
+    GBP: '£',
+    USDT: '₮',
 };
 
 export const DISPLAY_CURRENCY_FLAGS: Record<TDisplayCurrency, string> = {
     USD: '🇺🇸',
-    GBP: '🇬🇧',
     KES: '🇰🇪',
     EUR: '🇪🇺',
+    GBP: '🇬🇧',
+    USDT: '₮',
 };
 
 export const DISPLAY_CURRENCY_NAMES: Record<TDisplayCurrency, string> = {
     USD: 'US Dollar',
-    GBP: 'British Pound',
     KES: 'Kenyan Shilling',
     EUR: 'Euro',
+    GBP: 'British Pound',
+    USDT: 'Tether',
 };
 
 export const DISPLAY_CURRENCY_KEY = 'davies-display-currency';
 export const DISPLAY_CURRENCY_EVENT = 'davies:display-currency';
 export const FX_CACHE_KEY = 'davies-fx-rates';
+export const FX_CACHE_VERSION = 2;
 export const FX_RATES_EVENT = 'davies:fx-rates';
 export const FX_PRIMARY_URL = 'https://open.er-api.com/v6/latest/USD';
-export const FX_FALLBACK_URL = 'https://api.frankfurter.app/latest?from=USD';
+export const FX_FALLBACK_URL = 'https://api.frankfurter.dev/v1/latest?base=USD';
 export const FX_TERTIARY_URL = 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json';
 export const FX_BTC_URL = 'https://api.coinbase.com/v2/prices/BTC-USD/spot';
+export const FX_USDT_URL = 'https://api.coinbase.com/v2/prices/USDT-USD/spot';
+export const FX_USDT_FALLBACK_URL = 'https://api.kraken.com/0/public/Ticker?pair=USDTUSD';
+const REQUIRED_FIAT_RATES = ['GBP', 'KES', 'EUR'];
 const FX_CACHE_TTL_MS = 15 * 60 * 1000;
 const FX_REQUEST_TIMEOUT_MS = 7000;
 const DERIV_RATE_TIMEOUT_MS = 2500;
@@ -59,6 +67,7 @@ export type TRates = {
 };
 
 type TRatesCache = {
+    version?: number;
     per_usd?: Record<string, number>;
     updated_at?: number;
     source?: string;
@@ -94,8 +103,14 @@ export const setDisplayCurrency = (currency: TDisplayCurrency): void => {
 const readStoredRates = (): TRatesCache | null => {
     try {
         const parsed = JSON.parse(window.localStorage.getItem(FX_CACHE_KEY) ?? 'null') as TRatesCache | null;
-        if (!parsed || typeof parsed.updated_at !== 'number' || typeof parsed.per_usd !== 'object') return null;
-        if (!parsed.per_usd || Object.keys(parsed.per_usd).length < 2) return null;
+        if (!parsed || parsed.version !== FX_CACHE_VERSION) return null;
+        if (typeof parsed.updated_at !== 'number' || typeof parsed.per_usd !== 'object' || !parsed.per_usd) return null;
+        // Older builds saved a hardcoded USDT rate of 1. Reject that cache.
+        const usdt_rate = parsed.per_usd.USDT;
+        if (typeof usdt_rate !== 'number' || !Number.isFinite(usdt_rate) || usdt_rate <= 0) return null;
+        if (!REQUIRED_FIAT_RATES.every(code => typeof parsed.per_usd?.[code] === 'number' && Number(parsed.per_usd[code]) > 0)) {
+            return null;
+        }
         return parsed;
     } catch {
         return null;
@@ -111,7 +126,8 @@ const readCachedRates = (allow_stale = false): TRates | null => {
         per_usd: parsed.per_usd as Record<string, number>,
         updated_at: parsed.updated_at,
         source: parsed.source || 'ExchangeRate-API, Frankfurter and Coinbase',
-        cached: true,
+        // Fresh cache entries are recent live rates. Only stale rates are labelled cached.
+        cached: is_stale,
     };
 };
 
@@ -197,6 +213,39 @@ export const extractCurrencyApiRates = (body: unknown): Record<string, number> |
     return Object.keys(values).length > 0 ? values : null;
 };
 
+/** Read USD per 1 USDT from Coinbase or Kraken and return USDT per 1 USD. */
+export const extractUsdtPerUsd = (body: unknown, provider: 'coinbase' | 'kraken'): number | null => {
+    if (!body || typeof body !== 'object') return null;
+    let usd_per_usdt = Number.NaN;
+    if (provider === 'coinbase') {
+        usd_per_usdt = Number((body as { data?: { amount?: unknown } })?.data?.amount);
+    } else {
+        const result = (body as { result?: Record<string, { c?: unknown[] }> })?.result;
+        const pair = result ? result.USDTZUSD ?? result.USDTUSD ?? Object.values(result)[0] : undefined;
+        usd_per_usdt = Number(pair?.c?.[0]);
+    }
+    if (!Number.isFinite(usd_per_usdt) || usd_per_usdt <= 0) return null;
+    return 1 / usd_per_usdt;
+};
+
+const fetchUsdtRate = async (fetchImpl: TFetch): Promise<{ per_usd: number; source: string } | null> => {
+    try {
+        const coinbase = await fetchJsonWithTimeout(FX_USDT_URL, fetchImpl);
+        const per_usd = extractUsdtPerUsd(coinbase, 'coinbase');
+        if (per_usd !== null) return { per_usd, source: 'Coinbase' };
+    } catch {
+        // Try the next provider.
+    }
+    try {
+        const kraken = await fetchJsonWithTimeout(FX_USDT_FALLBACK_URL, fetchImpl);
+        const per_usd = extractUsdtPerUsd(kraken, 'kraken');
+        if (per_usd !== null) return { per_usd, source: 'Kraken' };
+    } catch {
+        // No USDT provider answered.
+    }
+    return null;
+};
+
 const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
     const btc_promise = fetchJsonWithTimeout(FX_BTC_URL, fetchImpl)
         .then(body => Number((body as { data?: { amount?: unknown } })?.data?.amount))
@@ -204,9 +253,8 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
 
     let fiat: Record<string, number> | null = null;
     let source = 'ExchangeRate-API';
-    const required_rates = ['GBP', 'KES', 'EUR'];
     const has_required_rates = (candidate: Record<string, number> | null) =>
-        !!candidate && required_rates.every(code => typeof candidate[code] === 'number' && candidate[code] > 0);
+        !!candidate && REQUIRED_FIAT_RATES.every(code => typeof candidate[code] === 'number' && candidate[code] > 0);
 
     try {
         const primary = extractRates(await fetchJsonWithTimeout(FX_PRIMARY_URL, fetchImpl));
@@ -239,15 +287,15 @@ const fetchPublicRates = async (fetchImpl: TFetch): Promise<TRates> => {
         }
     }
 
-    const btc_amount = await btc_promise;
-    const per_usd: Record<string, number> = { USD: 1, USDT: 1 };
-    if (fiat) Object.assign(per_usd, fiat);
+    const [btc_amount, usdt] = await Promise.all([btc_promise, fetchUsdtRate(fetchImpl)]);
+    const has_fiat_rates = !!fiat && Object.keys(fiat).length > 0;
+    // Never guess a crypto rate. Without a live USDT rate, use the cache or fail.
+    if (!has_fiat_rates || !usdt) throw new Error('The exchange-rate services did not answer.');
+
+    const per_usd: Record<string, number> = { USD: 1, ...(fiat as Record<string, number>), USDT: usdt.per_usd };
     if (Number.isFinite(btc_amount) && btc_amount > 0) per_usd.BTC = 1 / btc_amount;
 
-    const has_fiat_rates = !!fiat && Object.keys(fiat).length > 0;
-    if (!has_fiat_rates) throw new Error('The exchange-rate services did not answer.');
-
-    const final_source = [source, 'Coinbase'].filter(Boolean).join(' and ');
+    const final_source = Array.from(new Set([source, usdt.source, Number.isFinite(btc_amount) ? 'Coinbase' : ''].filter(Boolean))).join(' and ');
     return { per_usd, updated_at: Date.now(), source: final_source };
 };
 
@@ -262,9 +310,11 @@ export const fetchRates = async (options?: { api?: TApiLike | null; fetchImpl?: 
         let next: TRates | null = null;
         try {
             const deriv = await tryDerivRates(options?.api);
-            if (deriv && Object.keys(deriv).length > 2) {
+            const deriv_has_required =
+                !!deriv && REQUIRED_FIAT_RATES.every(code => Number(deriv[code]) > 0) && Number(deriv.USDT) > 0;
+            if (deriv && deriv_has_required) {
                 next = {
-                    per_usd: { USD: 1, USDT: 1, ...deriv },
+                    per_usd: { USD: 1, ...deriv },
                     updated_at: Date.now(),
                     source: 'Deriv',
                 };
@@ -290,7 +340,7 @@ export const fetchRates = async (options?: { api?: TApiLike | null; fetchImpl?: 
             try {
                 window.localStorage.setItem(
                     FX_CACHE_KEY,
-                    JSON.stringify({ per_usd: next.per_usd, updated_at: next.updated_at, source: next.source })
+                    JSON.stringify({ version: FX_CACHE_VERSION, per_usd: next.per_usd, updated_at: next.updated_at, source: next.source })
                 );
             } catch {
                 // A full storage does not stop the conversion.

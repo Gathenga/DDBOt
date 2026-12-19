@@ -669,7 +669,7 @@ async function handle(context, path, method) {
             const denied = await needUser();
             if (denied) return denied;
             if (!owner()) return fail('Only the creator can delete this bot.', 403);
-            // Keep a hidden tombstone so saved library items do not show a broken bot, but remove public data.
+            // Remove the public listing and all data linked to it.
             await db.batch([
                 db.prepare('DELETE FROM ratings WHERE bot_id = ?').bind(botId),
                 db.prepare('DELETE FROM reviews WHERE bot_id = ?').bind(botId),
@@ -678,7 +678,9 @@ async function handle(context, path, method) {
                 db.prepare('DELETE FROM library WHERE bot_id = ?').bind(botId),
                 db.prepare('DELETE FROM bot_versions WHERE bot_id = ?').bind(botId),
                 db.prepare('DELETE FROM notifications WHERE bot_id = ?').bind(botId),
-                db.prepare("UPDATE bots SET status = 'deleted', xml = '', thumbnail = '', description = 'This bot was deleted by its creator.' WHERE id = ?").bind(botId),
+                db.prepare('DELETE FROM downloads WHERE bot_id = ?').bind(botId),
+                db.prepare('DELETE FROM reports WHERE bot_id = ?').bind(botId),
+                db.prepare('DELETE FROM bots WHERE id = ?').bind(botId),
             ]);
             return json({ message: 'Bot deleted.' });
         }
@@ -954,7 +956,7 @@ async function handle(context, path, method) {
         if (denied) return denied;
         const weekAgo = now() - 7 * 24 * 60 * 60 * 1000;
         const { results = [] } = await db.prepare(`${BOT_SELECT} JOIN favourites fav ON fav.bot_id = b.id AND fav.user_loginid = ? WHERE b.status = 'published' ORDER BY fav.created_at DESC LIMIT 200`)
-            .bind(weekAgo, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid)
+            .bind(weekAgo, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid)
             .all();
         return json({ bots: results.map(row => shapeBotRow(row, viewer)) });
     }

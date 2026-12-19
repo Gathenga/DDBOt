@@ -48,7 +48,7 @@ const CURRENCY_FLAGS: Record<string, string> = {
     USDT: '₮',
 };
 
-const FLAG_CURRENCIES = ['USD', 'GBP', 'KES', 'EUR'];
+const FLAG_CURRENCIES = ['USD', 'GBP', 'KES', 'EUR', 'USDT'];
 const hasSvgFlag = (currency: string) => FLAG_CURRENCIES.includes(currency.toUpperCase());
 
 const formatNative = (value: number, currency: string): string => {
