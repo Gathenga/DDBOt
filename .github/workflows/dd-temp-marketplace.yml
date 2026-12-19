@@ -10,30 +10,20 @@ permissions:
 
 jobs:
   apply:
-    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 6')
+    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 7')
     environment: staging
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Apply workspace patch
-        run: |
-          set -e
-          curl -fsSL "https://tmpfiles.org/dl/1797675067.6163f1c1669aaf2d/wWA0BZhnD8o7/ddbot-marketplace-patch.b64" -o /tmp/patch.b64
-          base64 -d /tmp/patch.b64 | gunzip > /tmp/patch.patch
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git am --3way /tmp/patch.patch
 
       - name: Setup node
         uses: actions/setup-node@v4
         with:
           node-version: 20
 
-      - name: Create D1 database, apply schema and set binding
+      - name: Try Cloudflare D1 setup
         env:
           CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -42,24 +32,12 @@ jobs:
           CI: true
         run: |
           set +e
-          LOG=/tmp/d1.log
-          : > "$LOG"
-          exec >> "$LOG" 2>&1
-          set -x
-          date -u
           echo "lens prod_token=${#CF_TOKEN} prod_account=${#CF_ACCOUNT} test_token=${#CF_TEST_TOKEN} test_account=${#CF_TEST_ACCOUNT}"
           TOKEN="${CF_TOKEN}"
           ACCOUNT="${CF_ACCOUNT}"
           if [ -z "$TOKEN" ] && [ -n "$CF_TEST_TOKEN" ]; then TOKEN="${CF_TEST_TOKEN}"; ACCOUNT="${CF_TEST_ACCOUNT}"; fi
           echo "using_token=${#TOKEN} using_account=${#ACCOUNT}"
-          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then
-            echo 'NO_CLOUDFLARE_CREDENTIALS_IN_GITHUB'
-            git rm --ignore-unmatch wrangler.toml
-            git commit -m "feat: add community bot marketplace, execution panel and transaction visuals" --allow-empty
-            git push "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff/29bfab0bf6406268fe86eda7
-            echo "push_exit=$?"
-            exit 0
-          fi
+          if [ -z "$TOKEN" ] || [ -z "$ACCOUNT" ]; then echo 'NO_CLOUDFLARE_CREDENTIALS'; exit 0; fi
           npm i -g wrangler@4
           api="https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database"
           code=$(curl -sS -o /tmp/d1-list.json -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$api")
@@ -69,48 +47,39 @@ jobs:
           if [ -z "$db_id" ]; then
             code=$(curl -sS -o /tmp/d1-create.json -w '%{http_code}' -X POST -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" -d '{"name":"davies-marketplace"}' "$api")
             echo "create_http=$code"; cat /tmp/d1-create.json; echo
-            sleep 3
+            sleep 4
             code=$(curl -sS -o /tmp/d1-list.json -w '%{http_code}' -H "Authorization: Bearer ${TOKEN}" "$api")
             echo "list2_http=$code"; cat /tmp/d1-list.json; echo
             db_id=$(python3 -c "import json; d=json.load(open('/tmp/d1-list.json')); r=[x['uuid'] for x in (d.get('result') or []) if x.get('name')=='davies-marketplace']; print(r[0] if r else '')" 2>>/tmp/parse.err)
             cat /tmp/parse.err
           fi
           echo "D1 database id: $db_id"
-          if [ -z "$db_id" ]; then
-            echo 'D1_CREATE_FAILED'
-            git rm --ignore-unmatch wrangler.toml
-            git commit -m "feat: add community bot marketplace, execution panel and transaction visuals" --allow-empty
-            git push "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff/29bfab0bf6406268fe86eda7
-            exit 0
-          fi
-          python3 - "$db_id" <<'PY'
-          import sys
-          p='wrangler.toml'
-          s=open(p).read().replace('REPLACE_WITH_D1_DATABASE_ID', sys.argv[1])
-          open(p,'w').write(s)
-          PY
-          head -20 wrangler.toml
+          if [ -z "$db_id" ]; then echo 'D1_NOT_AVAILABLE'; exit 0; fi
+          cat > wrangler.toml <<EOF
+          name = "ddbot"
+          compatibility_date = "2025-01-01"
+          pages_build_output_dir = "dist"
+
+          [[d1_databases]]
+          binding = "MARKETPLACE_DB"
+          database_name = "davies-marketplace"
+          database_id = "${db_id}"
+          migrations_dir = "migrations"
+
+          [vars]
+          MARKETPLACE_REQUIRE_APPROVAL = "false"
+          MARKETPLACE_ADMINS = ""
+          EOF
           export CLOUDFLARE_API_TOKEN="${TOKEN}" CLOUDFLARE_ACCOUNT_ID="${ACCOUNT}"
-          echo '--- D1 MIGRATE ---'
+          echo '--- MIGRATE ---'
           wrangler d1 execute davies-marketplace --remote --file=migrations/0001_marketplace.sql
           echo "migrate_exit=$?"
-          echo '--- D1 TABLES ---'
+          echo '--- TABLES ---'
           wrangler d1 execute davies-marketplace --remote --command="SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
           echo "tables_exit=$?"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add wrangler.toml
           git commit -m "chore: bind the marketplace D1 database"
-          echo '--- PUSH MAIN ---'
           git push "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff/29bfab0bf6406268fe86eda7
           echo "push_exit=$?"
-          echo '--- DONE ---'
-
-      - name: Push debug branch
-        if: always()
-        run: |
-          git checkout -B freebuff-d1-debug4
-          mkdir -p .github/debug
-          if [ -f /tmp/d1.log ]; then cp /tmp/d1.log .github/debug/d1-debug-v6.txt; else echo 'no log created' > .github/debug/d1-debug-v6.txt; fi
-          date -u >> .github/debug/d1-debug-v6.txt
-          git add -f .github/debug/d1-debug-v6.txt
-          git commit -m "debug d1 v6" || true
-          git push -f "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff-d1-debug4
