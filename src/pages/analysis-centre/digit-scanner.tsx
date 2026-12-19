@@ -5,7 +5,7 @@ import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
-import { fetchTicks, useLiveTickFeed, type TTickData } from './analysis-api';
+import { fetchSupportedContractTypesOrNull, fetchTicks, type TTickData,useLiveTickFeed } from './analysis-api';
 import { appendTickToSeries, buildDigitBotXml, digitsFromPrices, formatPercent, freshnessLabel } from './analysis-utils';
 import {
     evaluateMarket,
@@ -22,11 +22,11 @@ import {
     resumeScannerTrading,
     startScannerTrading,
     stopScannerTrading,
-    useScannerTraderStore,
-    validateScannerConfig,
     type TScannerRule,
     type TScannerSpeed,
     type TScannerTraderConfig,
+    useScannerTraderStore,
+    validateScannerConfig,
 } from './scanner-trader';
 import { isRealAuthorized, setRealAuthorized } from './signal-direct-trade';
 import './scanner-pro.scss';
@@ -292,6 +292,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
     const [real_confirm, setRealConfirm] = React.useState(false);
     const [builder_message, setBuilderMessage] = React.useState('');
     const [busy_builder, setBusyBuilder] = React.useState(false);
+    const [unsupported_count, setUnsupportedCount] = React.useState(0);
 
     const close_ref = React.useRef<HTMLButtonElement>(null);
     const strategy = getScannerStrategy(strategy_id);
@@ -382,14 +383,25 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
         setLiveSymbols([]);
         setScannedAt(null);
         setSelected(null);
+        setUnsupportedCount(0);
         setView('scan');
         let done = 0;
+        let unsupported = 0;
         const next: Record<string, TScannedMarket> = {};
         try {
             await mapLimit(pool, 4, async market => {
                 try {
                     const data = await fetchTicks(market.symbol, SCAN_WINDOW);
                     if (!digitsFromPrices(data.prices, data.decimals).length) return;
+                    // A market is only a candidate when Deriv really offers the
+                    // selected contract type for it. A market that cannot trade
+                    // DIGITOVER/DIGITUNDER is skipped before ranking, so the
+                    // scanner never recommends a market whose quote will fail.
+                    const supported = await fetchSupportedContractTypesOrNull(market.symbol);
+                    if (supported !== null && !supported.includes(strategy.contract_type)) {
+                        unsupported += 1;
+                        return;
+                    }
                     next[market.symbol] = { name: market.name, market: market.market, submarket: market.submarket, data };
                 } catch {
                     // A market without real tick data is skipped. Nothing is invented.
@@ -398,6 +410,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                     setProgress(`${done} of ${pool.length} markets analysed`);
                 }
             });
+            setUnsupportedCount(unsupported);
             setSeries(next);
             setScannedAt(Date.now());
             setHasScanned(true);
@@ -608,6 +621,9 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {scanned_at && !loading && (
                                         <span className='ds-muted'>
                                             Last scan: {new Date(scanned_at).toLocaleTimeString()} · markets analysed: {Object.keys(series).length}
+                                            {unsupported_count > 0
+                                                ? ` · ${unsupported_count} market(s) skipped because Deriv does not offer ${strategy.contract_type} there`
+                                                : ''}
                                         </span>
                                     )}
                                 </div>

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import { api_base } from '@/external/bot-skeleton';
-import { subscribeToLiveTicks } from '@/utils/live-ticks';
 import { buyProposal, requestProposal } from '@/pages/trading-tools/trading-api';
+import { subscribeToLiveTicks } from '@/utils/live-ticks';
+import { fetchSupportedContractTypesOrNull } from './analysis-api';
 import { fetchLiveBalance, waitForContractSettlement } from './signal-execution';
 
 /**
@@ -394,6 +395,29 @@ export const startScannerTrading = async (
         };
         emit();
         return false;
+    }
+
+    // Confirm Deriv really offers the contract type on this market before the
+    // session starts. A recommendation alone is not proof that the contract
+    // can be quoted and bought.
+    const supported_contracts = await fetchSupportedContractTypesOrNull(config.symbol);
+    if (supported_contracts !== null) {
+        const needed = [checked.value.initial, checked.value.recovery]
+            .filter((rule): rule is TScannerRule => !!rule)
+            .map(rule => ruleContract(rule));
+        const missing = Array.from(new Set(needed)).filter(type => !supported_contracts.includes(type as never));
+        if (missing.length) {
+            state = {
+                ...emptyState(),
+                phase: 'error',
+                error: `Deriv does not offer ${missing.join(' or ')} on ${config.market_name} (${config.symbol}) with the selected duration. Choose another market or strategy. No trade was sent.`,
+                config,
+                currency,
+                account: ctx.loginid,
+            };
+            emit();
+            return false;
+        }
     }
 
     const plan = checked.value;

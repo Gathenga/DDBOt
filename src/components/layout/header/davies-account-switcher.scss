@@ -88,15 +88,24 @@
     }
 
     &__trigger-balance {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        line-height: 1.15;
         font-size: 1.25rem;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
 
         small {
             margin-inline-start: 0.3rem;
-            font-size: 0.82em;
+            font-size: 0.72em;
             font-weight: 600;
             color: var(--text-less-prominent);
+        }
+
+        .davies-acc__trigger-display {
+            margin-inline-start: 0;
+            white-space: nowrap;
         }
     }
 

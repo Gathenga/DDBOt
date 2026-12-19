@@ -1,7 +1,7 @@
 import { ApiHelpers, DBot, load, save_types } from '@/external/bot-skeleton';
 import { refreshTradeDefinitionOptions } from '@/external/bot-skeleton/scratch/utils';
-import { getBotBlockly } from './blockly-access';
 import { normaliseLegacyBotXml, validateBotXml } from './xml-import/xml-validator';
+import { getBotBlockly } from './blockly-access';
 
 export type TLoadXmlBotOptions = {
     xml: string;
@@ -13,6 +13,28 @@ export type TLoadXmlBotOptions = {
 export type TLoadXmlBotResult = { ok: true } | { ok: false; error: string };
 
 const wait = (ms: number) => new Promise(resolve => window.setTimeout(resolve, ms));
+
+/** Pending bot handed from a standalone page (Free Bots, Analysis Tool) to the main app. */
+export const PENDING_BUILDER_BOT_KEY = 'davies-pending-builder-bot';
+
+export type TPendingBuilderBot = {
+    xml: string;
+    file_name: string;
+    display_name?: string;
+};
+
+export const takePendingBuilderBot = (): TPendingBuilderBot | null => {
+    try {
+        const raw = window.sessionStorage.getItem(PENDING_BUILDER_BOT_KEY);
+        if (!raw) return null;
+        window.sessionStorage.removeItem(PENDING_BUILDER_BOT_KEY);
+        const parsed = JSON.parse(raw) as TPendingBuilderBot;
+        if (!parsed || typeof parsed.xml !== 'string' || !parsed.file_name) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+};
 
 const waitForBotBuilder = async (timeout_ms: number) => {
     const started = Date.now();
@@ -35,6 +57,23 @@ export const loadXmlIntoBotBuilder = async ({
     display_name,
     timeout_ms = 6000,
 }: TLoadXmlBotOptions): Promise<TLoadXmlBotResult> => {
+    // The Bot Builder lives only on the main app route. A standalone page
+    // (Free Bots, Analysis Tool) has no workspace, so hand the bot to the main
+    // app instead of waiting for a workspace that will never appear.
+    if (typeof window !== 'undefined' && window.location.pathname !== '/') {
+        try {
+            const pending: TPendingBuilderBot = { xml, file_name, display_name };
+            window.sessionStorage.setItem(PENDING_BUILDER_BOT_KEY, JSON.stringify(pending));
+        } catch {
+            return {
+                ok: false,
+                error: 'The bot could not be passed to the Bot Builder. Open the main app page and try again.',
+            };
+        }
+        window.location.assign('/?open_bot=1#bot_builder');
+        return { ok: true };
+    }
+
     const blockly = await waitForBotBuilder(timeout_ms);
     const workspace = blockly?.derivWorkspace;
     const known_blocks = Object.keys(blockly?.Blocks ?? {});

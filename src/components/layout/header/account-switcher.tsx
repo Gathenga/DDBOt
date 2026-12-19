@@ -18,7 +18,6 @@ import { buildOAuthAllAccountsBalance } from '@/utils/deriv-options';
 import {
     convertAmount,
     DISPLAY_CURRENCY_SYMBOLS,
-    formatDisplayAmount,
     formatDisplayBalanceNumber,
     setDisplayCurrency,
     useDisplayCurrency,
@@ -178,8 +177,10 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const trigger_balance = Number(
         client.all_accounts_balance?.accounts?.[active_id]?.balance ?? client.balance ?? activeAccount?.balance ?? 0
     );
-    // The top-right balance follows the selected display currency. The
-    // converted value is for display only; trades keep the native currency.
+    // The account trigger always shows the REAL Deriv account balance and
+    // currency. A converted amount is shown only as a small secondary line
+    // with the words "display only", so KES can never look like the balance of
+    // a USD account.
     const converted_trigger_balance =
         display_currency !== trigger_currency
             ? convertAmount(trigger_balance, trigger_currency, display_currency, rates?.per_usd ?? null)
@@ -187,10 +188,10 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const native_balance_text = formatNative(trigger_balance, trigger_currency);
     const display_balance_text =
         converted_trigger_balance !== null
-            ? `${DISPLAY_CURRENCY_SYMBOLS[display_currency]}${formatDisplayBalanceNumber(converted_trigger_balance)}`
+            ? `${DISPLAY_CURRENCY_SYMBOLS[display_currency]}${formatDisplayBalanceNumber(converted_trigger_balance)} ${display_currency} display only`
             : null;
     const trigger_balance_aria = display_balance_text
-        ? `${native_balance_text} (shown as ${formatDisplayAmount(converted_trigger_balance as number, display_currency)} ${display_currency}, display only)`
+        ? `${native_balance_text} (approx. ${display_balance_text})`
         : native_balance_text;
 
     const rows = useMemo<TAccountRow[]>(() => {
@@ -336,8 +337,8 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                     {is_virtual ? localize('DEMO') : localize('REAL')}
                 </span>
                 <span className='davies-acc__trigger-flag' aria-hidden='true'>
-                    {hasSvgFlag(display_currency) ? (
-                        <CurrencyFlag code={display_currency} className='davies-acc__trigger-flag-svg' />
+                    {hasSvgFlag(trigger_currency) ? (
+                        <CurrencyFlag code={trigger_currency} className='davies-acc__trigger-flag-svg' />
                     ) : (
                         <CurrencyIcon currency={trigger_currency.toLowerCase()} isVirtual={is_virtual} />
                     )}
@@ -346,15 +347,9 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                     <span className='davies-acc__id-short'>{active_id || '—'}</span>
                     <span className='davies-acc__id-currency'>{trigger_currency}</span>
                 </span>
-                <span className='davies-acc__trigger-balance' data-display-currency={display_currency}>
-                    {display_balance_text ? (
-                        <>
-                            {display_balance_text}
-                            <small>{display_currency}</small>
-                        </>
-                    ) : (
-                        native_balance_text
-                    )}
+                <span className='davies-acc__trigger-balance' data-display-currency={trigger_currency}>
+                    {native_balance_text}
+                    {display_balance_text && <small className='davies-acc__trigger-display'>{display_balance_text}</small>}
                 </span>
                 <span className='davies-acc__chevron' aria-hidden='true'>
                     ▾

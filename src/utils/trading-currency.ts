@@ -30,6 +30,7 @@ type TClientLike = {
     is_logged_in?: boolean;
     loginid?: string;
     currency?: string;
+    balance?: number | string;
     is_virtual?: boolean;
     account_list?: Array<{
         loginid: string;
@@ -191,10 +192,12 @@ export const switchTradingCurrency = async (
             other_types.length > 0
                 ? ` Only a ${other_types[0].is_virtual ? 'demo' : 'real'} ${code} account is authorized; switch account type first.`
                 : '';
+        const available = Array.from(new Set(accounts.map(account => account.currency).filter(Boolean)));
+        const available_text = available.length ? ` Your authorized account currencies: ${available.join(', ')}.` : '';
         return {
             ok: false,
             reason: 'no_account',
-            message: `No authorized Deriv account in ${label} was found. Connect or create a Deriv ${code} account, then sign in again.${detail}`,
+            message: `No authorized Deriv account in ${label} was found. Your active account stays on ${String(client.currency || 'USD').toUpperCase()}.${available_text} Connect or create a Deriv ${code} account, then sign in again.${detail}`,
         };
     }
 
@@ -210,6 +213,14 @@ export const switchTradingCurrency = async (
         };
     }
 
+    const previous = {
+        loginid: String(client.loginid || ''),
+        currency: String(client.currency || ''),
+        balance: String(client.balance ?? ''),
+        is_virtual: !!client.is_virtual,
+        oauth_account_id: getOAuthSession()?.active_account_id || '',
+    };
+
     const apply_client = () => {
         if (client.setLoginId) client.setLoginId(target.loginid);
         else client.loginid = target.loginid;
@@ -220,8 +231,14 @@ export const switchTradingCurrency = async (
             if (client.setIsLoggedIn) client.setIsLoggedIn(true);
             else client.is_logged_in = true;
         }
-        setDisplayCurrency(code);
-        set_url_account(target.is_virtual, target.currency);
+    };
+
+    const restore_previous = () => {
+        if (previous.oauth_account_id) setActiveOAuthAccount(previous.oauth_account_id);
+        if (client.setLoginId && previous.loginid) client.setLoginId(previous.loginid);
+        if (client.setCurrency && previous.currency) client.setCurrency(previous.currency);
+        if (client.setBalance && previous.balance !== '') client.setBalance(previous.balance);
+        void api_base.init(true).catch(() => undefined);
     };
 
     try {
@@ -253,11 +270,27 @@ export const switchTradingCurrency = async (
             apply_client();
             await api_base?.init(true);
         }
+
+        // Do not move the selector or the URL until the trading socket for the
+        // new account is really open. A failed OTP connection must not look
+        // like a successful account switch.
+        const status_message = String((api_base as unknown as { options_status_message?: string }).options_status_message || '');
+        if (!api_base.api || status_message) {
+            restore_previous();
+            return {
+                ok: false,
+                reason: 'switch_failed',
+                message: `The app could not open a trading connection for ${label}. The previous account stays active.${status_message ? ` ${status_message}` : ''}`,
+            };
+        }
+        setDisplayCurrency(code);
+        set_url_account(target.is_virtual, target.currency);
     } catch {
+        restore_previous();
         return {
             ok: false,
             reason: 'switch_failed',
-            message: `The app could not switch to the ${label} account. Press refresh in the account menu and try again.`,
+            message: `The app could not switch to the ${label} account. The previous account stays active. Press refresh in the account menu and try again.`,
         };
     }
 

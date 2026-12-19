@@ -108,13 +108,14 @@ const CONTRACTS_CACHE_MS = 5 * 60 * 1000;
 
 /**
  * Ask Deriv which scanner contract types are actually offered for a symbol.
- * On error or timeout it returns an empty list so no unsupported signal is invented.
+ * Returns null when the contract list could not be read, so callers can tell
+ * "this market does not offer the contract" apart from "the request failed".
  */
-export const fetchSupportedContractTypes = async (symbol: string): Promise<TSignalContractType[]> => {
+export const fetchSupportedContractTypesOrNull = async (symbol: string): Promise<TSignalContractType[] | null> => {
     const cached = contracts_cache.get(symbol);
     if (cached && Date.now() - cached.at < CONTRACTS_CACHE_MS) return cached.contracts;
     const api = api_base.api;
-    if (!api) return [];
+    if (!api) return null;
     try {
         type TContractOffer = {
             contract_type?: string;
@@ -129,7 +130,7 @@ export const fetchSupportedContractTypes = async (symbol: string): Promise<TSign
             contracts_for?: TContractOffer[] | { available?: TContractOffer[] };
             error?: { message?: string };
         };
-        if (response?.error || !response?.contracts_for) return [];
+        if (response?.error || !response?.contracts_for) return null;
         const offers: TContractOffer[] = Array.isArray(response.contracts_for)
             ? response.contracts_for
             : Array.isArray(response.contracts_for.available)
@@ -162,9 +163,16 @@ export const fetchSupportedContractTypes = async (symbol: string): Promise<TSign
         contracts_cache.set(symbol, { at: Date.now(), contracts });
         return contracts;
     } catch {
-        return [];
+        return null;
     }
 };
+
+/**
+ * Ask Deriv which scanner contract types are actually offered for a symbol.
+ * On error or timeout it returns an empty list so no unsupported signal is invented.
+ */
+export const fetchSupportedContractTypes = async (symbol: string): Promise<TSignalContractType[]> =>
+    (await fetchSupportedContractTypesOrNull(symbol)) ?? [];
 
 export type TLiveTicksState = {
     data: TTickData | null;

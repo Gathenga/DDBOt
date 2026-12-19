@@ -229,6 +229,24 @@
         color: var(--text-prominent);
     }
 
+    &__connect {
+        display: block;
+        margin-top: 0.55rem;
+        padding: 0.5rem 0.7rem;
+        border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+        border-radius: 0.6rem;
+        background: transparent;
+        color: inherit;
+        font-size: 1rem;
+        font-weight: 700;
+        cursor: pointer;
+
+        &:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+    }
+
     &__menu-option-row {
         margin-top: 0.4rem;
         padding: 0.5rem 0.4rem 0.4rem;

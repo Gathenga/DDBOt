@@ -11,6 +11,7 @@ import LoadModal from '../../components/load-modal';
 import SaveModal from '../dashboard/bot-list/save-modal';
 import BotBuilderTourHandler from '../tutorials/dbot-tours/bot-builder-tour';
 import ExecutionPanel from './execution-panel';
+import { loadXmlIntoBotBuilder, takePendingBuilderBot } from './load-xml-bot';
 import QuickStrategy1 from './quick-strategy';
 import WorkspaceWrapper from './workspace-wrapper';
 
@@ -35,6 +36,32 @@ const BotBuilder = observer(() => {
         onMount();
         return () => onUnmount();
     }, [onMount, onUnmount]);
+
+    // Load a bot that was sent here from a standalone page (Free Bots,
+    // Analysis Tool, External Import). It has not started.
+    React.useEffect(() => {
+        const pending = takePendingBuilderBot();
+        if (!pending) return;
+        let cancelled = false;
+        (async () => {
+            const result = await loadXmlIntoBotBuilder({ ...pending, timeout_ms: 15000 });
+            if (cancelled) return;
+            if (result.ok) {
+                dashboard.setActiveTab(1);
+                if (window.location.hash !== '#bot_builder') window.location.hash = 'bot_builder';
+                botNotification(`Loaded "${pending.display_name || pending.file_name}" in the Bot Builder. It has not started.`, undefined, {
+                    type: 'success',
+                    autoClose: 4000,
+                });
+            } else {
+                botNotification(result.error, undefined, { type: 'error', autoClose: 6000 });
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
 
     React.useEffect(() => {
         if (active_tab !== 1) return;

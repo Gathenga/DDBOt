@@ -2,9 +2,11 @@ import React from 'react';
 import { observer } from 'mobx-react-lite';
 import { createPortal } from 'react-dom';
 import { useStore } from '@/hooks/useStore';
+import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
 import {
     DISPLAY_CURRENCY_NAMES,
     DISPLAY_CURRENCY_SYMBOLS,
+    setDisplayCurrency,
     type TDisplayCurrency,
     useDisplayCurrency,
 } from '@/utils/display-currency';
@@ -64,6 +66,7 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
     const [menu_style, setMenuStyle] = React.useState<TMenuStyle | null>(null);
     const [message, setMessage] = React.useState('');
     const [busy_code, setBusyCode] = React.useState('');
+    const [connect_code, setConnectCode] = React.useState<TTradingCurrency | null>(null);
     const [preserve, setPreserve] = React.useState(() => getPreserveStakeValue());
     const root_ref = React.useRef<HTMLDivElement>(null);
     const button_ref = React.useRef<HTMLButtonElement>(null);
@@ -81,6 +84,14 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
 
     const accounts = getAuthorizedAccounts(client);
     const active_account = accounts.find(account => account.loginid === client?.loginid);
+
+    // Keep the saved display preference equal to the real account currency.
+    // A saved KES preference must never stay active while the Deriv account is USD.
+    React.useEffect(() => {
+        if (logged_in && active_trading_currency && display_currency !== active_trading_currency) {
+            setDisplayCurrency(active_trading_currency);
+        }
+    }, [logged_in, active_trading_currency, display_currency]);
 
     const update_position = React.useCallback(() => {
         const trigger = button_ref.current;
@@ -174,12 +185,26 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
         setOpen(open => !open);
     };
 
+    const connect_currency = async (code: TTradingCurrency) => {
+        setMessage('');
+        setConnectCode(code);
+        try {
+            // The Deriv sign-in page selects or creates an account in this currency.
+            await startDerivOAuthLogin({ account: code });
+        } catch (error) {
+            setConnectCode(null);
+            setMessage(error instanceof Error ? error.message : 'Could not start the Deriv sign-in.');
+        }
+    };
+
     const select_currency = async (code: TTradingCurrency) => {
         if (busy_code) return;
         setMessage('');
+        setConnectCode(null);
 
         if (!logged_in) {
             setMessage(`Sign in with Deriv first. ${currencyLabel(code)} needs an authorized Deriv ${code} account.`);
+            setConnectCode(code);
             return;
         }
 
@@ -197,6 +222,7 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
             const result = await switchTradingCurrency(code, { client, bot_running });
             if (!result.ok) {
                 setMessage(result.message);
+                if (result.reason === 'no_account') setConnectCode(code);
                 return;
             }
 
@@ -311,6 +337,17 @@ const DisplayCurrencySwitcher = ({ variant = 'inline', className }: TDisplayCurr
                 {message && (
                     <li className='dcs__menu-message' role='alert'>
                         {message}
+                        {connect_code && (
+                            <button
+                                type='button'
+                                className='dcs__connect'
+                                onClick={() => void connect_currency(connect_code)}
+                                disabled={busy_code !== ''}
+                                data-testid={`dcs-connect-${connect_code}`}
+                            >
+                                Connect or authorize a Deriv {connect_code} account
+                            </button>
+                        )}
                     </li>
                 )}
 
