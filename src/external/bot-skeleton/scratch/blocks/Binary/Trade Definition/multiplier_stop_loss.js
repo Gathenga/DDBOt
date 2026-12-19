@@ -1,7 +1,5 @@
-import { getCurrencyDisplayCode } from '@/components/shared';
 import { localize } from '@deriv-com/translations';
-import { config } from '../../../../constants/config';
-import { modifyContextMenu, setCurrency } from '../../../utils';
+import { getActiveCurrencyDisplayCode, modifyContextMenu, setCurrency } from '../../../utils';
 
 const description = localize(
     'Your contract is closed automatically when your loss is more than or equals to this amount. This block can only be used with the multipliers trade type.'
@@ -21,7 +19,7 @@ window.Blockly.Blocks.multiplier_stop_loss = {
                 {
                     type: 'field_label',
                     name: 'CURRENCY_LIST',
-                    text: getCurrencyDisplayCode(config().lists.CURRENCY[0]),
+                    text: getActiveCurrencyDisplayCode(),
                 },
                 {
                     type: 'input_value',

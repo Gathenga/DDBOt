@@ -454,9 +454,7 @@ const throwNewErrorMessage = (error_blocks, key) => {
 
 export const refreshTradeDefinitionOptions = (workspace = window.Blockly?.derivWorkspace) => {
     if (!workspace || !window.Blockly?.derivWorkspace) return;
-    const market_blocks = workspace
-        .getAllBlocks(true)
-        .filter(block => block.type === 'trade_definition_market');
+    const market_blocks = workspace.getAllBlocks(true).filter(block => block.type === 'trade_definition_market');
     if (!market_blocks.length) return;
     const previous_group = window.Blockly.Events.getGroup();
     runIrreversibleEvents(() => {
@@ -793,6 +791,12 @@ export const appendCollapsedProcedureBlocksFields = instance => {
         };
         remove_last_input(collapsed_input);
     }
+};
+
+/** Display code of the active Deriv account currency. Falls back to USD only before login. */
+export const getActiveCurrencyDisplayCode = () => {
+    const currency = DBotStore.instance?.client?.currency || config().lists.CURRENCY[0];
+    return getCurrencyDisplayCode(String(currency || 'USD').toUpperCase());
 };
 
 export const setCurrency = block_instance => {

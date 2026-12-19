@@ -1,4 +1,13 @@
 import {
+    DEFAULT_LAYOUT,
+    loadLayout,
+    moveWidget,
+    normalizeLayout,
+    resetLayout,
+    saveLayout,
+    toggleWidget,
+} from '../command-centre-layout';
+import {
     appendBalanceSample,
     buildCumulativeProfit,
     buildDailyPerformance,
@@ -10,15 +19,6 @@ import {
     formatSignedAmount,
     type TRates,
 } from '../command-centre-utils';
-import {
-    DEFAULT_LAYOUT,
-    loadLayout,
-    moveWidget,
-    normalizeLayout,
-    resetLayout,
-    saveLayout,
-    toggleWidget,
-} from '../command-centre-layout';
 
 const now = new Date('2026-12-12T12:00:00Z');
 
@@ -53,7 +53,10 @@ describe('command centre statistics', () => {
     });
 
     it('ignores open trades', () => {
-        const stats = calculateSessionStats([trade(5, '2026-12-12T08:00:00Z'), trade(99, '2026-12-12T08:10:00Z', true)]);
+        const stats = calculateSessionStats([
+            trade(5, '2026-12-12T08:00:00Z'),
+            trade(99, '2026-12-12T08:10:00Z', true),
+        ]);
         expect(stats.total).toBe(1);
         expect(stats.net).toBe(5);
     });
@@ -81,7 +84,7 @@ describe('command centre statistics', () => {
 });
 
 describe('currency conversion', () => {
-    const rates: TRates = { per_usd: { USD: 1, KES: 130, EUR: 0.9, USDT: 1 }, updated_at: 1, status: 'ready' };
+    const rates: TRates = { per_usd: { USD: 1, KES: 130, EUR: 0.9, GBP: 0.78 }, updated_at: 1, status: 'ready' };
 
     it('converts between real rates', () => {
         expect(convertAmount(10, 'USD', 'KES', rates)).toBe(1300);

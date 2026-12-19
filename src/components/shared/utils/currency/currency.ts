@@ -26,12 +26,9 @@ let currencies_config: TCurrenciesConfig = {};
 
 export const fiat_currencies_display_order = ['USD', 'EUR', 'GBP', 'AUD'];
 export const crypto_currencies_display_order = [
-    'TUSDT',
     'BTC',
     'ETH',
     'LTC',
-    'UST',
-    'EUSDT',
     'BUSD',
     'DAI',
     'EURS',
@@ -218,22 +215,6 @@ export const CryptoConfig = (() => {
                 pa_min_withdrawal: 0.002,
                 fractional_digits: 2,
             },
-            eUSDT: {
-                display_code: 'eUSDT',
-                name: 'Tether ERC20',
-                min_withdrawal: 0.002,
-                pa_max_withdrawal: 5,
-                pa_min_withdrawal: 0.002,
-                fractional_digits: 2,
-            },
-            tUSDT: {
-                display_code: 'tUSDT',
-                name: 'Tether TRC20',
-                min_withdrawal: 0.002,
-                pa_max_withdrawal: 5,
-                pa_min_withdrawal: 0.002,
-                fractional_digits: 2,
-            },
             BCH: {
                 display_code: 'BCH',
                 name: 'Bitcoin Cash',
@@ -274,14 +255,6 @@ export const CryptoConfig = (() => {
                 pa_min_withdrawal: 0.002,
                 fractional_digits: 6,
             },
-            UST: {
-                display_code: 'USDT',
-                name: 'Tether Omni',
-                min_withdrawal: 0.02,
-                pa_max_withdrawal: 2000,
-                pa_min_withdrawal: 10,
-                fractional_digits: 2,
-            },
             // USB: {
             //     display_code: 'USB',
             //     name: 'Binary Coin',
@@ -317,13 +290,11 @@ export const getTransferFee = (currency_from: string, currency_to: string) => {
 };
 
 export const getCurrencyDisplayCode = (currency = '') => {
-    // eslint-disable-next-line
-    if (currency !== 'eUSDT' && currency !== 'tUSDT') currency = currency.toUpperCase();
-    return getPropertyValue(CryptoConfig.get(), [currency, 'display_code']) || currency;
+    const code = currency.toUpperCase();
+    return getPropertyValue(CryptoConfig.get(), [code, 'display_code']) || code;
 };
 
-export const getCurrencyName = (currency = '') =>
-    currency === 'USDT' ? 'Tether Omni' : getPropertyValue(currencies_config, [currency, 'name']) || '';
+export const getCurrencyName = (currency = '') => getPropertyValue(currencies_config, [currency, 'name']) || '';
 
 export const getMinPayout = (currency: string) => {
     return getPropertyValue(currencies_config, [currency, 'stake_default']);

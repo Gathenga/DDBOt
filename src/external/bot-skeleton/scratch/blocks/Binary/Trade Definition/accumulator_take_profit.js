@@ -1,7 +1,10 @@
-import { getCurrencyDisplayCode } from '@/components/shared';
 import { localize } from '@deriv-com/translations';
-import { config } from '../../../../constants/config';
-import { excludeOptionFromContextMenu, modifyContextMenu, setCurrency } from '../../../utils';
+import {
+    excludeOptionFromContextMenu,
+    getActiveCurrencyDisplayCode,
+    modifyContextMenu,
+    setCurrency,
+} from '../../../utils';
 
 const description = localize(
     'Your contract is closed automatically when your profit is more than or equals to this amount. This block can only be used with the accumulator trade type.'
@@ -21,7 +24,7 @@ window.Blockly.Blocks.accumulator_take_profit = {
                 {
                     type: 'field_label',
                     name: 'CURRENCY_LIST',
-                    text: getCurrencyDisplayCode(config().lists.CURRENCY[0]),
+                    text: getActiveCurrencyDisplayCode(),
                 },
                 {
                     type: 'input_value',

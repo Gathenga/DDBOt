@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { TContractInfo } from '@/components/summary/summary-card.types';
 import { api_base } from '@/external/bot-skeleton';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useStore } from '@/hooks/useStore';
-import type { TContractInfo } from '@/components/summary/summary-card.types';
 import { normaliseMarkets } from '@/pages/chart/chart-centre/chart-utils';
 import {
     DISPLAY_CURRENCY_KEY as SHARED_DISPLAY_CURRENCY_KEY,
+    fetchRates,
     FX_CACHE_KEY as SHARED_FX_CACHE_KEY,
     FX_RATES_EVENT,
-    fetchRates,
     getAnyCachedRates,
     getCachedRates,
 } from '@/utils/display-currency';
@@ -152,7 +152,9 @@ export const useMarketTicks = (
 ): { ticks: Record<string, TTick>; unavailable: Record<string, string> } => {
     const [ticks, setTicks] = useState<Record<string, TTick>>({});
     const [unavailable, setUnavailable] = useState<Record<string, string>>({});
-    const symbols_key = Array.from(new Set(symbols.filter(Boolean))).sort().join(',');
+    const symbols_key = Array.from(new Set(symbols.filter(Boolean)))
+        .sort()
+        .join(',');
 
     useEffect(() => {
         setTicks({});
@@ -204,7 +206,6 @@ export const useMarketTicks = (
  *
  * The shared fetcher tries Deriv first and then falls back to
  * ExchangeRate-API and Frankfurter. The BTC rate comes from Coinbase.
- * USDT is shown at the USD rate and is marked as an estimate.
  */
 export const useFxRates = (): TRates => {
     const [rates, setRates] = useState<TRates>(() => {
@@ -217,7 +218,7 @@ export const useFxRates = (): TRates => {
                   source: cached.source,
                   cached: cached.cached,
               }
-            : { per_usd: { USD: 1, USDT: 1 }, updated_at: null, status: 'idle' };
+            : { per_usd: { USD: 1 }, updated_at: null, status: 'idle' };
     });
 
     useEffect(() => {
@@ -247,7 +248,9 @@ export const useFxRates = (): TRates => {
         setRates(current => ({ ...current, status: current.updated_at ? 'ready' : 'loading' }));
 
         const load = () =>
-            fetchRates({ api: api_base.api as { send?: (request: Record<string, unknown>) => Promise<unknown> } | null })
+            fetchRates({
+                api: api_base.api as { send?: (request: Record<string, unknown>) => Promise<unknown> } | null,
+            })
                 .then(apply)
                 .catch(() => {
                     if (!cancelled) {
@@ -354,10 +357,12 @@ export const useSessionEvents = (connection_status: CONNECTION_STATUS, is_runnin
     const previous_running = useRef<boolean | null>(null);
 
     const push = useCallback((label: string, tone: TSessionEvent['tone']) => {
-        setEvents(current => [
-            { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, time: Date.now(), label, tone },
-            ...current,
-        ].slice(0, 12));
+        setEvents(current =>
+            [
+                { id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, time: Date.now(), label, tone },
+                ...current,
+            ].slice(0, 12)
+        );
     }, []);
 
     useEffect(() => {

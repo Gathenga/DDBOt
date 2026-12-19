@@ -107,7 +107,6 @@ export const ToolboxItems = () => {
                 <Block type='trade_definition_tradeoptions'>
                     <Mutation has_first_barrier='false' has_second_barrier='false' has_prediction='false' />
                     <Field name='DURATIONTYPE_LIST' />
-                    <Field name='CURRENCY_LIST'>USD</Field>
                     <Value name='DURATION'>
                         <Shadow type='math_number'>
                             <Field name='NUM'>1</Field>
@@ -123,7 +122,6 @@ export const ToolboxItems = () => {
                 {multipliersAvailable && (
                     <Block type='trade_definition_multiplier'>
                         <Field name='MULTIPLIERTYPE_LIST' />
-                        <Field name='CURRENCY_LIST'>USD</Field>
                         <Value name='AMOUNT'>
                             <Shadow type='math_number'>
                                 <Field name='NUM'>1</Field>
@@ -152,7 +150,6 @@ export const ToolboxItems = () => {
                 )}
                 <Block type='trade_definition_accumulator'>
                     <Field name='GROWTHRATE_LIST' />
-                    <Field name='CURRENCY_LIST'>USD</Field>
                     <Value name='AMOUNT'>
                         <Shadow type='math_number'>
                             <Field name='NUM'>1</Field>

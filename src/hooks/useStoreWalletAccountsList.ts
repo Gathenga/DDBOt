@@ -30,22 +30,6 @@ const currency_to_icon_mapper: Record<string, Record<'light' | 'dark', string>> 
         dark: 'IcWalletEthereumDark',
         light: 'IcWalletEthereumLight',
     },
-    USDT: {
-        dark: 'IcWalletTetherDark',
-        light: 'IcWalletTetherLight',
-    },
-    eUSDT: {
-        dark: 'IcWalletTetherDark',
-        light: 'IcWalletTetherLight',
-    },
-    tUSDT: {
-        dark: 'IcWalletTetherDark',
-        light: 'IcWalletTetherLight',
-    },
-    UST: {
-        dark: 'IcWalletTetherDark',
-        light: 'IcWalletTetherLight',
-    },
     LTC: {
         dark: 'IcWalletLiteCoinDark',
         light: 'IcWalletLiteCoinLight',

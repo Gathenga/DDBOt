@@ -1,5 +1,5 @@
 import { api_base } from '@/external/bot-skeleton';
-import { recordDerivPurchase, applyContractUpdate, getJournalScope, loadJournal } from './journal-store';
+import { applyContractUpdate, getJournalScope, loadJournal, recordDerivPurchase } from './journal-store';
 import { TJournalTrade } from './journal-utils';
 
 const BOT_PURCHASE_EVENT = 'davies:trade-purchased';
@@ -92,7 +92,10 @@ const handleBotPurchase = async (event: Event): Promise<void> => {
     const account = activeScope(contract.loginid);
     recordDerivPurchase(account, {
         account,
-        currency: typeof contract.currency === 'string' ? contract.currency : 'USD',
+        currency:
+            typeof contract.currency === 'string' && contract.currency
+                ? contract.currency
+                : String(api_base.account_info?.currency || 'USD'),
         contract_id,
         symbol: typeof contract.symbol === 'string' ? contract.symbol : '',
         contract_type: typeof contract.contract_type === 'string' ? contract.contract_type : '',

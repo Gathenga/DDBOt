@@ -6,11 +6,7 @@ import type ClientStore from '@/stores/client-store';
 import type JournalStore from '@/stores/journal-store';
 import type LoadModalStore from '@/stores/load-modal-store';
 import type RunPanelStore from '@/stores/run-panel-store';
-import {
-    DISPLAY_CURRENCY_EVENT,
-    DISPLAY_CURRENCY_NAMES,
-    isDisplayCurrency,
-} from '@/utils/display-currency';
+import { DISPLAY_CURRENCY_EVENT, DISPLAY_CURRENCY_NAMES, isDisplayCurrency } from '@/utils/display-currency';
 import {
     buildCumulativeProfit,
     buildDailyPerformance,
@@ -27,7 +23,7 @@ import {
     type TRates,
     type TSessionStats,
 } from './command-centre-utils';
-import type { TDashboardTrade, TMarket, TSessionEvent,TTick } from './use-command-centre-data';
+import type { TDashboardTrade, TMarket, TSessionEvent, TTick } from './use-command-centre-data';
 import { DISPLAY_CURRENCY_KEY } from './use-command-centre-data';
 
 const readDisplayCurrency = (fallback: string) => {
@@ -58,9 +54,7 @@ type TAccountOverviewProps = {
 };
 
 export const AccountOverview = ({ client, stats, trades, status, rates }: TAccountOverviewProps) => {
-    const [display_currency, setDisplayCurrency] = useState(() =>
-        readDisplayCurrency(client.currency || 'USD')
-    );
+    const [display_currency, setDisplayCurrency] = useState(() => readDisplayCurrency(client.currency || 'USD'));
 
     useEffect(() => {
         const on_currency = (event: Event) => {
@@ -74,9 +68,7 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
     const account_currency = client.currency || 'USD';
     const balance_number = Number(client.balance);
     const has_balance = client.is_logged_in && Number.isFinite(balance_number);
-    const estimate = has_balance
-        ? convertAmount(balance_number, account_currency, display_currency, rates)
-        : null;
+    const estimate = has_balance ? convertAmount(balance_number, account_currency, display_currency, rates) : null;
     const rate_is_loading = rates.status === 'loading' || rates.status === 'idle';
     const display_name = DISPLAY_CURRENCY_NAMES[display_currency];
     const today = filterTradesByRange(trades, 'today');
@@ -108,7 +100,7 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                     </div>
                     <span className='cc-account__balance-note'>
                         {client.is_logged_in
-                            ? `Actual Deriv account balance in ${account_currency}. Switching the display currency never changes it.`
+                            ? `Actual Deriv account balance in ${account_currency}. Use the currency menu to switch to your Deriv account in Cash (KES), USD, GBP or EUR.`
                             : 'Sign in to load your account balance.'}
                     </span>
 
@@ -128,7 +120,8 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                                 <span>Loading the {display_currency} display rate…</span>
                             ) : (
                                 <span>
-                                    {display_currency} display rate is temporarily unavailable. It retries automatically.
+                                    {display_currency} display rate is temporarily unavailable. It retries
+                                    automatically.
                                 </span>
                             )}
                         </div>
@@ -138,9 +131,8 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
 
             {has_balance && display_currency !== account_currency && (
                 <p className='cc-callout'>
-                    <strong>Display only:</strong> the {display_name} amount is an estimate. Your real balance,
-                    payouts and trade stakes stay in {account_currency}.
-                    {display_currency === 'USDT' && ' USDT uses the USD rate as an estimate.'}
+                    <strong>Display conversion only:</strong> the {display_name} amount is a converted view. Your real
+                    balance, payouts and trade stakes stay in {account_currency}.
                     {display_currency === 'BTC' && ' The BTC rate comes from the Coinbase spot price.'}
                     {rates.source && (
                         <span className='cc-callout__meta'>
@@ -177,14 +169,12 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                 <div>
                     <dt>Today&apos;s profit/loss</dt>
                     <dd className={today_profit !== null ? (today_profit >= 0 ? 'cc-up' : 'cc-down') : ''}>
-                        {today_profit === null
-                            ? 'No trades today'
-                            : formatSignedAmount(today_profit, account_currency)}
+                        {today_profit === null ? 'No trades today' : formatSignedAmount(today_profit, account_currency)}
                     </dd>
                 </div>
                 <div>
                     <dt>Account status</dt>
-                    <dd>{client.is_logged_in ? client.account_status?.status?.[0] ?? 'Active' : 'Not signed in'}</dd>
+                    <dd>{client.is_logged_in ? (client.account_status?.status?.[0] ?? 'Active') : 'Not signed in'}</dd>
                 </div>
                 <div>
                     <dt>Residence</dt>
@@ -192,8 +182,8 @@ export const AccountOverview = ({ client, stats, trades, status, rates }: TAccou
                 </div>
             </dl>
             <p className='cc-note'>
-                Session figures come from bot trades kept on this device. They are separate from your full Deriv
-                account history.
+                Session figures come from bot trades kept on this device. They are separate from your full Deriv account
+                history.
             </p>
         </div>
     );
@@ -239,8 +229,8 @@ export const PerformanceWidget = ({ stats }: { stats: TSessionStats }) => {
             </div>
             {!stats.total && (
                 <p className='cc-empty'>
-                    No completed bot trades in this session. Run a bot to fill these values. Full account history is
-                    not loaded on this page.
+                    No completed bot trades in this session. Run a bot to fill these values. Full account history is not
+                    loaded on this page.
                 </p>
             )}
         </div>
@@ -273,7 +263,10 @@ export const MarketCentre = ({
     const visible_markets = useMemo(() => {
         const query = search.trim().toLowerCase();
         return markets
-            .filter(market => !query || market.name.toLowerCase().includes(query) || market.symbol.toLowerCase().includes(query))
+            .filter(
+                market =>
+                    !query || market.name.toLowerCase().includes(query) || market.symbol.toLowerCase().includes(query)
+            )
             .sort((a, b) => {
                 const a_favourite = favourites.includes(a.symbol) ? 0 : 1;
                 const b_favourite = favourites.includes(b.symbol) ? 0 : 1;
@@ -349,13 +342,31 @@ export const MarketCentre = ({
                                         <span className='cc-market-symbol'>{market.symbol}</span>
                                     </td>
                                     <td className='cc-mono'>{tick ? tick.quote.toFixed(3) : '—'}</td>
-                                    <td className={tick?.direction === 'up' ? 'cc-up' : tick?.direction === 'down' ? 'cc-down' : ''}>
-                                        {tick ? (tick.direction === 'up' ? '▲' : tick.direction === 'down' ? '▼' : '•') : '—'}
+                                    <td
+                                        className={
+                                            tick?.direction === 'up'
+                                                ? 'cc-up'
+                                                : tick?.direction === 'down'
+                                                  ? 'cc-down'
+                                                  : ''
+                                        }
+                                    >
+                                        {tick
+                                            ? tick.direction === 'up'
+                                                ? '▲'
+                                                : tick.direction === 'down'
+                                                  ? '▼'
+                                                  : '•'
+                                            : '—'}
                                     </td>
                                     <td>
                                         <span
                                             className={`cc-pill ${
-                                                tick ? 'cc-pill--live' : unavailable[market.symbol] ? 'cc-pill--bad' : 'cc-pill--idle'
+                                                tick
+                                                    ? 'cc-pill--live'
+                                                    : unavailable[market.symbol]
+                                                      ? 'cc-pill--bad'
+                                                      : 'cc-pill--idle'
                                             }`}
                                             title={unavailable[market.symbol] || undefined}
                                         >
@@ -508,8 +519,8 @@ export const ChartsWidget = ({
                     <LineChart values={balance_points.map(sample => sample.value)} label='Balance history' />
                     {balance_points.length < 2 && (
                         <p className='cc-chart-note'>
-                            Balance history is recorded on this device while the dashboard is open. It cannot be
-                            rebuilt from past account data.
+                            Balance history is recorded on this device while the dashboard is open. It cannot be rebuilt
+                            from past account data.
                         </p>
                     )}
                 </div>
@@ -565,9 +576,7 @@ export const ChartsWidget = ({
             </div>
 
             {status !== CONNECTION_STATUS.OPENED && (
-                <p className='cc-note'>
-                    The page is offline. Charts show only data saved on this device.
-                </p>
+                <p className='cc-note'>The page is offline. Charts show only data saved on this device.</p>
             )}
         </div>
     );
@@ -644,10 +653,16 @@ export const BotActivity = ({ run_panel, strategies, on_open_bot, on_open_strate
                                 <span className='cc-list__title'>{strategy.name || 'Untitled bot'}</span>
                                 <span className='cc-list__meta'>
                                     {strategy.save_type || 'Local'}
-                                    {strategy.timestamp ? ` · ${new Date(strategy.timestamp).toLocaleDateString()}` : ''}
+                                    {strategy.timestamp
+                                        ? ` · ${new Date(strategy.timestamp).toLocaleDateString()}`
+                                        : ''}
                                 </span>
                             </div>
-                            <button type='button' className='cc-link-button' onClick={() => on_open_strategy(strategy.id)}>
+                            <button
+                                type='button'
+                                className='cc-link-button'
+                                onClick={() => on_open_strategy(strategy.id)}
+                            >
                                 Open
                             </button>
                         </li>
@@ -711,7 +726,11 @@ export const RecentActivity = ({ trades, currency }: { trades: TDashboardTrade[]
                                     <td>
                                         <span
                                             className={`cc-pill ${
-                                                trade.is_open ? 'cc-pill--idle' : trade.profit >= 0 ? 'cc-pill--live' : 'cc-pill--loss'
+                                                trade.is_open
+                                                    ? 'cc-pill--idle'
+                                                    : trade.profit >= 0
+                                                      ? 'cc-pill--live'
+                                                      : 'cc-pill--loss'
                                             }`}
                                         >
                                             {trade.is_open ? 'Open' : trade.profit >= 0 ? 'Won' : 'Lost'}
@@ -747,7 +766,12 @@ export const QuickAccess = ({
     can_open_trading_view,
 }: TQuickAccessProps) => {
     const items: { id: string; label: string; hint: string; action?: () => void }[] = [
-        { id: 'builder', label: 'Bot Builder', hint: 'Build a strategy with blocks', action: () => on_open_tab(1, 'bot_builder') },
+        {
+            id: 'builder',
+            label: 'Bot Builder',
+            hint: 'Build a strategy with blocks',
+            action: () => on_open_tab(1, 'bot_builder'),
+        },
         { id: 'import', label: 'Import XML Bot', hint: 'Load a saved bot file', action: on_import },
         { id: 'bots', label: 'Trading Bots', hint: 'Free bot templates', action: () => on_open_tab(4, 'free_bots') },
         { id: 'charts', label: 'Charts', hint: 'Market charts', action: () => on_open_tab(2, 'chart') },
@@ -832,9 +856,7 @@ export const MarketIntelligence = ({ markets, ticks, status }: TIntelligenceProp
                     </div>
                 ))}
             </dl>
-            <p className='cc-note'>
-                Freshness describes the last tick only. It is not a forecast of the next tick.
-            </p>
+            <p className='cc-note'>Freshness describes the last tick only. It is not a forecast of the next tick.</p>
         </div>
     );
 };
@@ -874,9 +896,7 @@ export const SystemActivity = ({ events, journal }: TSystemActivityProps) => {
                         <span className='cc-timeline__label'>
                             {typeof message.message === 'string' ? message.message : message.message.message}
                         </span>
-                        <span className='cc-timeline__time'>
-                            {message.time || message.date || ''}
-                        </span>
+                        <span className='cc-timeline__time'>{message.time || message.date || ''}</span>
                     </li>
                 ))}
             </ul>

@@ -1,4 +1,4 @@
-import { getCurrencyDisplayCode, getDecimalPlaces } from '@/components/shared';
+import { getDecimalPlaces } from '@/components/shared';
 import { localize } from '@deriv-com/translations';
 import { config } from '../../../../constants/config';
 import ApiHelpers from '../../../../services/api/api-helpers';
@@ -6,6 +6,7 @@ import { handleProposalRequestForAccumulators } from '../../../accumulators-prop
 import DBotStore from '../../../dbot-store';
 import {
     excludeOptionFromContextMenu,
+    getActiveCurrencyDisplayCode,
     modifyContextMenu,
     runGroupedEvents,
     runIrreversibleEvents,
@@ -38,7 +39,7 @@ window.Blockly.Blocks.trade_definition_accumulator = {
                 {
                     type: 'field_label',
                     name: 'CURRENCY_LIST',
-                    text: getCurrencyDisplayCode(config().lists.CURRENCY[0]),
+                    text: getActiveCurrencyDisplayCode(),
                 },
                 {
                     type: 'input_value',

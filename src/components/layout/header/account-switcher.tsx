@@ -20,6 +20,7 @@ import {
     DISPLAY_CURRENCY_SYMBOLS,
     formatDisplayAmount,
     formatDisplayBalanceNumber,
+    setDisplayCurrency,
     useDisplayCurrency,
 } from '@/utils/display-currency';
 import { getOAuthConfig } from '@/utils/oauth-config';
@@ -45,10 +46,9 @@ const CURRENCY_FLAGS: Record<string, string> = {
     JPY: '🇯🇵',
     BTC: '₿',
     ETH: 'Ξ',
-    USDT: '₮',
 };
 
-const FLAG_CURRENCIES = ['USD', 'GBP', 'KES', 'EUR', 'USDT'];
+const FLAG_CURRENCIES = ['USD', 'GBP', 'KES', 'EUR'];
 const hasSvgFlag = (currency: string) => FLAG_CURRENCIES.includes(currency.toUpperCase());
 
 const formatNative = (value: number, currency: string): string => {
@@ -172,7 +172,9 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const active_id = client.loginid || activeAccount?.loginid || '';
     const active_row = client.accounts?.[active_id];
     const is_virtual = active_row ? !!active_row.is_virtual : !!client.is_virtual;
-    const trigger_currency = String(client.currency || active_row?.currency || activeAccount?.currency || 'USD').toUpperCase();
+    const trigger_currency = String(
+        client.currency || active_row?.currency || activeAccount?.currency || 'USD'
+    ).toUpperCase();
     const trigger_balance = Number(
         client.all_accounts_balance?.accounts?.[active_id]?.balance ?? client.balance ?? activeAccount?.balance ?? 0
     );
@@ -275,6 +277,11 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                     client.setCurrency(row.currency);
                     client.setBalance(String(row.balance));
                     set_url_account(row.is_virtual, row.currency);
+                    // The account menu is a trading-account switch. Keep the
+                    // selector and the display currency on that same currency.
+                    if (['USD', 'GBP', 'KES', 'EUR'].includes(row.currency)) {
+                        setDisplayCurrency(row.currency as 'USD' | 'GBP' | 'KES' | 'EUR');
+                    }
                 }
                 setOpen(false);
                 await api_base.init(true);
@@ -293,8 +300,15 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
         localStorage.setItem('authToken', token);
         localStorage.setItem('active_loginid', loginid);
         setOpen(false);
+        if (row) {
+            client.setCurrency(row.currency);
+            client.setBalance(String(row.balance));
+            set_url_account(row.is_virtual, row.currency);
+            if (['USD', 'GBP', 'KES', 'EUR'].includes(row.currency)) {
+                setDisplayCurrency(row.currency as 'USD' | 'GBP' | 'KES' | 'EUR');
+            }
+        }
         await api_base?.init(true);
-        if (row) set_url_account(row.is_virtual, row.currency);
     };
 
     const authorize_real = async () => {
@@ -384,7 +398,11 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                             'No real account is authorized in this Deriv session. Sign in with Deriv again and allow access to your real account.'
                         )}
                         action={
-                            <button type='button' className='davies-acc__authorize' onClick={() => void authorize_real()}>
+                            <button
+                                type='button'
+                                className='davies-acc__authorize'
+                                onClick={() => void authorize_real()}
+                            >
                                 {localize('Authorize real account')}
                             </button>
                         }
@@ -403,9 +421,7 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                     />
 
                     {switching_disabled && (
-                        <p className='davies-acc__hint'>
-                            {localize('Stop the bot before you switch accounts.')}
-                        </p>
+                        <p className='davies-acc__hint'>{localize('Stop the bot before you switch accounts.')}</p>
                     )}
 
                     <footer className='davies-acc__footer'>

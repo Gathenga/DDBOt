@@ -196,13 +196,98 @@
         font-weight: 700;
     }
 
-    &__menu-note {
+    &__menu-head {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        padding: 0.5rem 0.8rem 0.6rem;
+        border-bottom: 1px solid var(--border-normal);
+
+        strong {
+            font-size: 1.2rem;
+            color: var(--text-prominent);
+        }
+
+        small {
+            font-size: 1.05rem;
+            color: var(--text-less-prominent);
+        }
+    }
+
+    &__option.is-unavailable {
+        opacity: 0.62;
+    }
+
+    &__menu-message {
+        margin: 0.3rem 0 0;
+        padding: 0.7rem 0.8rem;
+        border: 1px solid color-mix(in srgb, #f5b73d 55%, transparent);
+        border-radius: 0.8rem;
+        background: color-mix(in srgb, #f5b73d 14%, transparent);
+        font-size: 1.05rem;
+        line-height: 1.45;
+        color: var(--text-prominent);
+    }
+
+    &__menu-option-row {
         margin-top: 0.4rem;
+        padding: 0.5rem 0.4rem 0.4rem;
+        border-top: 1px solid var(--border-normal);
+    }
+
+    &__preserve {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.7rem;
+        padding: 0.4rem;
+        cursor: pointer;
+
+        input {
+            margin-top: 0.25rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            flex: 0 0 auto;
+            accent-color: var(--brand-secondary);
+        }
+
+        span {
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
+        }
+
+        strong {
+            font-size: 1.1rem;
+            color: var(--text-prominent);
+        }
+
+        small {
+            font-size: 1rem;
+            line-height: 1.4;
+            color: var(--text-less-prominent);
+        }
+    }
+
+    &__menu-note {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        margin-top: 0.2rem;
         padding: 0.6rem 0.8rem 0.4rem;
         border-top: 1px solid var(--border-normal);
         font-size: 1rem;
         line-height: 1.45;
         color: var(--text-less-prominent);
+    }
+
+    &__rate-line {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+
+    &__display-note {
+        color: var(--text-prominent);
     }
 
     &--inline &__trigger {

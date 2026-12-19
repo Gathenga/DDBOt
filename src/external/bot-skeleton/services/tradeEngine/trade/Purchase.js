@@ -16,6 +16,20 @@ export default Engine =>
                 return Promise.resolve();
             }
 
+            // Stop before purchase if the stake currency does not match the
+            // active Deriv account. This prevents a KES stake going to a USD
+            // account or the other way round.
+            const active_currency = String(api_base.account_info?.currency || '').toUpperCase();
+            const stake_currency = String(
+                (this.is_proposal_subscription_required ? this.trade_option?.currency : this.tradeOptions?.currency) ||
+                    ''
+            ).toUpperCase();
+            if (active_currency && stake_currency && stake_currency !== active_currency) {
+                throw new Error(
+                    `The stake is in ${stake_currency}, but the active Deriv account uses ${active_currency}. Stop the bot and switch the trading currency back.`
+                );
+            }
+
             const onSuccess = response => {
                 // Don't unnecessarily send a forget request for a purchased contract.
                 const { buy } = response;

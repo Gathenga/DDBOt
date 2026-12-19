@@ -1,8 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useStore } from '@/hooks/useStore';
 import { DISPLAY_CURRENCIES, useDisplayCurrency } from '@/utils/display-currency';
-import { getSoundSettings, playTradeSound, playUiSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
 import { getOAuthConfig } from '@/utils/oauth-config';
-import { AccentName, InterfaceMode, THEMES, THEME_META, ThemeName, ThemeMode } from './appearance-store';
+import { convertWorkspaceStakes, getPreserveStakeValue } from '@/utils/stake-currency';
+import { getSoundSettings, playTradeSound, playUiSound, setSoundSettings, TSoundSettings } from '@/utils/trade-sounds';
+import {
+    currencyLabel,
+    findAccountForCurrency,
+    getAuthorizedAccounts,
+    isTradingCurrency,
+    switchTradingCurrency,
+    type TTradingCurrency,
+} from '@/utils/trading-currency';
+import { AccentName, InterfaceMode, THEME_META, ThemeMode, ThemeName, THEMES } from './appearance-store';
 import useAppearance from './use-appearance';
 import './appearance.scss';
 
@@ -56,14 +66,54 @@ const GearIcon = () => (
 
 const CloseIcon = () => (
     <svg viewBox='0 0 24 24' width='18' height='18' aria-hidden='true' focusable='false'>
-        <path d='m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z' fill='currentColor' />
+        <path
+            d='m6.4 5 5.6 5.6L17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6l5.6-5.6L5 6.4 6.4 5Z'
+            fill='currentColor'
+        />
     </svg>
 );
 
 const AppearancePanel = () => {
     const { settings, setTheme, update, setInterfaceMode, setAnimations, setAccent, setGlow, reset } = useAppearance();
-    const { currency: display_currency, setCurrency: setDisplayCurrency, rates, loading: rates_loading, error: rates_error } =
-        useDisplayCurrency();
+    const store = useStore();
+    const client = store?.client;
+    const { currency: display_currency, rates } = useDisplayCurrency();
+    const [currency_message, setCurrencyMessage] = useState('');
+    const [currency_busy, setCurrencyBusy] = useState(false);
+    const active_currency = String(client?.currency || '').toUpperCase();
+    const selected_currency =
+        client?.is_logged_in && isTradingCurrency(active_currency) ? active_currency : display_currency;
+    const accounts = getAuthorizedAccounts(client);
+    const active_account = accounts.find(account => account.loginid === client?.loginid);
+    const bot_running = !!store?.run_panel?.is_stop_button_visible;
+
+    const change_trading_currency = async (code: TTradingCurrency) => {
+        if (currency_busy) return;
+        setCurrencyBusy(true);
+        setCurrencyMessage('');
+        const previous_currency = active_currency || display_currency;
+        try {
+            const result = await switchTradingCurrency(code, { client, bot_running });
+            if (!result.ok) {
+                setCurrencyMessage(result.message);
+                return;
+            }
+            if (getPreserveStakeValue() && previous_currency !== code) {
+                const conversion = convertWorkspaceStakes(previous_currency, code, rates?.per_usd ?? null);
+                if (conversion.error) {
+                    setCurrencyMessage(conversion.error);
+                    return;
+                }
+                setCurrencyMessage(
+                    `Switched to ${currencyLabel(code)}. Converted ${conversion.converted} stake value(s) from ${previous_currency} to ${code}.`
+                );
+                return;
+            }
+            setCurrencyMessage(`Switched to ${currencyLabel(code)}.`);
+        } finally {
+            setCurrencyBusy(false);
+        }
+    };
     const [sound, setSound] = useState<TSoundSettings>(() => getSoundSettings());
     const updateSound = (patch: Partial<TSoundSettings>) => setSound(setSoundSettings(patch));
     const oauth = getOAuthConfig();
@@ -123,7 +173,10 @@ const AppearancePanel = () => {
             </button>
 
             {is_open && (
-                <div className='appearance-overlay' onMouseDown={event => event.target === event.currentTarget && close()}>
+                <div
+                    className='appearance-overlay'
+                    onMouseDown={event => event.target === event.currentTarget && close()}
+                >
                     <section
                         className='appearance-panel'
                         role='dialog'
@@ -135,7 +188,9 @@ const AppearancePanel = () => {
                                 <h2 className='appearance-panel__title' id='appearance-panel-title'>
                                     Appearance
                                 </h2>
-                                <p className='appearance-panel__hint'>Changes apply at once and are saved on this device.</p>
+                                <p className='appearance-panel__hint'>
+                                    Changes apply at once and are saved on this device.
+                                </p>
                             </div>
                             <button
                                 ref={close_ref}
@@ -162,7 +217,9 @@ const AppearancePanel = () => {
                                             onClick={() => update({ mode: option.id })}
                                         >
                                             <span className='appearance-segmented__name'>{option.name}</span>
-                                            <span className='appearance-segmented__description'>{option.description}</span>
+                                            <span className='appearance-segmented__description'>
+                                                {option.description}
+                                            </span>
                                         </button>
                                     ))}
                                 </div>
@@ -200,7 +257,9 @@ const AppearancePanel = () => {
                                                 </span>
                                                 <span className='appearance-theme__text'>
                                                     <span className='appearance-theme__name'>{option.name}</span>
-                                                    <span className='appearance-theme__description'>{option.description}</span>
+                                                    <span className='appearance-theme__description'>
+                                                        {option.description}
+                                                    </span>
                                                 </span>
                                             </button>
                                         );
@@ -221,38 +280,69 @@ const AppearancePanel = () => {
                                             onClick={() => setInterfaceMode(option.id)}
                                         >
                                             <span className='appearance-segmented__name'>{option.name}</span>
-                                            <span className='appearance-segmented__description'>{option.description}</span>
+                                            <span className='appearance-segmented__description'>
+                                                {option.description}
+                                            </span>
                                         </button>
                                     ))}
                                 </div>
                             </fieldset>
 
                             <fieldset className='appearance-panel__group'>
-                                <legend className='appearance-panel__legend'>Display currency</legend>
+                                <legend className='appearance-panel__legend'>Trading currency</legend>
                                 <p className='appearance-panel__subhint'>
-                                    Information only. Your Deriv balance, stake and payout do not change.
+                                    The choice switches to your authorized Deriv account in that currency. Stakes,
+                                    payouts and trades then use that account currency.
                                 </p>
                                 <select
                                     className='appearance-select'
-                                    aria-label='Display currency'
-                                    value={display_currency}
-                                    onChange={event => setDisplayCurrency(event.target.value as typeof display_currency)}
+                                    aria-label='Trading currency'
+                                    value={selected_currency}
+                                    disabled={currency_busy || bot_running}
+                                    onChange={event =>
+                                        void change_trading_currency(event.target.value as TTradingCurrency)
+                                    }
                                 >
-                                    {DISPLAY_CURRENCIES.map(code => (
-                                        <option key={code} value={code}>
-                                            {code}
-                                        </option>
-                                    ))}
+                                    {DISPLAY_CURRENCIES.map(code => {
+                                        const account = findAccountForCurrency(
+                                            accounts,
+                                            code,
+                                            active_account?.is_virtual
+                                        );
+                                        const availability = !client?.is_logged_in
+                                            ? 'sign in first'
+                                            : account
+                                              ? `${account.is_virtual ? 'Demo' : 'Real'} ${account.loginid}`
+                                              : 'no account';
+                                        return (
+                                            <option key={code} value={code}>
+                                                {currencyLabel(code)} — {availability}
+                                            </option>
+                                        );
+                                    })}
                                 </select>
+                                {bot_running && (
+                                    <p className='appearance-panel__subhint'>
+                                        Stop the bot before you change the trading currency.
+                                    </p>
+                                )}
+                                {currency_message && (
+                                    <p className='appearance-panel__notice' role='alert'>
+                                        {currency_message}
+                                    </p>
+                                )}
                                 <p className='appearance-panel__subhint'>
-                                    {rates_loading && 'Loading exchange rates…'}
-                                    {!rates_loading && rates_error && `Exchange rates are not available. ${rates_error}`}
-                                    {!rates_loading &&
-                                        !rates_error &&
-                                        rates &&
-                                        `Rates from ${rates.source}, updated ${new Date(
-                                            rates.updated_at ?? Date.now()
-                                        ).toLocaleTimeString()}.`}
+                                    {client?.is_logged_in
+                                        ? `Deriv account currency: ${active_currency || '—'}.`
+                                        : 'Sign in with Deriv to switch to Cash (KES), USD, GBP or EUR.'}
+                                </p>
+                                <p className='appearance-panel__subhint'>
+                                    {rates
+                                        ? `${rates.cached ? 'Cached rate' : 'Live rates'} from ${rates.source}, updated ${new Date(
+                                              rates.updated_at ?? Date.now()
+                                          ).toLocaleTimeString()}. Used only to convert stake values when
+                                          "Keep the same stake value" is enabled.`
+                                        : 'Loading exchange rates for stake conversion…'}
                                 </p>
                             </fieldset>
 
@@ -327,13 +417,12 @@ const AppearancePanel = () => {
                             <fieldset className='appearance-panel__group'>
                                 <legend className='appearance-panel__legend'>Account and login</legend>
                                 <p className='appearance-panel__subhint'>
-                                    Deriv OAuth is {oauth.configured ? 'configured for this build.' : 'not configured for this build.'}
+                                    Deriv OAuth is{' '}
+                                    {oauth.configured ? 'configured for this build.' : 'not configured for this build.'}
                                 </p>
                                 <p className='appearance-panel__subhint'>
                                     Application type:{' '}
-                                    {oauth.is_legacy_app
-                                        ? 'legacy Deriv OIDC app'
-                                        : 'Deriv API OAuth 2.0 app (PKCE)'}
+                                    {oauth.is_legacy_app ? 'legacy Deriv OIDC app' : 'Deriv API OAuth 2.0 app (PKCE)'}
                                 </p>
                                 <p className='appearance-panel__subhint'>Callback URL: {oauth.redirect_uri}</p>
                                 {oauth.problems.map(problem => (
@@ -374,7 +463,9 @@ const AppearancePanel = () => {
 
                             <fieldset className='appearance-panel__group'>
                                 <legend className='appearance-panel__legend'>Navigation accent</legend>
-                                <p className='appearance-panel__subhint'>This changes the navigation only, not the whole app.</p>
+                                <p className='appearance-panel__subhint'>
+                                    This changes the navigation only, not the whole app.
+                                </p>
                                 <div className='appearance-accents' role='group' aria-label='Navigation accent colour'>
                                     {ACCENT_OPTIONS.map(option => (
                                         <button

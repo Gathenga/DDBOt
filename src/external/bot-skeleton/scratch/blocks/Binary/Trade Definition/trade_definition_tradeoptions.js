@@ -1,4 +1,4 @@
-import { getCurrencyDisplayCode, getDecimalPlaces } from '@/components/shared';
+import { getDecimalPlaces } from '@/components/shared';
 import { isAuthorizing$ } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { localize } from '@deriv-com/translations';
 import { config } from '../../../../constants/config';
@@ -6,6 +6,7 @@ import ApiHelpers from '../../../../services/api/api-helpers';
 import DBotStore from '../../../dbot-store';
 import {
     excludeOptionFromContextMenu,
+    getActiveCurrencyDisplayCode,
     modifyContextMenu,
     refreshTradeDefinitionOptions,
     runGroupedEvents,
@@ -47,7 +48,7 @@ window.Blockly.Blocks.trade_definition_tradeoptions = {
                 {
                     type: 'field_label',
                     name: 'CURRENCY_LIST',
-                    text: getCurrencyDisplayCode(config().lists.CURRENCY[0]),
+                    text: getActiveCurrencyDisplayCode(),
                 },
                 {
                     type: 'input_value',
@@ -590,8 +591,15 @@ window.Blockly.Blocks.trade_definition_tradeoptions = {
 
                 const duration = this.durations.find(d => d.unit === this.selected_duration);
 
-                if (!duration || duration.unit === 'na' || !Number.isFinite(duration.min) || !Number.isFinite(duration.max)) {
-                    this.error_message = localize('Duration options are not loaded for this market. Wait a moment and try again.');
+                if (
+                    !duration ||
+                    duration.unit === 'na' ||
+                    !Number.isFinite(duration.min) ||
+                    !Number.isFinite(duration.max)
+                ) {
+                    this.error_message = localize(
+                        'Duration options are not loaded for this market. Wait a moment and try again.'
+                    );
                     return true;
                 }
 

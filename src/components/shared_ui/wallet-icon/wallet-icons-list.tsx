@@ -44,12 +44,6 @@ const WALLET_ICONS = {
     IcWalletEthereumDark: lazy(() =>
         import('@deriv/quill-icons/Currencies').then(module => ({ default: module.CurrencyEthIcon }))
     ),
-    IcWalletTetherLight: lazy(() =>
-        import('@deriv/quill-icons/Logo').then(module => ({ default: module.PaymentMethodTetherUsdtBrandIcon }))
-    ),
-    IcWalletTetherDark: lazy(() =>
-        import('@deriv/quill-icons/Logo').then(module => ({ default: module.PaymentMethodTetherUsdtBrandIcon }))
-    ),
     IcWalletLiteCoinLight: lazy(() =>
         import('@deriv/quill-icons/Logo').then(module => ({ default: module.PaymentMethodLitecoinBrandIcon }))
     ),

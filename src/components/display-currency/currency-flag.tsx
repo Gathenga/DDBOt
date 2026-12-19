@@ -15,7 +15,9 @@ const USD = (
         ))}
         <rect width='10' height='8.62' fill='#3c3b6e' />
         {[1.6, 3.4, 5.2, 7, 8.8].map(x =>
-            [1.1, 2.9, 4.7, 6.5, 8.3].map(y => <circle key={`${x}-${y}`} cx={x - 0.6} cy={y - 0.5} r='0.42' fill='#ffffff' />)
+            [1.1, 2.9, 4.7, 6.5, 8.3].map(y => (
+                <circle key={`${x}-${y}`} cx={x - 0.6} cy={y - 0.5} r='0.42' fill='#ffffff' />
+            ))
         )}
     </>
 );
@@ -57,23 +59,12 @@ const EUR = (
     </>
 );
 
-const USDT = (
-    <>
-        <rect width='24' height='16' rx='3' fill='#26a17b' />
-        <ellipse cx='12' cy='4.8' rx='6' ry='1.9' fill='#ffffff' />
-        <ellipse cx='12' cy='4.8' rx='3.9' ry='1' fill='#26a17b' />
-        <path d='M12 4.8V13.2' stroke='#ffffff' strokeWidth='1.8' strokeLinecap='round' />
-        <path d='M8.2 7.4c.9.5 2.2.8 3.8.8s2.9-.3 3.8-.8' fill='none' stroke='#ffffff' strokeWidth='1.2' strokeLinecap='round' />
-    </>
-);
-
-/** Inline SVG flags and the Tether icon: emoji flags show as letters on some systems. */
+/** Inline SVG flags: emoji flags show as letters on some systems. */
 const CurrencyFlag = ({ code, className, title }: TCurrencyFlagProps) => {
     const upper = String(code || '').toUpperCase();
-    const shape =
-        upper === 'USD' ? USD : upper === 'GBP' ? GBP : upper === 'KES' ? KES : upper === 'EUR' ? EUR : upper === 'USDT' ? USDT : null;
+    const shape = upper === 'USD' ? USD : upper === 'GBP' ? GBP : upper === 'KES' ? KES : upper === 'EUR' ? EUR : null;
     if (!shape) return null;
-    const label = title ?? (upper === 'USDT' ? 'Tether (USDT) icon' : `${upper} flag`);
+    const label = title ?? `${upper} flag`;
 
     return (
         <svg

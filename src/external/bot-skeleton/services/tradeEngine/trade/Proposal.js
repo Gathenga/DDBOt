@@ -6,6 +6,16 @@ import { clearProposals, proposalsReady } from './state/actions';
 export default Engine =>
     class Proposal extends Engine {
         makeProposals(trade_option) {
+            // Never send a stake that carries a different currency identity than
+            // the active Deriv account. The account socket accepts only its own
+            // currency, so a mismatch is a bug and must stop before any request.
+            const active_currency = String(api_base.account_info?.currency || '').toUpperCase();
+            const stake_currency = String(trade_option?.currency || '').toUpperCase();
+            if (active_currency && stake_currency && stake_currency !== active_currency) {
+                throw new Error(
+                    `The stake is in ${stake_currency}, but the active Deriv account uses ${active_currency}. Switch the trading currency back or reload the stake in ${active_currency}.`
+                );
+            }
             if (!this.isNewTradeOption(trade_option)) {
                 return;
             }
