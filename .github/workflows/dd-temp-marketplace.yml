@@ -10,7 +10,8 @@ permissions:
 
 jobs:
   apply:
-    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 2')
+    if: startsWith(github.event.head_commit.message, 'TEMP apply marketplace patch 3')
+    environment: production
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -45,34 +46,40 @@ jobs:
           npm i -g wrangler@4
           echo "token_length=${#CF_TOKEN} account=${CF_ACCOUNT}"
           api="https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/d1/database"
-          echo '--- D1 LIST ---'
-          curl -sS -w '\nHTTP %{http_code}\n' -H "Authorization: Bearer ${CF_TOKEN}" "$api" | tee /tmp/d1-list.json
-          db_id=$(grep -o '"result":.*' /tmp/d1-list.json | python3 -c "import sys,json; s=sys.stdin.read(); s=s[:s.rfind('HTTP')]; d=json.loads(s); r=[x['uuid'] for x in d.get('result',[]) if x.get('name')=='davies-marketplace']; print(r[0] if r else '')" 2>/tmp/parse.err)
+          code=$(curl -sS -o /tmp/d1-list.json -w '%{http_code}' -H "Authorization: Bearer ${CF_TOKEN}" "$api")
+          echo "list_http=$code"; cat /tmp/d1-list.json; echo
+          db_id=$(python3 -c "import json; d=json.load(open('/tmp/d1-list.json')); r=[x['uuid'] for x in (d.get('result') or []) if x.get('name')=='davies-marketplace']; print(r[0] if r else '')" 2>/tmp/parse.err)
           cat /tmp/parse.err
           if [ -z "$db_id" ]; then
-            echo '--- D1 CREATE ---'
-            curl -sS -w '\nHTTP %{http_code}\n' -X POST -H "Authorization: Bearer ${CF_TOKEN}" -H "Content-Type: application/json" -d '{"name":"davies-marketplace"}' "$api" | tee /tmp/d1-create.json
-            db_id=$(python3 -c "import json; d=json.load(open('/tmp/d1-create.json')); print(d['result']['uuid'])")
+            code=$(curl -sS -o /tmp/d1-create.json -w '%{http_code}' -X POST -H "Authorization: Bearer ${CF_TOKEN}" -H "Content-Type: application/json" -d '{"name":"davies-marketplace"}' "$api")
+            echo "create_http=$code"; cat /tmp/d1-create.json; echo
+            sleep 3
+            code=$(curl -sS -o /tmp/d1-list.json -w '%{http_code}' -H "Authorization: Bearer ${CF_TOKEN}" "$api")
+            echo "list2_http=$code"; cat /tmp/d1-list.json; echo
+            db_id=$(python3 -c "import json; d=json.load(open('/tmp/d1-list.json')); r=[x['uuid'] for x in (d.get('result') or []) if x.get('name')=='davies-marketplace']; print(r[0] if r else '')" 2>>/tmp/parse.err)
+            cat /tmp/parse.err
           fi
           echo "D1 database id: $db_id"
-          if [ -n "$db_id" ]; then
-            python3 - "$db_id" <<'PY'
+          if [ -z "$db_id" ]; then echo 'NO_DB_ID'; exit 1; fi
+          python3 - "$db_id" <<'PY'
           import sys
           p='wrangler.toml'
           s=open(p).read().replace('REPLACE_WITH_D1_DATABASE_ID', sys.argv[1])
           open(p,'w').write(s)
           PY
-            head -20 wrangler.toml
-            export CLOUDFLARE_API_TOKEN="${CF_TOKEN}" CLOUDFLARE_ACCOUNT_ID="${CF_ACCOUNT}"
-            echo '--- D1 MIGRATE ---'
-            wrangler d1 execute davies-marketplace --remote --file=migrations/0001_marketplace.sql
-            echo "migrate_exit=$?"
-            echo '--- D1 TABLES ---'
-            wrangler d1 execute davies-marketplace --remote --command="SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-            echo "tables_exit=$?"
-            git add wrangler.toml
-            git commit -m "chore: bind the marketplace D1 database"
-          fi
+          head -20 wrangler.toml
+          export CLOUDFLARE_API_TOKEN="${CF_TOKEN}" CLOUDFLARE_ACCOUNT_ID="${CF_ACCOUNT}"
+          echo '--- D1 MIGRATE ---'
+          wrangler d1 execute davies-marketplace --remote --file=migrations/0001_marketplace.sql
+          echo "migrate_exit=$?"
+          echo '--- D1 TABLES ---'
+          wrangler d1 execute davies-marketplace --remote --command="SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
+          echo "tables_exit=$?"
+          git add wrangler.toml
+          git commit -m "chore: bind the marketplace D1 database"
+          echo '--- PUSH MAIN ---'
+          git push "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" HEAD:refs/heads/freebuff/29bfab0bf6406268fe86eda7
+          echo "push_exit=$?"
           echo '--- DONE ---'
 
       - name: Push debug branch
