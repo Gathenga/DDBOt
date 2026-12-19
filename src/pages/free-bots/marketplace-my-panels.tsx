@@ -3,6 +3,7 @@ import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import { useStore } from '@/hooks/useStore';
+import { getBotBlockly } from '@/pages/bot-builder/blockly-access';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { addBot, getLibraryScope } from '@/pages/bot-builder/my-bots/bot-library';
 import { formatFileSize, MAX_XML_FILE_SIZE, normaliseLegacyBotXml, validateBotXml } from '@/pages/bot-builder/xml-import/xml-validator';
@@ -76,7 +77,12 @@ const useMeta = () => {
     return meta;
 };
 
-const knownBlocks = (meta: MarketplaceMeta | null): string[] => meta?.known_blocks ?? [];
+// External import must keep working even when the marketplace backend is
+// unavailable, so use the live Bot Builder block registry as a fallback.
+const knownBlocks = (meta: MarketplaceMeta | null): string[] => {
+    const builder_blocks = Object.keys(getBotBlockly()?.Blocks ?? {});
+    return Array.from(new Set([...(meta?.known_blocks ?? []), ...builder_blocks]));
+};
 
 const validateFileText = (text: string, file_name: string, meta: MarketplaceMeta | null) => {
     const prepared = normaliseLegacyBotXml(text);
