@@ -4,7 +4,10 @@ import { botNotification } from '@/components/bot-notification/bot-notification'
 import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { addBot, getLibraryScope } from '@/pages/bot-builder/my-bots/bot-library';
+import { ExternalImportPanel, LibraryPanel, PublishPanel } from './marketplace-my-panels';
+import MarketplacePanel from './marketplace-panel';
 import './free-bots.scss';
+import './marketplace.scss';
 
 type TDifficulty = 'Beginner' | 'Intermediate' | 'Advanced';
 
@@ -155,27 +158,6 @@ const BOTS: Bot[] = [
     },
 ];
 
-const EXTERNAL_SOURCES = [
-    {
-        name: 'Deriv',
-        title: 'Official Deriv website',
-        description: 'Account, platform and product information from Deriv.',
-        url: 'https://deriv.com',
-    },
-    {
-        name: 'Deriv API',
-        title: 'Deriv API documentation',
-        description: 'Official API reference for ticks, contracts and account calls.',
-        url: 'https://api.deriv.com',
-    },
-    {
-        name: 'Deriv on GitHub',
-        title: 'Deriv open-source projects',
-        description: 'Official Deriv repositories, including bot and API tools.',
-        url: 'https://github.com/deriv-com',
-    },
-];
-
 const FreeBots = observer(() => {
     const store = useStore();
     const dashboard = store?.dashboard;
@@ -185,7 +167,7 @@ const FreeBots = observer(() => {
     const [selectedCategory, setSelectedCategory] = useState('All');
     const [query, setQuery] = useState('');
     const [sort, setSort] = useState<'name' | 'category' | 'difficulty'>('name');
-    const [tab, setTab] = useState<'library' | 'marketplace'>('library');
+    const [tab, setTab] = useState<'library' | 'marketplace' | 'my-library' | 'external-import' | 'publish'>('library');
     const [message, setMessage] = useState('');
 
     const categories = useMemo(() => ['All', ...Array.from(new Set(BOTS.map(bot => bot.category)))], []);
@@ -285,25 +267,28 @@ const FreeBots = observer(() => {
                         Pre-built bots for the Bot Builder. Loading a bot never starts a trade.
                     </p>
                 </div>
-                <div className='free-bots__tabs' role='tablist' aria-label='Free bots sections'>
-                    <button
-                        type='button'
-                        role='tab'
-                        aria-selected={tab === 'library'}
-                        className={`free-bots__tab ${tab === 'library' ? 'is-active' : ''}`}
-                        onClick={() => setTab('library')}
-                    >
-                        Bot library
-                    </button>
-                    <button
-                        type='button'
-                        role='tab'
-                        aria-selected={tab === 'marketplace'}
-                        className={`free-bots__tab ${tab === 'marketplace' ? 'is-active' : ''}`}
-                        onClick={() => setTab('marketplace')}
-                    >
-                        Marketplace
-                    </button>
+                <div className='free-bots__tabs' role='tablist' aria-label='Free bots and marketplace sections'>
+                    {(
+                        [
+                            ['library', 'Free Bots'],
+                            ['marketplace', 'Bot Marketplace'],
+                            ['my-library', 'My Bot Library'],
+                            ['external-import', 'External Import'],
+                            ['publish', 'Publish Bot'],
+                        ] as const
+                    ).map(([key, label]) => (
+                        <button
+                            key={key}
+                            type='button'
+                            role='tab'
+                            aria-selected={tab === key}
+                            className={`free-bots__tab ${tab === key ? 'is-active' : ''}`}
+                            onClick={() => setTab(key)}
+                            data-testid={`free-bots-tab-${key}`}
+                        >
+                            {label}
+                        </button>
+                    ))}
                 </div>
             </div>
 
@@ -400,56 +385,10 @@ const FreeBots = observer(() => {
                 </>
             )}
 
-            {tab === 'marketplace' && (
-                <div className='free-bots__marketplace'>
-                    <div className='free-bots__marketplace-note'>
-                        <h2>Bot marketplace</h2>
-                        <p>
-                            No external bot marketplace API is connected to this app. This page does not copy or list
-                            bots from other sites. It shows official Deriv resources and the local bot library only.
-                        </p>
-                    </div>
-
-                    <h3 className='free-bots__section-title'>Official external resources</h3>
-                    <div className='free-bots__sources'>
-                        {EXTERNAL_SOURCES.map(source => (
-                            <a
-                                key={source.url}
-                                className='free-bots__source'
-                                href={source.url}
-                                target='_blank'
-                                rel='noopener noreferrer'
-                            >
-                                <span className='free-bots__source-name'>{source.name}</span>
-                                <strong>{source.title}</strong>
-                                <p>{source.description}</p>
-                                <span className='free-bots__source-link'>Open external site ↗</span>
-                            </a>
-                        ))}
-                    </div>
-
-                    <h3 className='free-bots__section-title'>Local bots in this app</h3>
-                    <p className='free-bots__marketplace-note'>
-                        These bots ship with DAVIES TRADING HUB. They are free to load and save. Always test on a demo
-                        account first.
-                    </p>
-                    <div className='free-bots__grid'>
-                        {BOTS.slice(0, 6).map(bot => (
-                            <article key={bot.id} className='free-bots__card free-bots__card--compact'>
-                                <div className='free-bots__card-header'>
-                                    <span className='free-bots__card-category'>Local bot</span>
-                                    <span className='free-bots__difficulty is-beginner'>Free</span>
-                                </div>
-                                <h3 className='free-bots__card-title'>{bot.name}</h3>
-                                <p className='free-bots__card-description'>{bot.description}</p>
-                                <button type='button' className='free-bots__card-btn' onClick={() => loadBot(bot)}>
-                                    Load in Bot Builder
-                                </button>
-                            </article>
-                        ))}
-                    </div>
-                </div>
-            )}
+            {tab === 'marketplace' && <MarketplacePanel />}
+            {tab === 'my-library' && <LibraryPanel onOpenPublish={() => setTab('publish')} />}
+            {tab === 'external-import' && <ExternalImportPanel />}
+            {tab === 'publish' && <PublishPanel />}
 
             <div className='free-bots__footer'>
                 <p>All bots are for education. Test on a demo account first. No bot guarantees a profit.</p>

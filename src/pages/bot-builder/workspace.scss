@@ -65,6 +65,26 @@ body > .blocklyWidgetDiv {
     }
 }
 
+// Reserve space at the bottom of the canvas for the permanent Run/Stop panel.
+body.davies-execution-panel-active .bot-builder.bot-builder--active .injectionDiv {
+    height: calc(100vh - 23.4rem);
+}
+
+body.davies-execution-panel-active .bot-builder.bot-builder--active .davies-bot-status {
+    bottom: 7.6rem;
+}
+
+@include mobile-or-tablet-screen {
+    body.davies-execution-panel-active .bot-builder.bot-builder--active .injectionDiv {
+        height: calc(100vh - 26rem);
+        min-height: 14rem;
+    }
+
+    body.davies-execution-panel-active .bot-builder.bot-builder--active .davies-bot-status {
+        bottom: calc(12.8rem + env(safe-area-inset-bottom, 0px));
+    }
+}
+
 .davies-workspace-loading {
     display: flex;
     flex-direction: column;

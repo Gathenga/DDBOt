@@ -1,0 +1,153 @@
+.ct-visual {
+    position: relative;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 3.6rem;
+    height: 3.6rem;
+    flex-shrink: 0;
+    overflow: hidden;
+    border: 1px solid rgb(148 163 184 / 25%);
+    border-radius: 1rem;
+    background: linear-gradient(140deg, #1e293b 0%, #334155 100%);
+    color: #e2e8f0;
+    line-height: 1;
+    vertical-align: middle;
+
+    svg {
+        display: block;
+        width: 2.8rem;
+        height: 2.4rem;
+        overflow: visible;
+    }
+
+    &--sm {
+        width: 3rem;
+        height: 3rem;
+        border-radius: 0.85rem;
+
+        svg {
+            width: 2.4rem;
+            height: 2.1rem;
+        }
+    }
+
+    &--lg {
+        width: 4.4rem;
+        height: 4.4rem;
+        border-radius: 1.2rem;
+
+        svg {
+            width: 3.4rem;
+            height: 2.9rem;
+        }
+    }
+
+    &__dot--entry {
+        fill: #e2e8f0;
+    }
+
+    &__dot--exit {
+        fill: #fff;
+    }
+
+    &__arrow {
+        fill: none;
+        stroke: currentcolor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    &__wick {
+        stroke: rgb(255 255 255 / 60%);
+    }
+
+    &__candle {
+        fill: currentcolor;
+    }
+
+    &__direction {
+        fill: none;
+        stroke: rgb(255 255 255 / 82%);
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+
+    &__plate {
+        fill: rgb(255 255 255 / 12%);
+        stroke: rgb(255 255 255 / 24%);
+        stroke-width: 1;
+    }
+
+    &__glyph {
+        fill: #fff;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+    }
+
+    &__caption {
+        max-width: 100%;
+        margin-top: -0.1rem;
+        padding: 0 0.2rem;
+        overflow: hidden;
+        color: rgb(255 255 255 / 84%);
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    &--digits {
+        border-color: rgb(139 92 246 / 40%);
+        background: linear-gradient(140deg, #3b1d7a 0%, #6d28d9 100%);
+        color: #ede9fe;
+
+        svg {
+            height: 1.9rem;
+        }
+    }
+
+    &--digits &__caption {
+        margin-top: 0.1rem;
+        font-size: 0.66rem;
+    }
+
+    &--accumulator {
+        border-color: rgb(13 148 136 / 42%);
+        background: linear-gradient(140deg, #0f3d3a 0%, #0f766e 100%);
+        color: #ccfbf1;
+    }
+
+    &--multiplier {
+        border-color: rgb(217 119 6 / 42%);
+        background: linear-gradient(140deg, #4a2a08 0%, #b45309 100%);
+        color: #fef3c7;
+    }
+
+    &--range {
+        border-color: rgb(37 99 235 / 42%);
+        background: linear-gradient(140deg, #172a5e 0%, #1d4ed8 100%);
+        color: #dbeafe;
+    }
+
+    &.is-up {
+        border-color: rgb(16 185 129 / 45%);
+        background: linear-gradient(140deg, #064e3b 0%, #0f9d76 100%);
+        color: #d1fae5;
+    }
+
+    &.is-down {
+        border-color: rgb(244 63 94 / 45%);
+        background: linear-gradient(140deg, #5b1220 0%, #e11d48 100%);
+        color: #ffe4e6;
+    }
+
+    &--neutral {
+        background: linear-gradient(140deg, #334155 0%, #64748b 100%);
+    }
+}

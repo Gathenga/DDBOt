@@ -1,0 +1,16 @@
+name = "ddbot"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"
+
+# D1 database used by /api/marketplace/* (see migrations/0001_marketplace.sql).
+# Replace database_id with the real Cloudflare D1 id before deploying the API.
+[[d1_databases]]
+binding = "MARKETPLACE_DB"
+database_name = "davies-marketplace"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[vars]
+MARKETPLACE_REQUIRE_APPROVAL = "false"
+# Comma-separated Deriv account ids that may use the moderation tools.
+# Leave empty to disable moderation until an owner account is set.
+MARKETPLACE_ADMINS = ""

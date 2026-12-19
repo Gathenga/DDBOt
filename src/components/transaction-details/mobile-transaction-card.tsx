@@ -8,7 +8,7 @@ import { localize } from '@deriv-com/translations';
 import { MarketIcon } from '../market/market-icon';
 import { convertDateFormat } from '../shared';
 import Popover from '../shared_ui/popover';
-import { TradeTypeIcon } from '../trade-type/trade-type-icon';
+import { ContractVisual } from '../transactions/contract-visual';
 import { TTransaction } from './transaction-details.types';
 
 const PARENT_CLASS = 'transaction-details-modal-mobile';
@@ -82,9 +82,13 @@ export default function MobileTransactionCards({ transaction }: { transaction: T
                                 message={transaction?.display_name}
                                 icon={<MarketIcon type={transaction?.underlying} size='md' />}
                             />
-                            <IconContainer
-                                message={getContractTypeName(transaction)}
-                                icon={<TradeTypeIcon type={transaction?.contract_type} size='md' />}
+                            <ContractVisual
+                                contract_type={transaction?.contract_type ?? ''}
+                                entry={transaction?.entry_tick}
+                                exit={transaction?.exit_tick}
+                                barrier={transaction?.barrier}
+                                is_open={!transaction?.is_completed}
+                                size='md'
                             />
                         </div>
                     }

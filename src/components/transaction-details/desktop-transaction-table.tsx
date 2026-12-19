@@ -8,7 +8,7 @@ import { localize } from '@deriv-com/translations';
 import { MarketIcon } from '../market/market-icon';
 import { convertDateFormat, getMarketName } from '../shared';
 import Popover from '../shared_ui/popover';
-import { TradeTypeIcon } from '../trade-type/trade-type-icon';
+import { ContractVisual } from '../transactions/contract-visual';
 import { TColumn, TDesktopTransactionTable, TTableCell } from './transaction-details.types';
 
 const PARENT_CLASS = 'transaction-details-modal-desktop';
@@ -115,9 +115,13 @@ export default function DesktopTransactionTable({
                                 <TableCell
                                     label={
                                         <div className={`${PARENT_CLASS}__cell-with-text`}>
-                                            <IconWrapper
-                                                message={getContractTypeName(data)}
-                                                icon={<TradeTypeIcon type={data?.contract_type} size='sm' />}
+                                            <ContractVisual
+                                                contract_type={data?.contract_type ?? ''}
+                                                entry={data?.entry_tick}
+                                                exit={data?.exit_tick}
+                                                barrier={data?.barrier}
+                                                is_open={!data?.is_completed}
+                                                size='sm'
                                             />
                                             <span>{getContractTypeName(data)}</span>
                                         </div>

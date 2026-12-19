@@ -1,25 +1,16 @@
 import React from 'react';
 import classNames from 'classnames';
 import ContentLoader from 'react-content-loader';
+import { getMarketName } from '@/components/shared';
 import Money from '@/components/shared_ui/money';
 import { TContractInfo } from '@/components/summary/summary-card.types';
-import { getMarketName } from '@/components/shared';
 import { popover_zindex } from '@/constants/z-indexes';
 import { getContractTypeName } from '@/external/bot-skeleton';
 import { isDbotRTL } from '@/external/bot-skeleton/utils/workspace';
-import { LegacyRadioOffIcon, LegacyRadioOnIcon } from '@deriv/quill-icons';
 import { Localize, localize } from '@deriv-com/translations';
-import { MarketIcon } from '../market/market-icon';
 import { convertDateFormat } from '../shared';
 import Popover from '../shared_ui/popover';
-import { TradeTypeIcon } from '../trade-type/trade-type-icon';
-
-type TTransactionIconWithText = {
-    icon: React.ReactElement;
-    title: string;
-    message?: React.ReactNode;
-    className?: string;
-};
+import ContractVisual from './contract-visual';
 
 type TPopoverItem = {
     icon?: React.ReactElement;
@@ -36,20 +27,6 @@ type TTransaction = {
     onClickTransaction?: (transaction_id: null | number) => void;
     active_transaction_id?: number | null;
 };
-
-const TransactionIconWithText = ({ icon, title, message, className }: TTransactionIconWithText) => (
-    <React.Fragment>
-        <Popover
-            className={classNames(className, 'transactions__icon')}
-            alignment={isDbotRTL() ? 'right' : 'left'}
-            message={title}
-            zIndex={popover_zindex.TRANSACTION.toString()}
-        >
-            {icon}
-        </Popover>
-        {message}
-    </React.Fragment>
-);
 
 const TransactionFieldLoader = () => (
     <ContentLoader
@@ -223,62 +200,87 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                 onClick={() => onClickTransaction && onClickTransaction(contract?.transaction_ids?.buy || null)}
             >
                 <div className='transactions__cell transactions__trade-type'>
-                    <div className='transactions__loader-container'>
-                        {contract ? (
-                            <TransactionIconWithText
-                                icon={<MarketIcon type={contract.underlying} />}
-                                title={contract.display_name || ''}
+                    {contract ? (
+                        <>
+                            <ContractVisual
+                                contract_type={contract.contract_type || ''}
+                                entry={contract.entry_tick}
+                                exit={contract.exit_tick}
+                                barrier={contract.barrier}
+                                is_open={!contract.is_completed}
+                                size='md'
                             />
-                        ) : (
-                            <TransactionIconLoader />
-                        )}
-                    </div>
-                    <div className='transactions__loader-container'>
-                        {contract ? (
-                            <TransactionIconWithText
-                                icon={<TradeTypeIcon type={contract.contract_type || ''} size='sm' />}
-                                title={getContractTypeName(contract)}
-                            />
-                        ) : (
-                            <TransactionIconLoader />
-                        )}
-                    </div>
+                            <div className='transactions__type-text'>
+                                <span className='transactions__market-name'>
+                                    {getMarketName(contract.underlying_symbol ?? '') ??
+                                        contract.display_name ??
+                                        contract.underlying_symbol ??
+                                        '—'}
+                                </span>
+                                <span className='transactions__contract-name'>{getContractTypeName(contract)}</span>
+                            </div>
+                        </>
+                    ) : (
+                        <TransactionIconLoader />
+                    )}
                 </div>
                 <div className='transactions__cell transactions__entry-spot'>
-                    <TransactionIconWithText
-                        icon={<LegacyRadioOnIcon height={10} width={10} />}
-                        title={localize('Entry spot')}
-                        message={contract ? (contract.entry_tick ?? '—') : <TransactionFieldLoader />}
-                    />
+                    {contract ? (
+                        <>
+                            <span className='transactions__spot-label'>
+                                <i className='transactions__spot-dot transactions__spot-dot--entry' aria-hidden='true' />
+                                {localize('Entry')}
+                            </span>
+                            <span className='transactions__spot-value'>{contract.entry_tick ?? '—'}</span>
+                        </>
+                    ) : (
+                        <TransactionFieldLoader />
+                    )}
                 </div>
                 <div className='transactions__cell transactions__exit-spot'>
-                    <TransactionIconWithText
-                        icon={<LegacyRadioOffIcon height={10} width={10} />}
-                        title={localize('Exit spot')}
-                        message={contract ? (contract.exit_tick ?? '—') : <TransactionFieldLoader />}
-                    />
+                    {contract ? (
+                        <>
+                            <span className='transactions__spot-label'>
+                                <i className='transactions__spot-dot transactions__spot-dot--exit' aria-hidden='true' />
+                                {localize('Exit')}
+                            </span>
+                            {contract.is_completed ? (
+                                <span className='transactions__spot-value'>{contract.exit_tick ?? '—'}</span>
+                            ) : (
+                                <span className='transactions__open'>{localize('Open')}</span>
+                            )}
+                        </>
+                    ) : (
+                        <TransactionFieldLoader />
+                    )}
                 </div>
                 <div className='transactions__cell transactions__stake'>
                     {contract ? (
-                        <Money amount={contract.buy_price} currency={contract.currency} show_currency />
+                        <>
+                            <span className='transactions__money-label'>{localize('Buy')}</span>
+                            <Money amount={contract.buy_price} currency={contract.currency} show_currency />
+                        </>
                     ) : (
                         <TransactionFieldLoader />
                     )}
                 </div>
                 <div className='transactions__cell transactions__profit'>
                     {contract?.is_completed ? (
-                        <div
-                            className={classNames({
-                                'transactions__profit--win': (Number(contract.profit) || 0) >= 0,
-                                'transactions__profit--loss': (Number(contract.profit) || 0) < 0,
-                            })}
-                        >
-                            <Money
-                                amount={Math.abs(Number(contract.profit) || 0)}
-                                currency={contract.currency}
-                                show_currency
-                            />
-                        </div>
+                        <>
+                            <span className='transactions__money-label'>{localize('P/L')}</span>
+                            <div
+                                className={classNames('transactions__pl', {
+                                    'transactions__profit--win': (Number(contract.profit) || 0) >= 0,
+                                    'transactions__profit--loss': (Number(contract.profit) || 0) < 0,
+                                })}
+                            >
+                                <Money
+                                    amount={Math.abs(Number(contract.profit) || 0)}
+                                    currency={contract.currency}
+                                    show_currency
+                                />
+                            </div>
+                        </>
                     ) : contract ? (
                         <span className='transactions__open'>{localize('Open')}</span>
                     ) : (
