@@ -353,6 +353,13 @@
             padding: 1rem;
         }
     }
+
+    // The logical inset rules are compiled with a higher-specificity RTL
+    // guard, so repeat the mobile insets with two classes to override them.
+    .exec-panel.exec-panel {
+        inset-inline-start: 0.8rem;
+        inset-inline-end: 0.8rem;
+    }
 }
 
 @media (width <= 430px) {
