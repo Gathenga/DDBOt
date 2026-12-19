@@ -424,3 +424,53 @@
         }
     }
 }
+
+/* Execution speed diagnostics on the shared signal trade panel */
+.ac-trade-panel {
+    .ac-trade-panel__diag {
+        margin: 0.6rem 0;
+        padding: 0.6rem 0.8rem;
+        border-radius: 0.8rem;
+        border: 1px solid rgba(125, 211, 252, 0.2);
+        background: rgba(4, 10, 20, 0.35);
+        font-size: 1.2rem;
+
+        summary {
+            cursor: pointer;
+            color: var(--brand-primary, #38bdf8);
+            font-weight: 600;
+        }
+    }
+
+    .ac-trade-panel__diag-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+        gap: 0.4rem 1rem;
+        margin: 0.6rem 0 0;
+
+        div {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+
+        dt {
+            color: var(--text-less-prominent, #8fa6c2);
+        }
+
+        dd {
+            margin: 0;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+    }
+
+    .ac-field select {
+        padding: 0.6rem 0.7rem;
+        border-radius: 0.6rem;
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: var(--general-main-1, #0b162a);
+        color: inherit;
+        font-size: 1.2rem;
+    }
+}

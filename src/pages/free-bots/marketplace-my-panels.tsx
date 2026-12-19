@@ -6,6 +6,8 @@ import { useStore } from '@/hooks/useStore';
 import { getBotBlockly } from '@/pages/bot-builder/blockly-access';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { addBot, getLibraryScope } from '@/pages/bot-builder/my-bots/bot-library';
+import PersonalBotsPanel from '@/pages/bot-builder/my-bots/personal-bots-panel';
+import { createPersonalBot, isPersonalLibrarySignedIn } from '@/pages/bot-builder/my-bots/personal-bot-api';
 import { formatFileSize, MAX_XML_FILE_SIZE, normaliseLegacyBotXml, validateBotXml } from '@/pages/bot-builder/xml-import/xml-validator';
 import { startDerivOAuthLogin } from '@/utils/deriv-oauth';
 import {
@@ -18,6 +20,7 @@ import {
     saveXmlFile,
 } from './marketplace-api';
 import { marketplaceCategoriesFallback } from './marketplace-panel';
+import StrategyDesignerCard from './strategy-designer-panel';
 import {
     BotCard,
     DEFAULT_CONTRACT_TYPES,
@@ -246,6 +249,54 @@ export const PublishPanel = observer(() => {
 
     const setField = <K extends keyof TPublishForm>(key: K, value: TPublishForm[K]) => setForm(prev => ({ ...prev, [key]: value }));
 
+    const applyStrategy = (payload: {
+        name: string;
+        description: string;
+        category: string;
+        markets: string[];
+        contract_types: string[];
+        risk: string;
+        version: string;
+        changelog: string;
+        license: string;
+        redistribution: string;
+        price_type: string;
+        price: string;
+        stake: string;
+        duration: string;
+        xml: string;
+        xml_name: string;
+        validation: TXmlPreviewValidation | null;
+    }) => {
+        setEditingId('');
+        setForm({
+            ...EMPTY_FORM,
+            name: payload.name,
+            description: payload.description,
+            category: payload.category,
+            markets: payload.markets,
+            contract_types: payload.contract_types,
+            risk: payload.risk,
+            recommended_stake: payload.stake,
+            recommended_duration: payload.duration,
+            version: payload.version,
+            changelog: payload.changelog,
+            license: payload.license,
+            redistribution: payload.redistribution,
+            price_type: payload.price_type,
+            price: payload.price,
+        });
+        setXmlText(payload.xml);
+        setXmlName(payload.xml_name);
+        setXmlValidation(payload.validation);
+        setShowForm(true);
+        window.setTimeout(() => form_ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+        // Keep the existing categories in sync when the generated category is not in the fallback list.
+        if (!(meta?.categories ?? []).includes(payload.category) && !marketplaceCategoriesFallback.includes(payload.category)) {
+            setForm(prev => ({ ...prev, category: 'Custom Strategies' }));
+        }
+    };
+
     const resetForm = () => {
         setForm(EMPTY_FORM);
         setEditingId('');
@@ -471,6 +522,14 @@ export const PublishPanel = observer(() => {
                 </button>
             </div>
             <Message message={message} onClose={() => setMessage(null)} />
+
+            <StrategyDesignerCard
+                signed_in={signed_in}
+                loginid={client?.loginid}
+                validateXml={(xml, file_name) => validateFileText(xml, file_name, meta)}
+                onNotify={notify}
+                onApplyToPublish={applyStrategy}
+            />
 
             <div ref={form_ref} />
 
@@ -722,7 +781,7 @@ type TNotification = { id: string; bot_id: string; type: string; message: string
 export const LibraryPanel = observer(({ onOpenPublish }: { onOpenPublish: () => void }) => {
     const { client, dashboard, run_panel } = useStore();
     const signed_in = useSignedIn();
-    const [tab, setTab] = useState<'saved' | 'favourites' | 'published' | 'updates'>('saved');
+    const [tab, setTab] = useState<'my-bots' | 'saved' | 'favourites' | 'published' | 'updates'>('my-bots');
     const [items, setItems] = useState<TLibraryItem[]>([]);
     const [favourites, setFavourites] = useState<MarketplaceBot[]>([]);
     const [published, setPublished] = useState<MarketplaceBot[]>([]);
@@ -901,7 +960,8 @@ export const LibraryPanel = observer(({ onOpenPublish }: { onOpenPublish: () => 
             <div className='mk-detail__tabs' role='tablist' aria-label='Library sections'>
                 {(
                     [
-                        ['saved', `Saved bots (${items.length})`],
+                        ['my-bots', 'My saved bots'],
+                        ['saved', `Marketplace library (${items.length})`],
                         ['favourites', `Favourites (${favourites.length})`],
                         ['published', `Published (${published.length})`],
                         ['updates', `Updates (${unread})`],
@@ -921,7 +981,9 @@ export const LibraryPanel = observer(({ onOpenPublish }: { onOpenPublish: () => 
                 ))}
             </div>
 
-            {loading && items.length === 0 && favourites.length === 0 && <div className='mk-loading'>Loading your library…</div>}
+            {loading && items.length === 0 && favourites.length === 0 && tab !== 'my-bots' && <div className='mk-loading'>Loading your library…</div>}
+
+            {tab === 'my-bots' && <PersonalBotsPanel />}
 
             {tab === 'saved' && (
                 <>
@@ -1141,7 +1203,7 @@ const EXTERNAL_SOURCES = [
 ];
 
 export const ExternalImportPanel = observer(() => {
-    const { dashboard, run_panel } = useStore();
+    const { client, dashboard, run_panel } = useStore();
     const meta = useMeta();
     const file_ref = useRef<HTMLInputElement>(null);
     const [mode, setMode] = useState<'upload' | 'url'>('upload');
@@ -1152,6 +1214,12 @@ export const ExternalImportPanel = observer(() => {
     const [url, setUrl] = useState('');
     const [busy, setBusy] = useState('');
     const [message, setMessage] = useState<TMessage>(null);
+    const [saved_bot_id, setSavedBotId] = useState('');
+    const [edit_name, setEditName] = useState('');
+    const [edit_description, setEditDescription] = useState('');
+    const [edit_category, setEditCategory] = useState('Imported');
+    const [edit_folder, setEditFolder] = useState('Imported');
+    const signed_in = Boolean(client?.is_logged_in && client?.loginid && isPersonalLibrarySignedIn());
 
     const notify = (text: string, tone: 'ok' | 'error' | 'info' = 'ok') => {
         setMessage({ tone, text });
@@ -1164,7 +1232,20 @@ export const ExternalImportPanel = observer(() => {
         setSourceUrl('');
         setValidation(null);
         setMessage(null);
+        setSavedBotId('');
+        setEditName('');
+        setEditDescription('');
+        setEditCategory('Imported');
+        setEditFolder('Imported');
         if (file_ref.current) file_ref.current.value = '';
+    };
+
+    const prepareDetails = (bot_name: string, file: string, source: string) => {
+        setSavedBotId('');
+        setEditName((bot_name || file.replace(/\.[^/.]+$/, '') || 'Imported bot').slice(0, 80));
+        setEditDescription(`Imported from ${source || file}`.slice(0, 200));
+        setEditCategory('Imported');
+        setEditFolder('Imported');
     };
 
     const handleFile = async (file?: File | null) => {
@@ -1180,10 +1261,12 @@ export const ExternalImportPanel = observer(() => {
                 notify('The file is empty.', 'error');
                 return;
             }
+            const checked = validateFileText(text, file.name, meta);
             setXml(text);
             setFileName(file.name);
             setSourceUrl('');
-            setValidation(validateFileText(text, file.name, meta));
+            setValidation(checked as TXmlPreviewValidation);
+            prepareDetails(checked.bot_name, file.name, '');
         } catch {
             notify('The file could not be read. Try another file.', 'error');
         }
@@ -1233,6 +1316,7 @@ export const ExternalImportPanel = observer(() => {
             setFileName(response.file_name);
             setSourceUrl(response.source_url);
             setValidation(next);
+            prepareDetails(next.bot_name, response.file_name, response.source_url);
             notify('The XML file was fetched and checked. Review it before you load it.', 'ok');
         } catch (error) {
             notify(errorMessage(error), 'error');
@@ -1267,17 +1351,46 @@ export const ExternalImportPanel = observer(() => {
         }
     };
 
-    const saveToLocalLibrary = () => {
+    const saveToLibrary = async () => {
         if (!validation?.ok) return;
-        const scope = getLibraryScope(useStoreClientLoginId());
-        const saved = addBot(scope, {
-            name: validation.bot_name,
-            xml: normaliseLegacyBotXml(xml),
-            description: `Imported from ${source_url || file_name}`,
-            category: 'Imported',
-        });
-        if (saved) notify(`Saved "${saved.name}" to My Bots on this device.`, 'ok');
-        else notify('The bot could not be saved. Device storage may be full.', 'error');
+        const name = edit_name.trim() || validation.bot_name || 'Imported bot';
+        if (name.length < 1) {
+            notify('Enter a bot name before you save.', 'error');
+            return;
+        }
+        setBusy('save');
+        try {
+            const prepared = normaliseLegacyBotXml(xml);
+            if (signed_in && client?.loginid) {
+                const bot = await createPersonalBot({
+                    name: name.slice(0, 80),
+                    xml: prepared,
+                    description: edit_description.trim().slice(0, 500),
+                    category: edit_category || 'Imported',
+                    folder: edit_folder.trim() || 'Imported',
+                    file_name,
+                    source: 'external-import',
+                });
+                setSavedBotId(bot.id);
+                notify(`Saved "${name}" privately to My Bot Library. It is NOT published to the marketplace.`, 'ok');
+                botNotification(`Saved "${name}" to My Bot Library. It is private.`, undefined, { type: 'success', autoClose: 4000 });
+            } else {
+                const scope = getLibraryScope(client?.loginid || useStoreClientLoginId());
+                const saved = addBot(scope, {
+                    name: name.slice(0, 80),
+                    xml: prepared,
+                    description: edit_description.trim() || `Imported from ${source_url || file_name}`,
+                    category: edit_category || 'Imported',
+                });
+                if (!saved) throw new Error('The bot could not be saved. Device storage may be full.');
+                setSavedBotId(saved.id);
+                notify(`Saved "${saved.name}" on this device only. Sign in with Deriv to save it to your account and use it on other devices.`, 'ok');
+            }
+        } catch (error) {
+            notify(errorMessage(error), 'error');
+        } finally {
+            setBusy('');
+        }
     };
 
     const useStoreClientLoginId = (): string => {
@@ -1375,20 +1488,58 @@ export const ExternalImportPanel = observer(() => {
             {validation && (
                 <div className='mk-import-result' data-testid='mk-import-result'>
                     <XmlPreview validation={validation} source={source_url || file_name} />
+                    {validation.ok && (
+                        <div className='mk-form-card'>
+                            <h3>Edit bot details before saving</h3>
+                            <p className='mk-muted'>
+                                Saving is private. Importing never publishes a bot. Publishing is a separate action on the Publish Bot tab.
+                                {!signed_in && ' You are not signed in, so the bot will be saved on this device only.'}
+                            </p>
+                            <div className='mk-form__grid'>
+                                <label>
+                                    Bot name
+                                    <input value={edit_name} onChange={event => setEditName(event.target.value)} maxLength={80} placeholder='Bot name' data-testid='mk-import-name' />
+                                </label>
+                                <label>
+                                    Category
+                                    <select value={edit_category} onChange={event => setEditCategory(event.target.value)}>
+                                        {['Imported', 'Scalping', 'Martingale', 'Trend', 'Grid', 'Experimental', 'Uncategorised'].map(item => (
+                                            <option key={item} value={item}>
+                                                {item}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label>
+                                    Folder
+                                    <input value={edit_folder} onChange={event => setEditFolder(event.target.value)} maxLength={40} placeholder='Imported' />
+                                </label>
+                                <label className='mk-form__full'>
+                                    Description (optional)
+                                    <input value={edit_description} onChange={event => setEditDescription(event.target.value)} maxLength={200} placeholder='What this bot does' />
+                                </label>
+                            </div>
+                        </div>
+                    )}
                     <div className='mk-detail__actions'>
                         <button type='button' className='mk-btn mk-btn--primary' onClick={loadIntoBuilder} disabled={!validation.ok || busy === 'load'} data-testid='mk-external-load'>
-                            {busy === 'load' ? 'Loading…' : 'Load in Bot Builder'}
+                            {busy === 'load' ? 'Loading…' : 'Open in Bot Builder'}
                         </button>
-                        <button type='button' className='mk-btn' onClick={() => saveXmlFile(file_name || 'external-bot.xml', xml)}>
-                            Download original XML
+                        <button type='button' className='mk-btn mk-btn--primary' onClick={saveToLibrary} disabled={!validation.ok || busy === 'save'} data-testid='mk-external-save'>
+                            {busy === 'save' ? 'Saving…' : saved_bot_id ? 'Save again to My Bot Library' : 'Save to My Bot Library'}
                         </button>
-                        <button type='button' className='mk-btn' onClick={saveToLocalLibrary} disabled={!validation.ok}>
-                            Save to My Bots (this device)
+                        <button type='button' className='mk-btn' onClick={() => saveXmlFile(file_name || 'external-bot.xml', normaliseLegacyBotXml(xml))} data-testid='mk-external-export'>
+                            Export XML
                         </button>
                         <button type='button' className='mk-btn mk-btn--ghost' onClick={clear}>
                             Clear preview
                         </button>
                     </div>
+                    {saved_bot_id && (
+                        <p className='mk-alert mk-alert--ok'>
+                            Saved privately as “{edit_name}”. Open the <strong>My Bot Library</strong> tab to see it, edit it, export it or open it later.
+                        </p>
+                    )}
                 </div>
             )}
 

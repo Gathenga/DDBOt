@@ -80,6 +80,9 @@ const SignalTradePanel = observer(() => {
                     <span>
                         Max losses <strong>{settings.max_consecutive_losses}</strong>
                     </span>
+                    <span>
+                        Speed <strong>{(settings.execution_speed || 'balanced').toUpperCase()}</strong>
+                    </span>
                 </div>
                 <button
                     type='button'
@@ -156,6 +159,18 @@ const SignalTradePanel = observer(() => {
                                 value={settings.max_consecutive_wins}
                                 onChange={event => update({ max_consecutive_wins: event.target.value })}
                             />
+                        </label>
+                        <label className='ac-field'>
+                            <span>Execution speed</span>
+                            <select
+                                value={settings.execution_speed || 'balanced'}
+                                onChange={event => update({ execution_speed: event.target.value as TSignalTradeSettings['execution_speed'] })}
+                                data-testid='signal-execution-speed'
+                            >
+                                <option value='fast'>FAST — earliest valid purchase</option>
+                                <option value='balanced'>BALANCED — validation and reliability</option>
+                                <option value='conservative'>CONSERVATIVE — two fresh validations</option>
+                            </select>
                         </label>
                         <label className='ac-field'>
                             <span>Martingale multiplier</span>
@@ -260,6 +275,19 @@ const SignalTradePanel = observer(() => {
                         )}
                     </div>
                     {trade.status_text && <p className='ac-trade-panel__status'>{trade.status_text}</p>}
+                    {trade.diagnostics && (
+                        <details className='ac-trade-panel__diag' open={trade.running} data-testid='signal-execution-diagnostics'>
+                            <summary>Execution diagnostics ({trade.diagnostics.mode.toUpperCase()})</summary>
+                            <dl className='ac-trade-panel__diag-grid'>
+                                <div><dt>Signal detected</dt><dd>{trade.diagnostics.signal_detected_at ? new Date(trade.diagnostics.signal_detected_at).toLocaleTimeString(undefined, { hour12: false }) : '—'}</dd></div>
+                                <div><dt>Proposal requested</dt><dd>{trade.diagnostics.proposal_requested_at ? new Date(trade.diagnostics.proposal_requested_at).toLocaleTimeString(undefined, { hour12: false }) : '—'}</dd></div>
+                                <div><dt>Proposal received</dt><dd>{trade.diagnostics.proposal_received_at ? new Date(trade.diagnostics.proposal_received_at).toLocaleTimeString(undefined, { hour12: false }) : '—'}</dd></div>
+                                <div><dt>Purchase requested</dt><dd>{trade.diagnostics.purchase_requested_at ? new Date(trade.diagnostics.purchase_requested_at).toLocaleTimeString(undefined, { hour12: false }) : '—'}</dd></div>
+                                <div><dt>Purchase confirmed</dt><dd>{trade.diagnostics.purchase_confirmed_at ? new Date(trade.diagnostics.purchase_confirmed_at).toLocaleTimeString(undefined, { hour12: false }) : '—'}</dd></div>
+                                <div><dt>Total latency</dt><dd>{trade.diagnostics.total_latency_ms !== null ? `${trade.diagnostics.total_latency_ms} ms` : '—'}</dd></div>
+                            </dl>
+                        </details>
+                    )}
                     {trade.error && (
                         <p className='ac-alert ac-alert--error' role='alert'>
                             {trade.error}

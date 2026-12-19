@@ -3,10 +3,13 @@ import { applyContractUpdate, getJournalScope } from '@/pages/trading-journal/jo
 import { fetchTicks } from './analysis-api';
 import { revalidateSignal, type TSignal } from './signal-engine';
 
+export type TExecutionSpeedMode = 'fast' | 'balanced' | 'conservative';
+
 export type TSignalTradeSettings = {
     stake: string;
     take_profit: string;
     stop_loss: string;
+    execution_speed: TExecutionSpeedMode;
     martingale_enabled: boolean;
     martingale_multiplier: string;
     martingale_max_progression: string;
@@ -21,6 +24,7 @@ export const DEFAULT_SIGNAL_TRADE_SETTINGS: TSignalTradeSettings = {
     stake: '1',
     take_profit: '5',
     stop_loss: '5',
+    execution_speed: 'balanced',
     martingale_enabled: false,
     martingale_multiplier: '2',
     martingale_max_progression: '3',
@@ -35,6 +39,7 @@ export type TValidatedSignalSettings = {
     stake: number;
     take_profit: number | null;
     stop_loss: number | null;
+    execution_speed: TExecutionSpeedMode;
     martingale_enabled: boolean;
     martingale_multiplier: number;
     martingale_max_progression: number;
@@ -91,6 +96,10 @@ export const validateSignalTradeSettings = (
     if (!Number.isInteger(max_wins) || max_wins < 1 || max_wins > 50) {
         errors.push('Maximum consecutive wins must be a whole number from 1 to 50.');
     }
+    const speed: TExecutionSpeedMode =
+        settings.execution_speed === 'fast' || settings.execution_speed === 'conservative'
+            ? settings.execution_speed
+            : 'balanced';
 
     let max_potential_stake = Number.isFinite(stake) ? stake : 0;
     if (
@@ -119,6 +128,7 @@ export const validateSignalTradeSettings = (
             stake: round2(stake),
             take_profit: take_profit === null ? null : round2(take_profit),
             stop_loss: stop_loss === null ? null : round2(stop_loss),
+            execution_speed: speed,
             martingale_enabled: settings.martingale_enabled,
             martingale_multiplier: multiplier,
             martingale_max_progression: max_progression,

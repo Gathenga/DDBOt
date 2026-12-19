@@ -573,7 +573,7 @@ async function handle(context, path, method) {
         if (error) return fail(error);
         const payload = validateBotPayload(body);
         if (payload.errors.length) return json({ error: payload.errors[0], errors: payload.errors }, 422);
-        const profile = await profileFor(env, viewer.loginid);
+        await profileFor(env, viewer.loginid);
         const timestamp = now();
         const status = String(env.MARKETPLACE_REQUIRE_APPROVAL || '').toLowerCase() === 'true' ? 'pending' : 'published';
         const botId = id('bot');
@@ -607,11 +607,192 @@ async function handle(context, path, method) {
         if (denied) return denied;
         const weekAgo = now() - 7 * 24 * 60 * 60 * 1000;
         const { results = [] } = await db.prepare(
-            `${BOT_SELECT} WHERE b.owner_loginid = ? AND b.status != 'deleted' ORDER BY b.updated_at DESC LIMIT 200`
+            `${BOT_SELECT} WHERE b.owner_loginid = ? AND b.status NOT IN ('deleted', 'draft') ORDER BY b.updated_at DESC LIMIT 200`
         )
-            .bind(weekAgo, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid)
+            .bind(weekAgo, viewer.loginid, viewer.loginid, viewer.loginid, viewer.loginid)
             .all();
         return json({ bots: results.map(row => shapeBotRow(row, viewer)) });
+    }
+
+    // ---------- Personal bot library (private drafts stored in the existing bots table) ----------
+    // Draft rows are owned by one account and have status = 'draft'. Public
+    // listings only show status = 'published', so saving here is always private.
+    // The folder, source and favourite flag live in the validation JSON.
+    if (segments[0] === 'my' && segments[1] === 'library') {
+        const denied = await needUser();
+        if (denied) return denied;
+        const personalXml = (rawXml, fileName) => {
+            const checked = validateXmlServer(rawXml, fileName);
+            const structural_errors = checked.errors.filter(message => !/does not support .* block type/i.test(message));
+            return { checked, errors: structural_errors };
+        };
+        const personalMeta = (row) => {
+            const meta = safeJson(row.validation);
+            return meta && typeof meta === 'object' && !Array.isArray(meta) ? meta : {};
+        };
+        const personalRow = (row, includeXml = false) => {
+            const meta = personalMeta(row);
+            return {
+                id: row.id,
+                name: row.name,
+                description: row.description || '',
+                category: row.category || 'Uncategorised',
+                folder: cleanText(meta.folder, 40) || 'Saved',
+                file_name: row.file_name || 'bot.xml',
+                source: cleanText(meta.source, 40) || 'workspace',
+                favourite: Boolean(meta.favourite),
+                block_count: Number(row.block_count) || 0,
+                compatibility: row.compatibility || 'fully_compatible',
+                created_at: Number(row.created_at),
+                updated_at: Number(row.updated_at),
+                has_xml: true,
+                ...(includeXml ? { xml: row.xml || '' } : {}),
+            };
+        };
+        const savedMeta = (meta, patch = {}) =>
+            JSON.stringify({
+                personal: true,
+                folder: cleanText(patch.folder ?? meta.folder, 40) || 'Saved',
+                source: cleanText(patch.source ?? meta.source, 40) || meta.source || 'workspace',
+                favourite: patch.favourite === undefined ? Boolean(meta.favourite) : Boolean(patch.favourite),
+                warnings: patch.warnings ?? meta.warnings ?? [],
+                blocks: patch.blocks ?? meta.blocks ?? [],
+                unsupported_blocks: patch.unsupported_blocks ?? meta.unsupported_blocks ?? [],
+            });
+
+        if (segments.length === 2 && method === 'GET') {
+            const { results = [] } = await db
+                .prepare(
+                    `SELECT id, name, description, category, file_name, validation, block_count, compatibility, created_at, updated_at
+                     FROM bots WHERE owner_loginid = ? AND status = 'draft' ORDER BY updated_at DESC LIMIT 200`
+                )
+                .bind(viewer.loginid)
+                .all();
+            return json({ bots: results.map(row => personalRow(row, false)) });
+        }
+        if (segments.length === 2 && method === 'POST') {
+            const { body, error } = await readJson(request);
+            if (error) return fail(error);
+            const name = cleanText(body.name, 80);
+            if (name.length < 1) return fail('Enter a bot name.');
+            const description = cleanText(body.description, 500);
+            const category = cleanText(body.category, 40) || 'Uncategorised';
+            const folder = cleanText(body.folder, 40) || 'Saved';
+            const source = cleanText(body.source, 40) || 'workspace';
+            const fileName = cleanText(body.file_name, 160) || `${name.replace(/[^a-z0-9-_ ]/gi, '').trim().replace(/\s+/g, '-') || 'bot'}.xml`;
+            const suppliedId = cleanText(body.id, 80);
+            const existing = suppliedId ? await db.prepare('SELECT * FROM bots WHERE id = ?').bind(suppliedId).first() : null;
+            if (existing && existing.owner_loginid !== viewer.loginid) {
+                return fail('That saved bot belongs to another account.', 403);
+            }
+            if (existing && existing.status !== 'draft') {
+                return fail('That id belongs to a published bot. Save this bot with a different name or id.', 409);
+            }
+            const rawXml = typeof body.xml === 'string' ? body.xml : existing?.xml;
+            if (typeof rawXml !== 'string' || !rawXml.trim()) return fail('The bot XML is empty.');
+            const { checked, errors } = personalXml(rawXml, fileName);
+            if (errors.length) return json({ error: errors[0], errors }, 422);
+            const timestamp = now();
+            const compatibility = checked.unsupported_blocks.length ? 'partially_compatible' : checked.compatibility;
+            if (existing) {
+                const meta = personalMeta(existing);
+                const validation = savedMeta(meta, {
+                    folder,
+                    source,
+                    warnings: checked.warnings,
+                    blocks: checked.blocks,
+                    unsupported_blocks: checked.unsupported_blocks,
+                });
+                await db
+                    .prepare(
+                        `UPDATE bots SET name = ?, description = ?, category = ?, xml = ?, file_name = ?, file_size = ?, block_count = ?,
+                            compatibility = ?, validation = ?, updated_at = ? WHERE id = ? AND owner_loginid = ? AND status = 'draft'`
+                    )
+                    .bind(name, description, category, rawXml, fileName, checked.file_size, checked.block_count, compatibility, validation, timestamp, existing.id, viewer.loginid)
+                    .run();
+                const updated = await db.prepare('SELECT * FROM bots WHERE id = ?').bind(existing.id).first();
+                return json({ bot: personalRow(updated, true), message: 'Bot saved to your library.' });
+            }
+            const countRow = await db.prepare("SELECT COUNT(*) AS c FROM bots WHERE owner_loginid = ? AND status = 'draft'").bind(viewer.loginid).first();
+            if ((Number(countRow?.c) || 0) >= 200) return fail('Your library has reached 200 bots. Delete a bot before you save another.', 409);
+            const botId = suppliedId && /^[A-Za-z0-9_-]{6,80}$/.test(suppliedId) ? suppliedId : id('pbot');
+            const validation = savedMeta({}, {
+                folder,
+                source,
+                warnings: checked.warnings,
+                blocks: checked.blocks,
+                unsupported_blocks: checked.unsupported_blocks,
+            });
+            await db
+                .prepare(
+                    `INSERT INTO bots (id, owner_loginid, name, description, category, markets, contract_types, recommended_stake,
+                        recommended_duration, risk, thumbnail, version, changelog, license, redistribution, price_type, price,
+                        status, xml, file_name, file_size, block_count, compatibility, validation, source_url, created_at, updated_at, published_at, downloads)
+                     VALUES (?, ?, ?, ?, ?, '[]', '[]', '', '', 'Medium', '', '1.0.0', '', 'MIT', 'allowed_with_attribution', 'free', 0,
+                        'draft', ?, ?, ?, ?, ?, ?, '', ?, ?, 0, 0)`
+                )
+                .bind(botId, viewer.loginid, name, description, category, rawXml, fileName, checked.file_size, checked.block_count, compatibility, validation, timestamp, timestamp)
+                .run();
+            const created = await db.prepare('SELECT * FROM bots WHERE id = ?').bind(botId).first();
+            return json({ bot: personalRow(created, true), message: 'Bot saved privately to your library.' }, 201);
+        }
+        if (segments[2] && segments.length === 3) {
+            const botId = segments[2];
+            const row = await db.prepare('SELECT * FROM bots WHERE id = ?').bind(botId).first();
+            if (!row || row.owner_loginid !== viewer.loginid || row.status !== 'draft') return fail('Saved bot not found.', 404);
+            if (method === 'GET') {
+                return json({ bot: personalRow(row, true) });
+            }
+            if (method === 'PATCH') {
+                const { body, error } = await readJson(request);
+                if (error) return fail(error);
+                const name = body.name === undefined ? row.name : cleanText(body.name, 80);
+                if (name.length < 1) return fail('Enter a bot name.');
+                const description = body.description === undefined ? row.description : cleanText(body.description, 500);
+                const category = body.category === undefined ? row.category : cleanText(body.category, 40) || 'Uncategorised';
+                const fileName = body.file_name === undefined ? row.file_name : cleanText(body.file_name, 160) || row.file_name;
+                const rawXml = typeof body.xml === 'string' && body.xml.trim() ? body.xml : row.xml;
+                const meta = personalMeta(row);
+                let fileSize = Number(row.file_size) || 0;
+                let blockCount = Number(row.block_count) || 0;
+                let compatibility = row.compatibility;
+                let validation;
+                if (typeof body.xml === 'string' && body.xml.trim()) {
+                    const { checked, errors } = personalXml(rawXml, fileName);
+                    if (errors.length) return json({ error: errors[0], errors }, 422);
+                    fileSize = checked.file_size;
+                    blockCount = checked.block_count;
+                    compatibility = checked.unsupported_blocks.length ? 'partially_compatible' : checked.compatibility;
+                    validation = savedMeta(meta, {
+                        folder: body.folder,
+                        source: body.source,
+                        favourite: body.favourite,
+                        warnings: checked.warnings,
+                        blocks: checked.blocks,
+                        unsupported_blocks: checked.unsupported_blocks,
+                    });
+                } else {
+                    validation = savedMeta(meta, { folder: body.folder, source: body.source, favourite: body.favourite });
+                }
+                await db
+                    .prepare(
+                        `UPDATE bots SET name = ?, description = ?, category = ?, xml = ?, file_name = ?, file_size = ?, block_count = ?,
+                            compatibility = ?, validation = ?, updated_at = ? WHERE id = ? AND owner_loginid = ? AND status = 'draft'`
+                    )
+                    .bind(name, description, category, rawXml, fileName, fileSize, blockCount, compatibility, validation, now(), botId, viewer.loginid)
+                    .run();
+                const updated = await db.prepare('SELECT * FROM bots WHERE id = ?').bind(botId).first();
+                return json({ bot: personalRow(updated, true), message: 'Bot details updated.' });
+            }
+            if (method === 'DELETE') {
+                await db.batch([
+                    db.prepare("DELETE FROM bot_versions WHERE bot_id = ? AND EXISTS(SELECT 1 FROM bots WHERE id = ? AND owner_loginid = ? AND status = 'draft')").bind(botId, botId, viewer.loginid),
+                    db.prepare("DELETE FROM bots WHERE id = ? AND owner_loginid = ? AND status = 'draft'").bind(botId, viewer.loginid),
+                ]);
+                return json({ message: 'Bot deleted from your library.' });
+            }
+        }
+        return fail('Not found.', 404);
     }
 
     // ---------- Specific bot ----------
@@ -697,6 +878,13 @@ async function handle(context, path, method) {
             if (!owner()) return fail('Only the creator or a moderator can publish this bot.', 403);
             if (bot.status === 'deleted') return fail('This bot was deleted.');
             if (bot.status === 'rejected' && !viewer.is_admin) return fail('A moderator rejected this bot. Edit it or contact a moderator.', 403);
+            if (bot.status !== 'published') {
+                const publishCheck = validateBotPayload(
+                    { ...bot, markets: parseList(bot.markets), contract_types: parseList(bot.contract_types), xml: bot.xml },
+                    { requireXml: true }
+                );
+                if (publishCheck.errors.length) return json({ error: publishCheck.errors[0], errors: publishCheck.errors }, 422);
+            }
             const nextStatus = String(env.MARKETPLACE_REQUIRE_APPROVAL || '').toLowerCase() === 'true' && !viewer.is_admin ? 'pending' : 'published';
             await db.prepare('UPDATE bots SET status = ?, updated_at = ? WHERE id = ?').bind(nextStatus, now(), botId).run();
             return json({ bot: await botDetail(env, viewer, botId), message: nextStatus === 'pending' ? 'Submitted for review.' : 'Bot is published.' });
@@ -1077,6 +1265,8 @@ async function handle(context, path, method) {
         const chunks = [];
         let total = 0;
         if (reader) {
+            // Stop when the stream ends or the 2 MB limit is reached.
+            // eslint-disable-next-line no-constant-condition
             while (true) {
                 const { done, value } = await reader.read();
                 if (done) break;
@@ -1205,8 +1395,27 @@ export async function onRequest(context) {
     try {
         return await handle(context, path, method);
     } catch (error) {
-        // Do not send tokens or stack traces to the client.
-        return fail('The marketplace service had an error. Try again.', 500);
+        // Log the real cause for Cloudflare logs. Never send tokens or stack traces to the client.
+        console.error(`[marketplace] ${method} ${path} failed:`, error?.message || error);
+        const reason = String(error?.message || '');
+        const code = /no such table/i.test(reason)
+            ? 'DB_SCHEMA_MISSING'
+            : /too many|wrong number|bind|parameter/i.test(reason)
+              ? 'DB_QUERY_MISMATCH'
+              : 'UNEXPECTED_ERROR';
+        return json(
+            {
+                error: 'The marketplace service had an error. Try again.',
+                code,
+                diagnostic:
+                    code === 'DB_SCHEMA_MISSING'
+                        ? 'The database is missing a required table. Apply the migrations in the migrations folder to MARKETPLACE_DB.'
+                        : code === 'DB_QUERY_MISMATCH'
+                          ? 'A database query did not match its parameters. This is a server bug, not your data.'
+                          : 'The server hit an unexpected error. The real cause was written to the server log.',
+            },
+            500
+        );
     }
 }
 

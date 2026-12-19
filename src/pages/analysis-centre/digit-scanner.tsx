@@ -1,23 +1,35 @@
 import React from 'react';
+import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import { fetchTicks, useLiveTickFeed, type TTickData } from './analysis-api';
+import { appendTickToSeries, buildDigitBotXml, digitsFromPrices, formatPercent, freshnessLabel } from './analysis-utils';
 import {
-    analyseMarket,
-    appendTickToSeries,
-    buildDigitBotXml,
-    DIGIT_CATEGORIES,
-    digitsFromPrices,
-    evidenceLabel,
-    formatPercent,
-    freshnessLabel,
-    getDigitCategory,
-    pickBestMarket,
-    TMarketScan,
-} from './analysis-utils';
+    evaluateMarket,
+    getScannerStrategy,
+    recommendMarket,
+    SCANNER_HIGH_CONFIDENCE,
+    SCANNER_NO_OPPORTUNITY_TEXT,
+    SCANNER_STRATEGIES,
+    type TScannerEvaluation,
+} from './scanner-engine';
+import {
+    pauseScannerTrading,
+    resetScannerTrading,
+    resumeScannerTrading,
+    startScannerTrading,
+    stopScannerTrading,
+    useScannerTraderStore,
+    validateScannerConfig,
+    type TScannerRule,
+    type TScannerSpeed,
+    type TScannerTraderConfig,
+} from './scanner-trader';
+import { isRealAuthorized, setRealAuthorized } from './signal-direct-trade';
+import './scanner-pro.scss';
 
 type TDigitScanner = {
     markets: TChartMarket[];
@@ -32,6 +44,7 @@ type TScannedMarket = {
 };
 
 const SCAN_WINDOW = 500;
+const MAX_MARKETS = 40;
 
 const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> => {
     const results: R[] = new Array(items.length);
@@ -47,31 +60,262 @@ const mapLimit = async <T, R>(items: T[], limit: number, fn: (item: T) => Promis
     return results;
 };
 
-const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
-    const { currency } = useTradingSession();
-    const store = useStore();
-    const dashboard = store?.dashboard;
+const isEligibleMarket = (market: TChartMarket): boolean => {
+    if (!market.is_open || market.is_suspended || !market.symbol) return false;
+    return (
+        market.market === 'synthetic_index' ||
+        /synthetic|volatility|crash|boom|step|jump|range|drift|skew/i.test(`${market.market} ${market.market_label} ${market.name}`)
+    );
+};
 
-    const [category_id, setCategory] = React.useState(DIGIT_CATEGORIES[0].id);
+const defaultConfigFor = (evaluation: TScannerEvaluation): TScannerTraderConfig => ({
+    symbol: evaluation.symbol,
+    market_name: evaluation.name,
+    market: evaluation.market,
+    submarket: evaluation.submarket,
+    initial: { side: evaluation.side, barrier: evaluation.barrier },
+    recovery: evaluation.side === 'over' ? { side: 'under', barrier: 7 } : { side: 'over', barrier: 2 },
+    recovery_after_losses: 1,
+    stake: 1,
+    take_profit: 5,
+    stop_loss: 5,
+    martingale_multiplier: 2,
+    max_recovery_steps: 3,
+    max_consecutive_losses: 3,
+    duration_ticks: 1,
+    execution_speed: 'balanced',
+    max_stake: 20,
+    max_total_exposure: 100,
+    session_minutes: 60,
+    max_trades: 20,
+});
+
+const ruleLabel = (rule: TScannerRule | null) => (rule ? `${rule.side.toUpperCase()} ${rule.barrier}` : '—');
+
+const statusLabel = (evaluation: TScannerEvaluation): string => {
+    if (evaluation.quality === 'high_confidence') return 'HIGH CONFIDENCE';
+    if (evaluation.quality === 'moderate' || evaluation.quality === 'weak') return 'WATCHLIST';
+    if (evaluation.quality === 'no_edge') return 'NO EDGE';
+    return 'INSUFFICIENT DATA';
+};
+
+const DigitDistribution = ({ evaluation }: { evaluation: TScannerEvaluation }) => {
+    const max = Math.max(1, ...evaluation.digit_counts);
+    return (
+        <div className='ds-digits' role='list' aria-label={`Last digit frequencies for ${evaluation.name}`}>
+            {evaluation.digit_counts.map((count, digit) => {
+                const winning = evaluation.side === 'over' ? digit > evaluation.barrier : digit < evaluation.barrier;
+                const pct = evaluation.sample_size ? (count / evaluation.sample_size) * 100 : 0;
+                return (
+                    <div
+                        key={digit}
+                        className={`ds-digit ${winning ? 'is-win' : 'is-lose'}`}
+                        role='listitem'
+                        aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks${winning ? ', winning digit' : ''}`}
+                    >
+                        <span className='ds-digit__bar'>
+                            <i style={{ height: `${Math.max(6, (count / max) * 100)}%` }} />
+                        </span>
+                        <span className='ds-digit__num'>{digit}</span>
+                        <span className='ds-digit__pct'>{pct.toFixed(0)}%</span>
+                    </div>
+                );
+            })}
+        </div>
+    );
+};
+
+const ScannerMonitor = () => {
+    const trade = useScannerTraderStore();
+    const config = trade.config;
+    const settled = trade.wins + trade.losses;
+    const win_rate = settled ? (trade.wins / settled) * 100 : 0;
+    const tp_progress = config && config.take_profit > 0 ? Math.min(100, Math.max(0, (trade.profit / config.take_profit) * 100)) : 0;
+    const sl_progress = config && config.stop_loss > 0 ? Math.min(100, Math.max(0, (-trade.profit / config.stop_loss) * 100)) : 0;
+    const remaining_recovery = config ? Math.max(0, config.max_recovery_steps - trade.step) : 0;
+    const d = trade.diagnostics;
+    const time_text = (value: number | null) => (value ? new Date(value).toLocaleTimeString(undefined, { hour12: false }) + `.${String(value % 1000).padStart(3, '0')}` : '—');
+
+    if (trade.phase === 'idle' && !trade.config) return null;
+
+    return (
+        <section className='ds-monitor' aria-label='Live trading monitor' data-testid='ds-monitor'>
+            <div className='ds-monitor__head'>
+                <div>
+                    <span className={`ds-pill ${trade.running ? 'is-live' : trade.error ? 'is-error' : 'is-idle'}`}>
+                        <i aria-hidden='true' /> {trade.running ? (trade.paused ? 'PAUSED' : 'RUNNING') : trade.error ? 'STOPPED WITH ERROR' : 'STOPPED'}
+                    </span>
+                    <h3>{trade.running ? 'Live trading monitor' : 'Trading session ended'}</h3>
+                    <p className='ds-muted'>
+                        {trade.market_name} ({trade.symbol}) · {trade.is_demo ? 'DEMO' : 'REAL'} account {trade.account} · currency {trade.currency}
+                    </p>
+                </div>
+                <div className='ds-monitor__controls'>
+                    <button
+                        type='button'
+                        className='ds-btn'
+                        onClick={pauseScannerTrading}
+                        disabled={!trade.running || trade.paused}
+                        data-testid='ds-pause'
+                    >
+                        PAUSE
+                    </button>
+                    <button
+                        type='button'
+                        className='ds-btn'
+                        onClick={resumeScannerTrading}
+                        disabled={!trade.running || !trade.paused}
+                        data-testid='ds-resume'
+                    >
+                        RESUME
+                    </button>
+                    <button
+                        type='button'
+                        className='ds-btn ds-btn--danger'
+                        onClick={stopScannerTrading}
+                        disabled={!trade.running}
+                        data-testid='ds-stop'
+                    >
+                        STOP TRADE
+                    </button>
+                </div>
+            </div>
+
+            {trade.error && (
+                <p className='ds-alert ds-alert--error' role='alert'>
+                    {trade.error}
+                </p>
+            )}
+            {trade.status_text && <p className='ds-status-text' role='status'>{trade.status_text}</p>}
+            {trade.stop_reason && !trade.running && <p className='ds-alert ds-alert--info'>Stop reason: {trade.stop_reason}</p>}
+
+            <div className='ds-stats'>
+                <div><span>Current market</span><strong>{trade.market_name}</strong></div>
+                <div><span>Current strategy</span><strong>{ruleLabel(trade.current_rule)}</strong></div>
+                <div><span>Current stake</span><strong>{trade.current_stake.toFixed(2)} {trade.currency}</strong></div>
+                <div><span>Current contract</span><strong>{trade.active_contract_id ?? '—'}</strong></div>
+                <div><span>Trades</span><strong>{trade.trades}</strong></div>
+                <div><span>Winning trades</span><strong>{trade.wins}</strong></div>
+                <div><span>Losing trades</span><strong>{trade.losses}</strong></div>
+                <div><span>Win rate</span><strong>{win_rate.toFixed(1)}%</strong></div>
+                <div><span>Total stake</span><strong>{trade.total_stake.toFixed(2)} {trade.currency}</strong></div>
+                <div><span>Total payout</span><strong>{trade.total_payout.toFixed(2)} {trade.currency}</strong></div>
+                <div><span>Current profit / loss</span><strong className={trade.profit >= 0 ? 'is-up' : 'is-down'}>{trade.profit.toFixed(2)} {trade.currency}</strong></div>
+                <div><span>Martingale level</span><strong>{trade.step}</strong></div>
+                <div><span>Remaining recovery attempts</span><strong>{remaining_recovery}</strong></div>
+                <div><span>Connection</span><strong>{trade.connection_status.toUpperCase()}</strong></div>
+            </div>
+
+            <div className='ds-progress-grid'>
+                <div>
+                    <span>Take-profit progress {config?.take_profit ? `(${config.take_profit.toFixed(2)} ${trade.currency})` : ''}</span>
+                    <div className='ds-progress'><i style={{ width: `${tp_progress}%` }} className='is-tp' /></div>
+                </div>
+                <div>
+                    <span>Stop-loss progress {config?.stop_loss ? `(${config.stop_loss.toFixed(2)} ${trade.currency})` : ''}</span>
+                    <div className='ds-progress'><i style={{ width: `${sl_progress}%` }} className='is-sl' /></div>
+                </div>
+            </div>
+
+            <details className='ds-diag' open={Boolean(d)}>
+                <summary>Execution diagnostics (latest trade)</summary>
+                {d ? (
+                    <div className='ds-diag__grid'>
+                        <span>Signal detected <strong>{time_text(d.signal_detected_at)}</strong></span>
+                        <span>Proposal requested <strong>{time_text(d.proposal_requested_at)}</strong></span>
+                        <span>Proposal received <strong>{time_text(d.proposal_received_at)}</strong></span>
+                        <span>Purchase requested <strong>{time_text(d.purchase_requested_at)}</strong></span>
+                        <span>Purchase confirmed <strong>{time_text(d.purchase_confirmed_at)}</strong></span>
+                        <span>Total execution latency <strong>{d.total_latency_ms !== null ? `${d.total_latency_ms} ms` : '—'}</strong></span>
+                        <span>Execution mode <strong>{d.mode.toUpperCase()}</strong></span>
+                    </div>
+                ) : (
+                    <p className='ds-muted'>No contract has been quoted or purchased yet.</p>
+                )}
+                <p className='ds-muted'>
+                    Latency is measured from the entry tick to Deriv&apos;s purchase confirmation. It depends on network and Deriv API response time.
+                    FAST never bypasses account, currency, stake, risk or confirmation checks.
+                </p>
+            </details>
+
+            {trade.records.length > 0 && (
+                <div className='ds-table-wrap'>
+                    <table className='ds-table'>
+                        <caption className='ds-sr'>Contracts from this scanner session</caption>
+                        <thead>
+                            <tr>
+                                <th>Contract ID</th>
+                                <th>Rule</th>
+                                <th>Stake</th>
+                                <th>Step</th>
+                                <th>Status</th>
+                                <th>Profit / loss</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {trade.records.map(item => (
+                                <tr key={item.contract_id}>
+                                    <td>{item.contract_id}</td>
+                                    <td>{item.rule_label}</td>
+                                    <td>{item.stake.toFixed(2)} {trade.currency}</td>
+                                    <td>{item.step}</td>
+                                    <td>{item.outcome.toUpperCase()}</td>
+                                    <td>{item.profit === null ? '—' : `${item.profit.toFixed(2)} ${trade.currency}`}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </section>
+    );
+};
+
+const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
+    const session = useTradingSession();
+    const store = useStore();
+    const client = store?.client;
+    const dashboard = store?.dashboard;
+    const trade = useScannerTraderStore();
+
+    const [strategy_id, setStrategyId] = React.useState('over-2');
     const [series, setSeries] = React.useState<Record<string, TScannedMarket>>({});
     const [scanned_at, setScannedAt] = React.useState<number | null>(null);
     const [loading, setLoading] = React.useState(false);
     const [progress, setProgress] = React.useState('');
     const [error, setError] = React.useState('');
     const [has_scanned, setHasScanned] = React.useState(false);
-
-    const [stake, setStake] = React.useState('1');
-    const [duration, setDuration] = React.useState('5');
-    const [load_error, setLoadError] = React.useState('');
-    const [is_loading_bot, setLoadingBot] = React.useState(false);
+    const [live_symbols, setLiveSymbols] = React.useState<string[]>([]);
+    const [selected, setSelected] = React.useState<TScannerEvaluation | null>(null);
+    const [config, setConfig] = React.useState<TScannerTraderConfig | null>(null);
+    const [view, setView] = React.useState<'scan' | 'config'>('scan');
+    const [real_confirm, setRealConfirm] = React.useState(false);
+    const [builder_message, setBuilderMessage] = React.useState('');
+    const [busy_builder, setBusyBuilder] = React.useState(false);
 
     const close_ref = React.useRef<HTMLButtonElement>(null);
-    const category = getDigitCategory(category_id) ?? DIGIT_CATEGORIES[0];
+    const strategy = getScannerStrategy(strategy_id);
+    const locked = trade.running;
+
+    const loginid = client?.loginid || session.loginid || '';
+    const currency = String(client?.currency || session.currency || 'USD').toUpperCase();
+    const balance = Number(client?.balance ?? session.balance ?? 0);
+    const is_authenticated = !!(session.is_logged_in && loginid);
+    const is_demo = client?.is_virtual !== false;
+    const real_authorized = isRealAuthorized(loginid);
+
+    const close = React.useCallback(() => {
+        if (trade.running) {
+            setError('Stop the running trade session before you close the scanner.');
+            return;
+        }
+        onClose();
+    }, [onClose, trade.running]);
 
     React.useEffect(() => {
         close_ref.current?.focus();
         const on_key = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') onClose();
+            if (event.key === 'Escape' && !trade.running) onClose();
         };
         document.addEventListener('keydown', on_key);
         const previous = document.body.style.overflow;
@@ -80,12 +324,12 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
             document.removeEventListener('keydown', on_key);
             document.body.style.overflow = previous;
         };
-    }, [onClose]);
+    }, [onClose, trade.running]);
 
-    const scans = React.useMemo<TMarketScan[]>(() => {
-        return Object.entries(series)
-            .map(([symbol, entry]) =>
-                analyseMarket(
+    const evaluations = React.useMemo<TScannerEvaluation[]>(
+        () =>
+            Object.entries(series).map(([symbol, entry]) =>
+                evaluateMarket(
                     {
                         symbol,
                         name: entry.name,
@@ -93,18 +337,19 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
                         submarket: entry.submarket,
                         digits: digitsFromPrices(entry.data.prices, entry.data.decimals),
                         times: entry.data.times,
-                        last_price: entry.data.prices[entry.data.prices.length - 1],
+                        prices: entry.data.prices,
                     },
-                    category.over,
-                    category.under
+                    strategy
                 )
-            )
-            .sort((a, b) => b.evidence - a.evidence);
-    }, [series, category.over, category.under]);
+            ),
+        [series, strategy]
+    );
 
-    const best = React.useMemo(() => pickBestMarket(scans, 200, 0.03), [scans]);
+    const recommendation = React.useMemo(() => recommendMarket(evaluations), [evaluations]);
+    const best = recommendation.best;
+    const top_ranked = recommendation.ranked.slice(0, 10);
 
-    const { live_count } = useLiveTickFeed(has_scanned ? Object.keys(series) : [], has_scanned, tick => {
+    const { live_count, status: feed_status } = useLiveTickFeed(live_symbols, has_scanned && live_symbols.length > 0, tick => {
         setSeries(current => {
             const entry = current[tick.symbol];
             if (!entry) return current;
@@ -115,227 +360,547 @@ const DigitScanner = ({ markets, onClose }: TDigitScanner) => {
     });
 
     const scan = async () => {
-        const pool = markets.filter(market => market.is_open && market.symbol).slice(0, 18);
+        if (trade.running) return;
+        const seen = new Set<string>();
+        const pool = markets
+            .filter(isEligibleMarket)
+            .filter(market => {
+                if (seen.has(market.symbol)) return false;
+                seen.add(market.symbol);
+                return true;
+            })
+            .slice(0, MAX_MARKETS);
         if (!pool.length) {
-            setError('No open markets are available. Check the Deriv connection.');
+            setError('No open synthetic or derived markets are available. Check the Deriv connection.');
             return;
         }
         setLoading(true);
         setError('');
-        setLoadError('');
+        setBuilderMessage('');
         setSeries({});
         setHasScanned(false);
+        setLiveSymbols([]);
+        setScannedAt(null);
+        setSelected(null);
+        setView('scan');
         let done = 0;
         const next: Record<string, TScannedMarket> = {};
         try {
-            await mapLimit(pool, 3, async market => {
+            await mapLimit(pool, 4, async market => {
                 try {
                     const data = await fetchTicks(market.symbol, SCAN_WINDOW);
                     if (!digitsFromPrices(data.prices, data.decimals).length) return;
-                    next[market.symbol] = {
-                        name: market.name,
-                        market: market.market,
-                        submarket: market.submarket,
-                        data,
-                    };
+                    next[market.symbol] = { name: market.name, market: market.market, submarket: market.submarket, data };
                 } catch {
-                    // A market without ticks is skipped. It is never invented.
+                    // A market without real tick data is skipped. Nothing is invented.
                 } finally {
                     done += 1;
-                    setProgress(`${done} of ${pool.length} markets checked`);
+                    setProgress(`${done} of ${pool.length} markets analysed`);
                 }
             });
             setSeries(next);
             setScannedAt(Date.now());
             setHasScanned(true);
-            if (!Object.keys(next).length) setError('Deriv returned no tick data for the available markets.');
+            const initial = recommendMarket(
+                Object.entries(next).map(([symbol, entry]) =>
+                    evaluateMarket(
+                        {
+                            symbol,
+                            name: entry.name,
+                            market: entry.market,
+                            submarket: entry.submarket,
+                            digits: digitsFromPrices(entry.data.prices, entry.data.decimals),
+                            times: entry.data.times,
+                            prices: entry.data.prices,
+                        },
+                        strategy
+                    )
+                )
+            );
+            setLiveSymbols(initial.ranked.slice(0, 6).map(item => item.symbol));
+            if (!Object.keys(next).length) setError('Deriv returned no tick data for the eligible markets. No result was created.');
         } finally {
             setLoading(false);
             setProgress('');
         }
     };
 
-    const stake_value = Number(stake);
-    const duration_value = Number(duration);
-    const can_load =
-        !!best &&
-        Number.isFinite(stake_value) &&
-        stake_value > 0 &&
-        Number.isFinite(duration_value) &&
-        duration_value > 0;
+    const openConfig = (evaluation: TScannerEvaluation) => {
+        setSelected(evaluation);
+        setConfig(defaultConfigFor(evaluation));
+        setError('');
+        setBuilderMessage('');
+        setRealConfirm(false);
+        setView('config');
+    };
 
-    const loadBot = async () => {
-        if (!best || !can_load || is_loading_bot) return;
-        setLoadError('');
-        setLoadingBot(true);
+    const loadIntoBuilder = async () => {
+        if (!selected || busy_builder) return;
+        if (trade.running) {
+            setBuilderMessage('Stop the running trade session before you load the bot into Bot Builder.');
+            return;
+        }
+        setBusyBuilder(true);
+        setBuilderMessage('');
         try {
             const xml = buildDigitBotXml({
-                symbol: best.symbol,
-                market: best.market,
-                submarket: best.submarket,
-                contract_type: best.suggested_contract,
-                prediction: best.best_side === 'over' ? best.over : best.under,
-                stake: stake_value,
-                duration: duration_value,
+                symbol: selected.symbol,
+                market: selected.market,
+                submarket: selected.submarket,
+                contract_type: selected.contract_type,
+                prediction: selected.barrier,
+                stake: config?.stake ?? 1,
+                duration: config?.duration_ticks ?? 1,
                 duration_unit: 't',
                 currency,
             });
-            const name = `Digit Scanner ${best.name}`;
-            const result = await loadXmlIntoBotBuilder({
-                xml,
-                file_name: `${name}.xml`,
-                display_name: name,
-            });
+            const name = `Digit Scanner ${selected.name} ${selected.strategy_label}`;
+            const result = await loadXmlIntoBotBuilder({ xml, file_name: `${name}.xml`, display_name: name });
             if (!result.ok) {
-                setLoadError(result.error);
+                setBuilderMessage(result.error);
                 return;
             }
             dashboard?.setActiveTab(1);
             if (window.location.hash !== '#bot_builder') window.location.hash = '#bot_builder';
-            botNotification(`Loaded "${name}" in the Bot Builder. It has not started.`, undefined, {
-                type: 'success',
-                autoClose: 4000,
-            });
+            botNotification(`Loaded "${name}" in the Bot Builder. It has not started.`, undefined, { type: 'success', autoClose: 4000 });
             onClose();
         } finally {
-            setLoadingBot(false);
+            setBusyBuilder(false);
         }
     };
 
-    return (
-        <div className='ac-modal' onMouseDown={event => event.target === event.currentTarget && onClose()}>
-            <section
-                className='ac-modal__panel'
-                role='dialog'
-                aria-modal='true'
-                aria-labelledby='digit-scanner-title'
-            >
-                <header className='ac-modal__head'>
-                    <div>
-                        <h2 id='digit-scanner-title'>Digit Scanner</h2>
-                        <p>Scan real ticks, then load a bot. Loading never starts a trade.</p>
-                    </div>
-                    <button ref={close_ref} type='button' className='ac-modal__close' onClick={onClose} aria-label='Close'>
-                        ×
+    const config_validation = React.useMemo(
+        () => (config ? validateScannerConfig(config, balance, currency) : null),
+        [config, balance, currency]
+    );
+
+    const update_config = (patch: Partial<TScannerTraderConfig>) => setConfig(current => (current ? { ...current, ...patch } : current));
+
+    const startTrade = async () => {
+        if (!config || !config_validation?.ok) return;
+        setError('');
+        const started = await startScannerTrading(config, {
+            loginid,
+            currency,
+            balance,
+            is_demo,
+            is_connected: session.is_connected,
+            is_logged_in: is_authenticated,
+            real_authorized: is_demo || (real_authorized && real_confirm),
+        });
+        if (!started) setError('The trade session could not start. Read the monitor message below.');
+    };
+
+    const renderEvaluationCard = (evaluation: TScannerEvaluation, index: number, featured = false) => (
+        <article
+            key={evaluation.symbol}
+            className={`ds-market ${featured ? 'is-featured' : ''} ${evaluation.high_confidence ? 'is-high' : ''}`}
+            data-testid={`ds-market-${evaluation.symbol}`}
+        >
+            <div className='ds-market__head'>
+                <span className='ds-market__rank'>#{index + 1}</span>
+                <div>
+                    <h4>{evaluation.name}</h4>
+                    <span className='ds-muted'>
+                        {evaluation.symbol} · {evaluation.strategy_label} · {evaluation.volatility_level} volatility · data {freshnessLabel(evaluation.last_time)}
+                    </span>
+                </div>
+                <span className={`ds-badge is-${evaluation.quality}`}>{statusLabel(evaluation)}</span>
+            </div>
+            <div className='ds-market__scores'>
+                <div className='ds-score ds-score--main'>
+                    <span>Conservative confidence</span>
+                    <strong>{evaluation.confidence}%</strong>
+                    <div className='ds-meter'><i style={{ width: `${evaluation.confidence}%` }} /></div>
+                </div>
+                <div className='ds-score'><span>Empirical win rate (validation)</span><strong>{formatPercent(evaluation.out_of_sample_rate)}</strong></div>
+                <div className='ds-score'><span>Estimated probability</span><strong>{formatPercent(evaluation.estimated_probability)}</strong></div>
+                <div className='ds-score'><span>Signal strength</span><strong>{evaluation.signal_strength}/100</strong></div>
+                <div className='ds-score'><span>Validation sample</span><strong>{evaluation.validation_size} / {evaluation.sample_size}</strong></div>
+                <div className='ds-score'><span>Even-chance rate</span><strong>{formatPercent(evaluation.expected_rate)}</strong></div>
+            </div>
+            <p className='ds-market__reason'>{evaluation.reason}</p>
+            <details className='ds-market__details'>
+                <summary>Inspect supporting analysis</summary>
+                <DigitDistribution evaluation={evaluation} />
+                <p className='ds-muted'>
+                    Training window: {evaluation.train_size} ticks, win rate {formatPercent(evaluation.train_rate)}. Validation window: {evaluation.validation_size} ticks, win rate{' '}
+                    {formatPercent(evaluation.out_of_sample_rate)}. 95% confidence interval {formatPercent(evaluation.confidence_interval_lower)} –{' '}
+                    {formatPercent(evaluation.confidence_interval_upper)}. Estimated probability is shrunk toward the even-chance rate; a confidence
+                    score is not a guarantee of the next tick.
+                </p>
+            </details>
+            <div className='ds-market__actions'>
+                {evaluation.high_confidence ? (
+                    <button type='button' className='ds-btn ds-btn--primary' onClick={() => openConfig(evaluation)} data-testid='ds-set-load'>
+                        SET AND LOAD BOT
                     </button>
+                ) : (
+                    <span className='ds-muted'>Not recommended at the {SCANNER_HIGH_CONFIDENCE}% high-confidence bar.</span>
+                )}
+            </div>
+        </article>
+    );
+
+    return (
+        <div className='ds-overlay' onMouseDown={event => event.target === event.currentTarget && close()}>
+            <section className='ds-shell' role='dialog' aria-modal='true' aria-labelledby='digit-scanner-title' data-testid='scanner-pro'>
+                <header className='ds-head'>
+                    <div>
+                        <span className='ds-kicker'>DAVIES AI DIGIT SCANNER · LIVE DERIV TICK ANALYTICS</span>
+                        <h2 id='digit-scanner-title'>Find the strongest OVER / UNDER market</h2>
+                        <p>
+                            Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and a separate signal-strength score.
+                            No guaranteed wins. Loading never starts a trade.
+                        </p>
+                    </div>
+                    <div className='ds-head__right'>
+                        <span className={`ds-live ${has_scanned && live_count > 0 ? 'is-live' : ''}`}>
+                            <i aria-hidden='true' /> {has_scanned ? (loading ? 'ANALYSING' : live_count > 0 ? `LIVE · ${live_count} streams` : feed_status.toUpperCase()) : 'READY'}
+                        </span>
+                        <button ref={close_ref} type='button' className='ds-close' onClick={close} aria-label='Close scanner' disabled={locked}>
+                            ×
+                        </button>
+                    </div>
                 </header>
 
-                <div className='ac-modal__body'>
-                    <div className='ac-categories' role='group' aria-label='Digit category'>
-                        {DIGIT_CATEGORIES.map(item => (
-                            <button
-                                key={item.id}
-                                type='button'
-                                className={`ac-category ${category_id === item.id ? 'is-active' : ''}`}
-                                aria-pressed={category_id === item.id}
-                                onClick={() => setCategory(item.id)}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className='ac-toolbar'>
-                        <button type='button' className='ac-btn ac-btn--primary' onClick={scan} disabled={loading}>
-                            {loading ? 'Scanning…' : has_scanned ? 'Rescan' : 'Scan Best Market'}
-                        </button>
-                        {loading && <span className='ac-muted'>{progress}</span>}
-                        {scanned_at && !loading && (
-                            <span className='ac-muted'>Last scan: {new Date(scanned_at).toLocaleTimeString()}</span>
-                        )}
-                        {has_scanned && !loading && (
-                            <span className='ac-muted'>
-                                Live tick streams: {live_count} of {Object.keys(series).length}
-                            </span>
-                        )}
-                    </div>
-
-                    {error && <p className='ac-alert ac-alert--error'>{error}</p>}
-
-                    {has_scanned && !best && !error && (
-                        <p className='ac-alert ac-alert--warn'>
-                            No suitable market found under the current scanning criteria.
-                        </p>
-                    )}
-
-                    {best && (
-                        <div className='ac-best'>
-                            <div className='ac-best__head'>
+                <div className='ds-body'>
+                    {view === 'scan' && (
+                        <>
+                            <div className='ds-panel ds-panel--controls'>
                                 <div>
-                                    <span className='ac-muted'>Selected market</span>
-                                    <h3>{best.name}</h3>
+                                    <span className='ds-label'>1. Choose your strategy</span>
+                                    <div className='ds-strategies' role='group' aria-label='Scanner strategy'>
+                                        {SCANNER_STRATEGIES.map(item => (
+                                            <button
+                                                key={item.id}
+                                                type='button'
+                                                className={`ds-strategy ${strategy_id === item.id ? 'is-active' : ''}`}
+                                                aria-pressed={strategy_id === item.id}
+                                                onClick={() => setStrategyId(item.id)}
+                                                data-testid={`ds-strategy-${item.id}`}
+                                            >
+                                                {item.label}
+                                            </button>
+                                        ))}
+                                    </div>
+                                    <p className='ds-muted'>
+                                        Evaluating <strong>{strategy.label}</strong> · even-chance rate {formatPercent(strategy.expected_rate)} · contract {strategy.contract_type}
+                                    </p>
                                 </div>
-                                <span className={`ac-badge ac-badge--${evidenceLabel(best.evidence).toLowerCase()}`}>
-                                    {evidenceLabel(best.evidence)} · {best.evidence}/100
-                                </span>
+                                <div className='ds-scan-row'>
+                                    <button
+                                        type='button'
+                                        className='ds-scan-btn'
+                                        onClick={scan}
+                                        disabled={loading}
+                                        data-testid='ds-scan'
+                                    >
+                                        <span className='ds-scan-btn__radar' aria-hidden='true' />
+                                        {loading ? 'SCANNING MARKETS…' : has_scanned ? 'SCAN FOR BEST MARKETS AGAIN' : 'SCAN FOR BEST MARKETS'}
+                                    </button>
+                                    {loading && (
+                                        <div className='ds-progress-line'>
+                                            <span>{progress}</span>
+                                            <div className='ds-progress'><i className='is-scan' /></div>
+                                        </div>
+                                    )}
+                                    {scanned_at && !loading && (
+                                        <span className='ds-muted'>
+                                            Last scan: {new Date(scanned_at).toLocaleTimeString()} · markets analysed: {Object.keys(series).length}
+                                        </span>
+                                    )}
+                                </div>
                             </div>
-                            <p>{best.reason}</p>
-                            <div className='ac-best__meta'>
-                                <span>Category: {category.label}</span>
-                                <span>
-                                    Suggested: {best.suggested_contract === 'DIGITOVER' ? 'Over' : 'Under'}{' '}
-                                    {best.best_side === 'over' ? best.over : best.under}
-                                </span>
-                                <span>Observations: {best.sample_size}</span>
-                                <span>Data freshness: {freshnessLabel(best.last_time)}</span>
-                                <span>Over rate: {formatPercent(best.over_rate)}</span>
-                                <span>Under rate: {formatPercent(best.under_rate)}</span>
-                            </div>
-                        </div>
+
+                            {error && <p className='ds-alert ds-alert--error' role='alert'>{error}</p>}
+
+                            {has_scanned && !loading && (
+                                <>
+                                    {best ? (
+                                        <section className='ds-best' data-testid='ds-best'>
+                                            <div className='ds-best__glow' aria-hidden='true' />
+                                            <span className='ds-best__kicker'>BEST MARKET IDENTIFIED</span>
+                                            <div className='ds-best__grid'>
+                                                <div>
+                                                    <h3>{best.name}</h3>
+                                                    <p className='ds-best__sub'>
+                                                        Strategy: <strong>{strategy.label}</strong> ({best.contract_type} · {best.barrier})
+                                                    </p>
+                                                    <p className='ds-best__reason'>{best.reason}</p>
+                                                    <div className='ds-best__meta'>
+                                                        <span>Market suitability: <strong>{best.confidence}% conservative confidence</strong></span>
+                                                        <span>Signal strength: <strong>{best.signal_strength}/100</strong></span>
+                                                        <span>Historical sample: <strong>{best.sample_size} ticks ({best.validation_size} out-of-sample)</strong></span>
+                                                        <span>Empirical win rate: <strong>{formatPercent(best.out_of_sample_rate)}</strong></span>
+                                                        <span>Estimated probability: <strong>{formatPercent(best.estimated_probability)}</strong></span>
+                                                        <span>Analysis status: <strong>LIVE</strong></span>
+                                                    </div>
+                                                    <button type='button' className='ds-btn ds-btn--primary ds-btn--big' onClick={() => openConfig(best)} data-testid='ds-set-load-best'>
+                                                        SET AND LOAD BOT
+                                                    </button>
+                                                </div>
+                                                <div>
+                                                    <DigitDistribution evaluation={best} />
+                                                    <p className='ds-muted ds-center'>
+                                                        Last digits in the sample. Green digits win for {strategy.label}. Past frequency does not guarantee the next tick.
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        </section>
+                                    ) : (
+                                        <section className='ds-nohigh' data-testid='ds-no-high'>
+                                            <span className='ds-nohigh__icon' aria-hidden='true'>◎</span>
+                                            <div>
+                                                <h3>{SCANNER_NO_OPPORTUNITY_TEXT}</h3>
+                                                <p>
+                                                    No market reached the {SCANNER_HIGH_CONFIDENCE}% conservative confidence bar for {strategy.label}.
+                                                    The strongest candidate is shown first below for inspection only. The scanner did not force a recommendation.
+                                                </p>
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {top_ranked.length > 0 && (
+                                        <section className='ds-ranked'>
+                                            <div className='ds-section-head'>
+                                                <h3>{best ? 'Alternative eligible markets' : 'Strongest candidates (not recommended)'}</h3>
+                                                <span className='ds-muted'>Ranked by conservative confidence, then signal strength and sample size</span>
+                                            </div>
+                                            <div className='ds-market-grid'>
+                                                {top_ranked.map((evaluation, index) => renderEvaluationCard(evaluation, index, best?.symbol === evaluation.symbol))}
+                                            </div>
+                                        </section>
+                                    )}
+
+                                    {evaluations.length === 0 && !error && (
+                                        <p className='ds-alert ds-alert--info'>No market returned usable real tick data. Try again in a moment.</p>
+                                    )}
+                                </>
+                            )}
+
+                            {!has_scanned && !loading && !error && (
+                                <div className='ds-empty'>
+                                    <div className='ds-empty__orb' aria-hidden='true' />
+                                    <h3>Ready to scan</h3>
+                                    <p>
+                                        Choose a strategy above, then scan the eligible Deriv synthetic and derived markets. The scanner downloads real tick
+                                        history for each market, validates on a separate out-of-sample window and ranks the markets. If the evidence is not
+                                        strong, it shows <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
+                                    </p>
+                                    <p className='ds-warn'>
+                                        A statistical confidence score is not a guarantee. Trading digit contracts carries risk of loss. Martingale recovery can
+                                        lose your balance quickly. Test on a demo account first.
+                                    </p>
+                                </div>
+                            )}
+                        </>
                     )}
 
-                    <div className='ac-settings'>
-                        <h3>Bot settings</h3>
-                        <div className='ac-settings__grid'>
-                            <label className='ac-field'>
-                                <span>Stake ({currency})</span>
-                                <input
-                                    type='number'
-                                    min='0.35'
-                                    step='0.01'
-                                    value={stake}
-                                    onChange={event => setStake(event.target.value)}
-                                />
-                            </label>
-                            <label className='ac-field'>
-                                <span>Duration (ticks)</span>
-                                <input
-                                    type='number'
-                                    min='1'
-                                    max='10'
-                                    step='1'
-                                    value={duration}
-                                    onChange={event => setDuration(event.target.value)}
-                                />
-                            </label>
-                        </div>
-                        <p className='ac-note'>
-                            The generated bot uses the stake and duration above. Take profit, stop loss and martingale are
-                            not added to this simple bot. Set them in the Bot Builder before you run it. Martingale raises
-                            the stake after a loss and can lose your balance quickly.
-                        </p>
-                    </div>
+                    {view === 'config' && selected && config && (
+                        <>
+                            <div className='ds-panel ds-panel--head'>
+                                <button type='button' className='ds-btn' onClick={() => setView('scan')} disabled={locked}>
+                                    ← Back to scan
+                                </button>
+                                <div>
+                                    <span className='ds-kicker'>SET AND LOAD BOT</span>
+                                    <h3>{selected.name} · {selected.strategy_label}</h3>
+                                    <p className='ds-muted'>
+                                        The selected market and strategy are already filled in. Every value uses the active account currency{' '}
+                                        <strong>{currency}</strong>.
+                                    </p>
+                                </div>
+                            </div>
 
-                    {load_error && <p className='ac-alert ac-alert--error'>{load_error}</p>}
+                            <div className='ds-panel'>
+                                <div className='ds-account'>
+                                    <span className={`ds-pill ${!is_authenticated ? 'is-idle' : is_demo ? 'is-live' : 'is-error'}`}>
+                                        {!is_authenticated ? 'NO ACCOUNT' : is_demo ? 'DEMO ACCOUNT' : 'REAL ACCOUNT'}
+                                    </span>
+                                    <span className='ds-muted'>
+                                        {is_authenticated
+                                            ? `${loginid} · balance ${balance.toFixed(2)} ${currency} · ${session.is_connected ? 'Deriv connected' : 'Deriv disconnected'}`
+                                            : 'Sign in with Deriv to start automated trading.'}
+                                    </span>
+                                </div>
+
+                                <div className='ds-form-grid'>
+                                    <label>
+                                        Market
+                                        <input value={selected.name} readOnly />
+                                    </label>
+                                    <label>
+                                        Initial strategy
+                                        <input value={ruleLabel(config.initial)} readOnly data-testid='ds-config-initial' />
+                                    </label>
+                                    <label>
+                                        Recovery strategy
+                                        <select
+                                            value={config.recovery ? `${config.recovery.side}-${config.recovery.barrier}` : 'none'}
+                                            onChange={event => {
+                                                const value = event.target.value;
+                                                if (value === 'none') update_config({ recovery: null });
+                                                else {
+                                                    const [side, barrier] = value.split('-');
+                                                    update_config({ recovery: { side: side as TScannerRule['side'], barrier: Number(barrier) } });
+                                                }
+                                            }}
+                                            data-testid='ds-config-recovery'
+                                        >
+                                            <option value='under-7'>UNDER 7</option>
+                                            <option value='over-2'>OVER 2</option>
+                                            <option value='under-8'>UNDER 8</option>
+                                            <option value='under-6'>UNDER 6</option>
+                                            <option value='over-1'>OVER 1</option>
+                                            <option value='over-3'>OVER 3</option>
+                                            <option value='none'>No recovery rule</option>
+                                        </select>
+                                    </label>
+                                    <label>
+                                        Initial stake ({currency})
+                                        <input type='number' min='0.01' step='0.01' value={config.stake} onChange={event => update_config({ stake: Number(event.target.value) })} data-testid='ds-config-stake' />
+                                    </label>
+                                    <label>
+                                        Take profit ({currency})
+                                        <input type='number' min='0' step='0.01' value={config.take_profit} onChange={event => update_config({ take_profit: Number(event.target.value) })} data-testid='ds-config-tp' />
+                                    </label>
+                                    <label>
+                                        Stop loss ({currency})
+                                        <input type='number' min='0' step='0.01' value={config.stop_loss} onChange={event => update_config({ stop_loss: Number(event.target.value) })} data-testid='ds-config-sl' />
+                                    </label>
+                                    <label>
+                                        Martingale multiplier
+                                        <input type='number' min='1.01' max='3' step='0.01' value={config.martingale_multiplier} onChange={event => update_config({ martingale_multiplier: Number(event.target.value) })} data-testid='ds-config-multiplier' />
+                                    </label>
+                                    <label>
+                                        Maximum recovery steps
+                                        <input type='number' min='1' max='10' step='1' value={config.max_recovery_steps} onChange={event => update_config({ max_recovery_steps: Number(event.target.value) })} data-testid='ds-config-recovery-steps' />
+                                    </label>
+                                    <label>
+                                        Recovery starts after N losses
+                                        <input type='number' min='1' max='20' step='1' value={config.recovery_after_losses} onChange={event => update_config({ recovery_after_losses: Number(event.target.value) })} />
+                                    </label>
+                                    <label>
+                                        Maximum consecutive losses
+                                        <input type='number' min='1' max='50' step='1' value={config.max_consecutive_losses} onChange={event => update_config({ max_consecutive_losses: Number(event.target.value) })} data-testid='ds-config-max-losses' />
+                                    </label>
+                                    <label>
+                                        Contract duration (ticks)
+                                        <input type='number' min='1' max='10' step='1' value={config.duration_ticks} onChange={event => update_config({ duration_ticks: Number(event.target.value) })} data-testid='ds-config-duration' />
+                                    </label>
+                                    <label>
+                                        Execution speed
+                                        <select value={config.execution_speed} onChange={event => update_config({ execution_speed: event.target.value as TScannerSpeed })} data-testid='ds-config-speed'>
+                                            <option value='fast'>FAST — earliest valid purchase after a tick</option>
+                                            <option value='balanced'>BALANCED — validation and reliability</option>
+                                            <option value='conservative'>CONSERVATIVE — extra validation before purchase</option>
+                                        </select>
+                                    </label>
+                                    <label>
+                                        Maximum stake ({currency})
+                                        <input type='number' min='0.01' step='0.01' value={config.max_stake} onChange={event => update_config({ max_stake: Number(event.target.value) })} data-testid='ds-config-max-stake' />
+                                    </label>
+                                    <label>
+                                        Maximum total exposure ({currency})
+                                        <input type='number' min='0.01' step='0.01' value={config.max_total_exposure} onChange={event => update_config({ max_total_exposure: Number(event.target.value) })} data-testid='ds-config-exposure' />
+                                    </label>
+                                    <label>
+                                        Trading session limit (minutes)
+                                        <input type='number' min='1' max='1440' step='1' value={config.session_minutes} onChange={event => update_config({ session_minutes: Number(event.target.value) })} />
+                                    </label>
+                                    <label>
+                                        Maximum trades in the session
+                                        <input type='number' min='1' max='200' step='1' value={config.max_trades} onChange={event => update_config({ max_trades: Number(event.target.value) })} />
+                                    </label>
+                                </div>
+
+                                <p className='ds-warn'>
+                                    WARNING: Martingale recovery raises the stake after a loss. A long losing streak can lose your balance quickly. No bot can
+                                    promise profits or winning trades. The bot stops at your take profit, stop loss, maximum consecutive losses, recovery limit,
+                                    exposure limit, session limit or when you press STOP TRADE.
+                                </p>
+
+                                {is_authenticated && !is_demo && (
+                                    <label className='ds-real-confirm'>
+                                        <input type='checkbox' checked={real_authorized} onChange={event => setRealAuthorized(loginid, event.target.checked)} />
+                                        <span>Step 1: authorize REAL-money trading on {loginid} for this browser session.</span>
+                                    </label>
+                                )}
+                                {is_authenticated && !is_demo && (
+                                    <label className='ds-real-confirm is-danger'>
+                                        <input type='checkbox' checked={real_confirm} onChange={event => setRealConfirm(event.target.checked)} />
+                                        <span>
+                                            Step 2: I confirm I want automated REAL-account trading with {currency} stakes. I understand real losses are possible.
+                                        </span>
+                                    </label>
+                                )}
+
+                                {config_validation && !config_validation.ok && (
+                                    <div className='ds-alert ds-alert--error' role='alert'>
+                                        <strong>Check the configuration:</strong>
+                                        <ul>
+                                            {config_validation.errors.map(item => (
+                                                <li key={item}>{item}</li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                )}
+                                {error && <p className='ds-alert ds-alert--error' role='alert'>{error}</p>}
+                                {builder_message && <p className='ds-alert ds-alert--error'>{builder_message}</p>}
+
+                                <div className='ds-actions'>
+                                    <button
+                                        type='button'
+                                        className='ds-btn ds-btn--primary ds-btn--big'
+                                        onClick={startTrade}
+                                        disabled={trade.running || !is_authenticated || !config_validation?.ok || (!is_demo && (!real_authorized || !real_confirm))}
+                                        data-testid='ds-start-trade'
+                                    >
+                                        {trade.running ? 'TRADE SESSION RUNNING' : 'START TRADE'}
+                                    </button>
+                                    <button type='button' className='ds-btn' onClick={loadIntoBuilder} disabled={busy_builder || trade.running} data-testid='ds-load-builder'>
+                                        {busy_builder ? 'Loading…' : 'Load initial bot in Bot Builder instead'}
+                                    </button>
+                                    {!is_authenticated && <span className='ds-muted'>Sign in with Deriv to enable START TRADE.</span>}
+                                </div>
+                                <p className='ds-muted'>
+                                    The trader enters on the next real tick from the live market subscription. After the configured number of losses it
+                                    switches to the recovery rule and increases the stake. Loading into Bot Builder uses the initial rule only.
+                                </p>
+                            </div>
+
+                            <ScannerMonitor />
+
+                            {!trade.running && trade.config && (
+                                <div className='ds-actions'>
+                                    <button
+                                        type='button'
+                                        className='ds-btn'
+                                        onClick={() => {
+                                            resetScannerTrading();
+                                            setView('scan');
+                                        }}
+                                    >
+                                        Return to scan results
+                                    </button>
+                                </div>
+                            )}
+                        </>
+                    )}
                 </div>
 
-                <footer className='ac-modal__foot'>
-                    <button type='button' className='ac-btn' onClick={onClose}>
+                <footer className='ds-foot'>
+                    <span className='ds-muted'>
+                        Real Deriv market data · Statistical analysis only · Not financial advice · Demo testing recommended first
+                    </span>
+                    <button type='button' className='ds-btn' onClick={close} disabled={locked}>
                         Close
-                    </button>
-                    <button
-                        type='button'
-                        className='ac-btn ac-btn--primary'
-                        onClick={loadBot}
-                        disabled={!can_load || is_loading_bot}
-                        title={can_load ? 'Load the bot in the Bot Builder' : 'Scan a market first'}
-                    >
-                        {is_loading_bot ? 'Loading…' : 'Load Bot and Trade'}
                     </button>
                 </footer>
             </section>
         </div>
     );
-};
+});
 
 export default DigitScanner;

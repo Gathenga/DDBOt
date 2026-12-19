@@ -44,6 +44,16 @@ export type TDirectTradeSummary = {
     reason: string;
 };
 
+export type TDirectTradeDiagnostics = {
+    signal_detected_at: number | null;
+    proposal_requested_at: number | null;
+    proposal_received_at: number | null;
+    purchase_requested_at: number | null;
+    purchase_confirmed_at: number | null;
+    total_latency_ms: number | null;
+    mode: 'fast' | 'balanced' | 'conservative';
+};
+
 export type TDirectTradeState = {
     running: boolean;
     phase: TDirectTradePhase;
@@ -60,6 +70,7 @@ export type TDirectTradeState = {
     active_contract_id: number | null;
     records: TDirectTradeRecord[];
     summary: TDirectTradeSummary | null;
+    diagnostics: TDirectTradeDiagnostics | null;
 };
 
 export type TSignalTradeStoreState = {
@@ -96,6 +107,7 @@ const emptyTrade = (): TDirectTradeState => ({
     active_contract_id: null,
     records: [],
     summary: null,
+    diagnostics: null,
 });
 
 const readSettings = (): TSignalTradeSettings => {
@@ -109,6 +121,10 @@ const readSettings = (): TSignalTradeSettings => {
             stake: typeof parsed.stake === 'string' ? parsed.stake : DEFAULT_SIGNAL_TRADE_SETTINGS.stake,
             take_profit: typeof parsed.take_profit === 'string' ? parsed.take_profit : DEFAULT_SIGNAL_TRADE_SETTINGS.take_profit,
             stop_loss: typeof parsed.stop_loss === 'string' ? parsed.stop_loss : DEFAULT_SIGNAL_TRADE_SETTINGS.stop_loss,
+            execution_speed:
+                parsed.execution_speed === 'fast' || parsed.execution_speed === 'conservative'
+                    ? parsed.execution_speed
+                    : 'balanced',
             martingale_enabled: parsed.martingale_enabled === true,
             martingale_multiplier:
                 typeof parsed.martingale_multiplier === 'string'
@@ -253,6 +269,7 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
         active_contract_id: null,
         records: [] as TDirectTradeRecord[],
         summary: null as TDirectTradeSummary | null,
+        diagnostics: null as TDirectTradeDiagnostics | null,
         status_text: '',
     };
 
@@ -355,12 +372,27 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
                 break;
             }
 
-            updateTrade({ phase: 'executing', status_text: 'Revalidating the signal with fresh Deriv ticks…' });
-            const revalidated = await revalidateBeforeExecution(signal);
-            if (!revalidated.ok) {
-                failure_message = revalidated.reason;
-                stop_reason = revalidated.reason;
-                break;
+            const mode = config.execution_speed;
+            const signal_detected_at = Date.now();
+            // FAST skips repeated revalidation after the first validated entry to cut delay.
+            // BALANCED revalidates every trade. CONSERVATIVE requires two fresh validations.
+            if (trades === 0 || mode !== 'fast') {
+                updateTrade({ phase: 'executing', status_text: 'Revalidating the signal with fresh Deriv ticks…' });
+                const revalidated = await revalidateBeforeExecution(signal);
+                if (!revalidated.ok) {
+                    failure_message = revalidated.reason;
+                    stop_reason = revalidated.reason;
+                    break;
+                }
+            }
+            if (mode === 'conservative') {
+                await new Promise(resolve => setTimeout(resolve, 250));
+                const second_check = await revalidateBeforeExecution(signal);
+                if (!second_check.ok) {
+                    failure_message = second_check.reason;
+                    stop_reason = second_check.reason;
+                    break;
+                }
             }
             if (stop_ref.current) break;
 
@@ -382,11 +414,23 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
                 break;
             }
 
-            updateTrade({ status_text: 'Requesting the live Deriv quote…' });
+            const diagnostics: TDirectTradeDiagnostics = {
+                signal_detected_at,
+                proposal_requested_at: null,
+                proposal_received_at: null,
+                purchase_requested_at: null,
+                purchase_confirmed_at: null,
+                total_latency_ms: null,
+                mode,
+            };
+            updateTrade({ status_text: 'Requesting the live Deriv quote…', diagnostics: { ...diagnostics } });
+            diagnostics.proposal_requested_at = Date.now();
             const quote = await requestProposal(
                 { ...instrument_base, stake: String(current_stake) },
                 ctx.currency
             );
+            diagnostics.proposal_received_at = Date.now();
+            updateTrade({ diagnostics: { ...diagnostics } });
             if (!quote.ok) {
                 failure_message = `Deriv rejected the quote: ${quote.error}`;
                 stop_reason = failure_message;
@@ -396,7 +440,9 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
 
             updateTrade({
                 status_text: `Submitting the ${ctx.is_demo ? 'DEMO' : 'REAL'} purchase to Deriv…`,
+                diagnostics: { ...diagnostics },
             });
+            diagnostics.purchase_requested_at = Date.now();
             const bought = await buyProposal(quote.proposal, {
                 account: ctx.loginid,
                 currency: ctx.currency,
@@ -404,6 +450,9 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
                 symbol: signal.symbol,
                 contract_type: signal.contract_type,
             });
+            diagnostics.purchase_confirmed_at = Date.now();
+            diagnostics.total_latency_ms = diagnostics.purchase_confirmed_at - signal_detected_at;
+            updateTrade({ diagnostics: { ...diagnostics } });
             if (!bought.ok) {
                 failure_message = `Deriv rejected the purchase: ${bought.error}`;
                 stop_reason = failure_message;
