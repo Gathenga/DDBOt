@@ -1,5 +1,6 @@
 /* eslint-disable no-promise-executor-return */
 import debounce from 'lodash.debounce';
+import { processIncomingTick } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { getLast } from '../../../utils/binary-utils';
 import { observer as globalObserver } from '../../../utils/observer';
@@ -9,29 +10,43 @@ import { expectPositiveInteger } from '../utils/sanitize';
 import * as constants from './state/constants';
 
 let tickListenerKey;
+let tickListenerSymbol;
 
 export default Engine =>
     class Ticks extends Engine {
         async watchTicks(symbol) {
             if (symbol && this.symbol !== symbol) {
-                this.symbol = symbol;
                 const { ticksService } = this.$scope;
 
-                await ticksService.stopMonitor({
-                    symbol,
-                    key: tickListenerKey,
-                });
+                // Stop the listener on the previous symbol too. Passing the new
+                // symbol here would leave the old listener in place and duplicate
+                // ticks after a market change or reconnect.
+                if (tickListenerSymbol) {
+                    await ticksService.stopMonitor({
+                        symbol: tickListenerSymbol,
+                        key: tickListenerKey,
+                    });
+                }
+                this.symbol = symbol;
                 const callback = ticks => {
+                    const lastTick = ticks.slice(-1)[0];
+                    if (!lastTick) return;
+                    const epoch = Number(lastTick.epoch);
+                    // The execution gate de-duplicates ticks, applies the SLOW /
+                    // FAST / SUPER sequence, and queues SUPER ticks safely while
+                    // a purchase is still pending.
+                    const decision = processIncomingTick(epoch, Date.now());
+                    if (!decision.unique) return;
                     if (this.is_proposal_subscription_required) {
                         this.checkProposalReady();
                     }
-                    const lastTick = ticks.slice(-1)[0];
-                    const { epoch } = lastTick;
+                    if (!decision.accepted) return;
                     this.store.dispatch({ type: constants.NEW_TICK, payload: epoch });
                 };
 
                 const key = await ticksService.monitor({ symbol, callback });
                 tickListenerKey = key;
+                tickListenerSymbol = symbol;
             }
         }
 

@@ -1,3 +1,4 @@
+import { beginExecutionSession, endExecutionSession, getExecutionMode } from '@/utils/execution-mode';
 import { save_types } from '../constants';
 import { config } from '../constants/config';
 import { api_base } from '../services/api/api-base';
@@ -266,6 +267,9 @@ class DBot {
 
             this.is_bot_running = true;
 
+            // Reset the tick gate for each real run. FAST starts by skipping the
+            // first tick; SUPER clears its controlled queue.
+            beginExecutionSession();
             api_base.setIsRunning(true);
             this.interpreter.run(code).catch(error => {
                 globalObserver.emit('Error', error);
@@ -335,7 +339,7 @@ class DBot {
                 BinaryBotPrivateTickAnalysis();
                 BinaryBotPrivateRun(BinaryBotPrivateStart);
                 if (!BinaryBotPrivateHasCalledTradeOptions) {
-                    sleep(1);
+                    ${getExecutionMode() === 'super' ? 'sleep(0.01);' : 'sleep(1);'}
                     continue;
                 }
                 while (watch('before')) {
@@ -362,6 +366,9 @@ class DBot {
     async stopBot() {
         if (api_base.is_stopping) return;
 
+        // Stop immediately blocks new purchases, clears SUPER's queue and
+        // prevents any later tick from starting a trade.
+        endExecutionSession();
         api_base.setIsRunning(false);
 
         await this.interpreter.stop();
@@ -376,6 +383,7 @@ class DBot {
      * Immediately instructs the interpreter to terminate the WS connection and bot.
      */
     async terminateBot() {
+        endExecutionSession();
         if (this.interpreter) {
             await this.interpreter.terminateSession();
             this.interpreter = null;

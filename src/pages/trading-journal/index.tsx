@@ -1,9 +1,8 @@
 import React from 'react';
 import { localize } from '@deriv-com/translations';
 import '@/pages/trading-tools/trading-tools.scss';
-import { formatMoney } from '@/pages/trading-tools/trading-tools-utils';
 import { AccountStrip, Alert, ConfirmDialog, StatusPill } from '@/pages/trading-tools/components/trade-controls';
-import DisplayAmount from '@/components/display-amount/display-amount';
+import { useDisplayMoney } from '@/utils/display-currency';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import {
     BALANCE_SOURCE_LABELS,
@@ -64,6 +63,10 @@ const SOURCE_FILTERS = [
 ];
 
 const TradingJournal = () => {
+    const display_money = useDisplayMoney();
+    // Every journal total and row uses the same shared display conversion.
+    const formatMoney = (value: number | null | undefined, currency = 'USD') =>
+        value === null || value === undefined ? '—' : display_money.formatInDisplay(value, currency);
     const session = useTradingSession();
     const { is_logged_in, is_connected, balance, currency, loginid, connection } = session;
     const account = getJournalScope(loginid);
@@ -430,7 +433,6 @@ const TradingJournal = () => {
                                         <dt>{localize('Realised profit or loss')}</dt>
                                         <dd className={active_summary.realised_pl >= 0 ? 'is-up' : 'is-down'}>
                                             {formatMoney(active_summary.realised_pl, journal_currency)}
-                                            <DisplayAmount amount={active_summary.realised_pl} currency={journal_currency} />
                                         </dd>
                                     </div>
                                     <div>
@@ -504,7 +506,6 @@ const TradingJournal = () => {
                                 <dt>{localize('Realised profit or loss')}</dt>
                                 <dd className={metrics.realised_pl >= 0 ? 'is-up' : 'is-down'}>
                                     {formatMoney(metrics.realised_pl, journal_currency)}
-                                    <DisplayAmount amount={metrics.realised_pl} currency={journal_currency} />
                                 </dd>
                             </div>
                             <div>
@@ -515,36 +516,24 @@ const TradingJournal = () => {
                                 <dt>{localize('Average win')}</dt>
                                 <dd>
                                     {metrics.average_win === null ? '—' : formatMoney(metrics.average_win, journal_currency)}
-                                    {metrics.average_win !== null && (
-                                        <DisplayAmount amount={metrics.average_win} currency={journal_currency} />
-                                    )}
                                 </dd>
                             </div>
                             <div>
                                 <dt>{localize('Average loss')}</dt>
                                 <dd>
                                     {metrics.average_loss === null ? '—' : formatMoney(metrics.average_loss, journal_currency)}
-                                    {metrics.average_loss !== null && (
-                                        <DisplayAmount amount={metrics.average_loss} currency={journal_currency} />
-                                    )}
                                 </dd>
                             </div>
                             <div>
                                 <dt>{localize('Largest win')}</dt>
                                 <dd>
                                     {metrics.largest_win === null ? '—' : formatMoney(metrics.largest_win, journal_currency)}
-                                    {metrics.largest_win !== null && (
-                                        <DisplayAmount amount={metrics.largest_win} currency={journal_currency} />
-                                    )}
                                 </dd>
                             </div>
                             <div>
                                 <dt>{localize('Largest loss')}</dt>
                                 <dd>
                                     {metrics.largest_loss === null ? '—' : formatMoney(metrics.largest_loss, journal_currency)}
-                                    {metrics.largest_loss !== null && (
-                                        <DisplayAmount amount={metrics.largest_loss} currency={journal_currency} />
-                                    )}
                                 </dd>
                             </div>
                         </dl>

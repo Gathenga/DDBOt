@@ -19,7 +19,7 @@ import {
     getScannerStrategy,
     recommendMarket,
     SCANNER_LIMITED_SAMPLE,
-    SCANNER_NO_OPPORTUNITY_TEXT,
+    SCANNER_SELECTION_NOTE,
     SCANNER_STRATEGIES,
     type TScannerEvaluation,
 } from './scanner-engine';
@@ -92,7 +92,7 @@ const defaultConfigFor = (evaluation: TScannerEvaluation): TScannerTraderConfig 
     max_recovery_steps: 3,
     max_consecutive_losses: 3,
     duration_ticks: 1,
-    execution_speed: 'balanced',
+    execution_speed: 'slow',
     max_stake: 20,
     max_total_exposure: 100,
     session_minutes: 60,
@@ -105,7 +105,7 @@ const statusLabel = (evaluation: TScannerEvaluation): string => {
     if (evaluation.quality === 'high_confidence') return 'HIGH CONFIDENCE';
     if (evaluation.quality === 'moderate') return 'SUPPORTED EDGE';
     if (evaluation.quality === 'weak') return 'LIMITED EVIDENCE';
-    if (evaluation.quality === 'no_edge') return 'NO EDGE';
+    if (evaluation.quality === 'no_edge') return 'BELOW EVEN-CHANCE';
     return 'INSUFFICIENT DATA';
 };
 
@@ -468,7 +468,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
 
     const recommendation = React.useMemo(() => recommendMarket(evaluations), [evaluations]);
     const best = recommendation.best;
-    const top_ranked = recommendation.ranked.slice(0, 10);
+    const ranked_candidates = recommendation.ranked;
 
     const { live_count, status: feed_status } = useLiveTickFeed(
         live_symbols,
@@ -710,7 +710,11 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         SET AND LOAD BOT
                     </button>
                 ) : (
-                    <span className='ds-muted'>No statistically supported edge in this scan. Not recommended.</span>
+                    <span className='ds-muted'>
+                        {evaluation.fresh
+                            ? 'Not enough live tick data yet. More ticks are needed before this market can be loaded.'
+                            : 'The tick feed is stale. Wait for fresh live ticks before loading this market.'}
+                    </span>
                 )}
             </div>
         </article>
@@ -731,8 +735,9 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         <h2 id='digit-scanner-title'>Find the strongest OVER / UNDER market</h2>
                         <p>
                             Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and
-                            a separate signal-strength score. The strongest statistically supported market is shown even
-                            below 90% confidence. No guaranteed wins. Loading never starts a trade.
+                            a separate signal-strength score. Every market with enough fresh live ticks is ranked and
+                            can be selected, whatever its confidence or signal strength. No guaranteed wins. Loading
+                            never starts a trade.
                         </p>
                     </div>
                     <div className='ds-head__right'>
@@ -830,7 +835,7 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {best ? (
                                         <section className='ds-best' data-testid='ds-best'>
                                             <div className='ds-best__glow' aria-hidden='true' />
-                                            <span className='ds-best__kicker'>STRONGEST AVAILABLE OPPORTUNITY</span>
+                                            <span className='ds-best__kicker'>TOP RANKED MARKET</span>
                                             <div className='ds-best__grid'>
                                                 <div>
                                                     <h3>{best.name}</h3>
@@ -871,18 +876,19 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                                         </span>
                                                     </div>
                                                     {!best.high_confidence && (
-                                                        <p className='ds-warn' data-testid='ds-below-90-note'>
-                                                            This is the strongest available opportunity, but its
-                                                            conservative confidence is below 90%.
+                                                        <p className='ds-stat-notice' data-testid='ds-below-90-note'>
+                                                            Statistical notice: conservative confidence is below 90%.
                                                             {limitedEvidence(best)
                                                                 ? ` The sample is small (${best.sample_size} ticks), so the evidence is limited.`
-                                                                : ' Treat it with caution. It is not a guarantee.'}
+                                                                : ' Treat it with caution. It is not a guarantee.'}{' '}
+                                                            This notice does not block selection or loading.
                                                         </p>
                                                     )}
                                                     {best.high_confidence && limitedEvidence(best) && (
-                                                        <p className='ds-warn'>
-                                                            The confidence is high, but the sample is small (
-                                                            {best.sample_size} ticks). The evidence is limited.
+                                                        <p className='ds-stat-notice'>
+                                                            Statistical notice: the confidence is high, but the sample is small (
+                                                            {best.sample_size} ticks). The evidence is limited. This
+                                                            notice does not block selection or loading.
                                                         </p>
                                                     )}
                                                     <button
@@ -904,38 +910,22 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                             </div>
                                         </section>
                                     ) : (
-                                        <section className='ds-nohigh' data-testid='ds-no-high'>
-                                            <span className='ds-nohigh__icon' aria-hidden='true'>
-                                                ◎
-                                            </span>
-                                            <div>
-                                                <h3>{SCANNER_NO_OPPORTUNITY_TEXT}</h3>
-                                                <p>
-                                                    No eligible market showed a statistically supported edge for{' '}
-                                                    {strategy.label} in this scan. Markets with too little live tick
-                                                    data, stale ticks, or no Deriv {strategy.contract_type} support are
-                                                    excluded. The ranked candidates are shown below for inspection only.
-                                                    The scanner did not force a recommendation.
-                                                </p>
-                                            </div>
-                                        </section>
+                                        <p className='ds-stat-notice' data-testid='ds-no-high'>
+                                            Statistical notice: no market has enough fresh live tick data yet for{' '}
+                                            {strategy.label}. Markets without enough live ticks, with stale feeds, or
+                                            without Deriv {strategy.contract_type} support cannot be scored. The
+                                            ranked list below shows every market that was analysed.
+                                        </p>
                                     )}
 
-                                    {top_ranked.length > 0 && (
+                                    {ranked_candidates.length > 0 && (
                                         <section className='ds-ranked'>
                                             <div className='ds-section-head'>
-                                                <h3>
-                                                    {best
-                                                        ? 'Market ranking (strongest first)'
-                                                        : 'Ranked candidates (not recommended)'}
-                                                </h3>
-                                                <span className='ds-muted'>
-                                                    Ranked by conservative confidence, then signal strength and sample
-                                                    size. Inspect any market below.
-                                                </span>
+                                                <h3>Market ranking (strongest first)</h3>
+                                                <span className='ds-muted'>{SCANNER_SELECTION_NOTE}</span>
                                             </div>
                                             <div className='ds-market-grid'>
-                                                {top_ranked.map((evaluation, index) =>
+                                                {ranked_candidates.map((evaluation, index) =>
                                                     renderEvaluationCard(
                                                         evaluation,
                                                         index,
@@ -961,9 +951,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     <p>
                                         Choose a strategy above, then scan the eligible Deriv synthetic and derived
                                         markets. The scanner downloads real tick history for each market, validates on a
-                                        separate out-of-sample window and ranks the markets. It shows the strongest
-                                        statistically supported opportunity even below 90% confidence. If none exists,
-                                        it shows <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
+                                        separate out-of-sample window and ranks the markets.                                         It ranks every market with enough fresh live ticks, whatever its confidence
+                                        or signal strength. Any ranked candidate can be selected and loaded.
                                     </p>
                                     <p className='ds-warn'>
                                         A statistical confidence score is not a guarantee. Trading digit contracts
@@ -1172,11 +1161,9 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                             }
                                             data-testid='ds-config-speed'
                                         >
-                                            <option value='fast'>FAST — earliest valid purchase after a tick</option>
-                                            <option value='balanced'>BALANCED — validation and reliability</option>
-                                            <option value='conservative'>
-                                                CONSERVATIVE — extra validation before purchase
-                                            </option>
+                                            <option value='slow'>SLOW — normal execution, every unique tick</option>
+                                            <option value='fast'>FAST — skip one tick, capture the next</option>
+                                            <option value='super'>SUPER — every unique tick, minimum delay</option>
                                         </select>
                                     </label>
                                     <label>

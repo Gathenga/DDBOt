@@ -1,7 +1,9 @@
 import React from 'react';
 import classNames from 'classnames';
 import { observer } from 'mobx-react-lite';
+import ConvertedAmount from '@/components/display-amount/converted-amount';
 import Text from '@/components/shared_ui/text';
+import { useDisplayMoney } from '@/utils/display-currency';
 import { getContractTypeDisplay } from '@/constants/contract';
 import { useStore } from '@/hooks/useStore';
 import { localize } from '@deriv-com/translations';
@@ -13,6 +15,9 @@ import { TSummaryCardProps } from './summary-card.types';
 
 const SummaryCard = observer(({ contract_info, is_contract_loading, is_bot_running }: TSummaryCardProps) => {
     const { summary_card, run_panel, ui, common } = useStore();
+    const { display_currency } = useDisplayMoney();
+    const contract_currency = String(contract_info?.currency || '').toUpperCase();
+    const show_converted = !!contract_currency && display_currency !== contract_currency;
     const { is_contract_completed, is_contract_inactive, is_multiplier, is_accumulator, setIsBotRunning } =
         summary_card;
     const { onClickSell, is_sell_requested, contract_stage } = run_panel;
@@ -104,6 +109,26 @@ const SummaryCard = observer(({ contract_info, is_contract_loading, is_bot_runni
                         {contract_el}
                     </div>
                 </ContractCard>
+            )}
+            {!is_contract_loading && contract_info && !is_bot_running && show_converted && (
+                <div className='summary-card__display-amounts' data-testid='dt_summary_display_amounts'>
+                    <span>
+                        Stake{' '}
+                        <ConvertedAmount amount={Number(contract_info.buy_price)} currency={contract_currency} />
+                    </span>
+                    <span>
+                        Payout <ConvertedAmount amount={Number(contract_info.payout)} currency={contract_currency} />
+                    </span>
+                    <span>
+                        P/L{' '}
+                        <ConvertedAmount
+                            amount={Number(contract_info.profit) || 0}
+                            currency={contract_currency}
+                            signed
+                        />
+                    </span>
+                    <small>Converted for display only. Deriv trades in {contract_currency}.</small>
+                </div>
             )}
             {!is_contract_loading && !contract_info && !is_bot_running && (
                 <Text as='p' align='center' lineHeight='s' size='xs'>

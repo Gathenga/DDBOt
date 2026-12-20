@@ -15,7 +15,7 @@ const baseConfig = (overrides: Partial<TScannerTraderConfig> = {}): TScannerTrad
     max_recovery_steps: 3,
     max_consecutive_losses: 3,
     duration_ticks: 1,
-    execution_speed: 'balanced',
+    execution_speed: 'slow',
     max_stake: 20,
     max_total_exposure: 100,
     session_minutes: 60,

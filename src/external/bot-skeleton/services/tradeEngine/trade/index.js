@@ -1,6 +1,6 @@
 import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
-import { beginExecutionTiming } from '@/utils/execution-mode';
+import { beginExecutionTiming, markExecutionTickProcessed, takeQueuedSignal } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { createError } from '../../../utils/error';
 import { observer as globalObserver } from '../../../utils/observer';
@@ -43,14 +43,49 @@ const watchScope = ({ store, stopScope, passScope, passFlag }) => {
     if (store.getState().scope === stopScope) {
         return Promise.resolve(false);
     }
+
+    // SUPER keeps eligible ticks that arrived during an outstanding purchase in
+    // a controlled queue. Release them one at a time when the strategy is ready
+    // to evaluate the next signal, so no eligible signal is silently lost.
+    let queued_pending = null;
+    if (passScope === constants.BEFORE_PURCHASE) {
+        const current_state = store.getState();
+        const queued_signal = takeQueuedSignal();
+        if (queued_signal) {
+            if (current_state.scope === passScope && current_state[passFlag]) {
+                markExecutionTickProcessed(queued_signal.epoch, Date.now(), queued_signal.received_at);
+                return Promise.resolve(true);
+            }
+            // The queued tick arrived earlier, so the store's newTick value does
+            // not change. Resolve when proposals become ready even without a
+            // newer tick event.
+            queued_pending = queued_signal;
+        }
+    }
+
     return new Promise(resolve => {
         const unsubscribe = store.subscribe(() => {
             const newState = store.getState();
+
+            if (queued_pending) {
+                if (newState.scope === passScope && newState[passFlag]) {
+                    markExecutionTickProcessed(queued_pending.epoch, Date.now(), queued_pending.received_at);
+                    unsubscribe();
+                    resolve(true);
+                } else if (newState.scope === stopScope) {
+                    unsubscribe();
+                    resolve(false);
+                }
+                return;
+            }
 
             if (newState.newTick === prevTick) return;
             prevTick = newState.newTick;
 
             if (newState.scope === passScope && newState[passFlag]) {
+                if (passScope === constants.BEFORE_PURCHASE) {
+                    markExecutionTickProcessed(newState.newTick, Date.now());
+                }
                 unsubscribe();
                 resolve(true);
             }

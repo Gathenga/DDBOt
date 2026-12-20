@@ -7,7 +7,7 @@ import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observab
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
 import { formatDisplayAmount, formatNativeAmount, useDisplayMoney } from '@/utils/display-currency';
-import { TExecutionMode, useExecutionTiming } from '@/utils/execution-mode';
+import { EXECUTION_MODES, TExecutionMode, useExecutionTiming } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { getBotBlockly } from './blockly-access';
 import './execution-panel.scss';
@@ -50,10 +50,17 @@ const STATE_META: Record<TPanelState, { label: string; tone: string; hint: strin
 const formatMs = (value: number | null | undefined): string =>
     value === null || value === undefined ? '—' : `${Math.round(value)} ms`;
 
+const MODE_LABEL: Record<TExecutionMode, string> = { slow: 'SLOW', fast: 'FAST', super: 'SUPER' };
+const MODE_HINT: Record<TExecutionMode, string> = {
+    slow: 'SLOW: normal execution. Every unique tick is evaluated with normal retry waits.',
+    fast: 'FAST: skip one tick, capture the next, evaluate and trade. Then repeat.',
+    super: 'SUPER: evaluate every unique tick and queue eligible ticks safely while a purchase is pending.',
+};
+
 const ExecutionPanel = observer(() => {
     const { client, dashboard, run_panel, transactions } = useStore();
     const { connectionStatus } = useApiBase();
-    const { mode, setMode, timing, history } = useExecutionTiming();
+    const { mode, setMode, timing, history, stats: exec_stats } = useExecutionTiming();
     const { display_currency, convert } = useDisplayMoney();
     const native_currency = String(client?.currency || 'USD').toUpperCase();
     const showMoney = (value: number, signed = false) => {
@@ -179,7 +186,7 @@ const ExecutionPanel = observer(() => {
                         </div>
                         <div>
                             <span>Execution mode</span>
-                            <strong data-testid='dt_execution_mode_label'>{mode === 'fast' ? 'FAST' : 'SLOW'}</strong>
+                            <strong data-testid='dt_execution_mode_label'>{MODE_LABEL[mode]}</strong>
                         </div>
                         <div>
                             <span>Last contract</span>
@@ -240,18 +247,26 @@ const ExecutionPanel = observer(() => {
                         </div>
                         <div className='exec-panel__timing-grid'>
                             <div>
-                                <span>Signal detected</span>
+                                <span>Tick received</span>
                                 <strong>
-                                    {timing?.signal_detected_at
-                                        ? new Date(timing.signal_detected_at).toLocaleTimeString()
+                                    {timing?.tick_received_at
+                                        ? new Date(timing.tick_received_at).toLocaleTimeString()
                                         : '—'}
                                 </strong>
                             </div>
                             <div>
-                                <span>Proposal sent</span>
+                                <span>Tick processed</span>
                                 <strong>
-                                    {timing?.proposal_requested_at && timing.signal_detected_at
-                                        ? `+${formatMs(timing.proposal_requested_at - timing.signal_detected_at)}`
+                                    {timing?.tick_processed_at && timing.tick_received_at
+                                        ? `+${formatMs(timing.tick_processed_at - timing.tick_received_at)}`
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Proposal requested</span>
+                                <strong>
+                                    {timing?.proposal_requested_at && timing.tick_received_at
+                                        ? `+${formatMs(timing.proposal_requested_at - timing.tick_received_at)}`
                                         : '—'}
                                 </strong>
                             </div>
@@ -264,31 +279,39 @@ const ExecutionPanel = observer(() => {
                                 </strong>
                             </div>
                             <div>
-                                <span>Purchase sent</span>
+                                <span>Purchase requested</span>
                                 <strong>
-                                    {timing?.purchase_requested_at && timing.signal_detected_at
-                                        ? `+${formatMs(timing.purchase_requested_at - timing.signal_detected_at)}`
+                                    {timing?.purchase_requested_at && timing.tick_received_at
+                                        ? `+${formatMs(timing.purchase_requested_at - timing.tick_received_at)}`
                                         : '—'}
                                 </strong>
                             </div>
                             <div>
                                 <span>Purchase confirmed</span>
                                 <strong>
-                                    {timing?.purchase_confirmed_at && timing.signal_detected_at
-                                        ? `+${formatMs(timing.purchase_confirmed_at - timing.signal_detected_at)}`
+                                    {timing?.purchase_confirmed_at && timing.tick_received_at
+                                        ? `+${formatMs(timing.purchase_confirmed_at - timing.tick_received_at)}`
                                         : '—'}
                                 </strong>
                             </div>
                             <div>
-                                <span>Total signal to purchase</span>
+                                <span>Total tick to purchase</span>
                                 <strong data-testid='dt_execution_latency'>{formatMs(timing?.total_latency_ms)}</strong>
                             </div>
                         </div>
+                        <p className='exec-panel__timing-average' data-testid='dt_execution_counters'>
+                            Signals received {exec_stats.signals_received} · evaluated {exec_stats.signals_evaluated} · skipped{' '}
+                            {exec_stats.signals_skipped} · queued {exec_stats.queued_signals} · proposals{' '}
+                            {exec_stats.proposals_requested} · purchases sent {exec_stats.purchases_requested} · confirmed{' '}
+                            {exec_stats.purchases_confirmed}
+                        </p>
                         <p className='exec-panel__timing-average'>
-                            FAST average: {formatMs(history.find(item => item.mode === 'fast')?.average_latency_ms)} (
-                            {history.find(item => item.mode === 'fast')?.samples ?? 0}) · SLOW average:{' '}
-                            {formatMs(history.find(item => item.mode === 'slow')?.average_latency_ms)} (
-                            {history.find(item => item.mode === 'slow')?.samples ?? 0})
+                            SLOW average: {formatMs(history.find(item => item.mode === 'slow')?.average_latency_ms)} (
+                            {history.find(item => item.mode === 'slow')?.samples ?? 0}) · FAST average:{' '}
+                            {formatMs(history.find(item => item.mode === 'fast')?.average_latency_ms)} (
+                            {history.find(item => item.mode === 'fast')?.samples ?? 0}) · SUPER average:{' '}
+                            {formatMs(history.find(item => item.mode === 'super')?.average_latency_ms)} (
+                            {history.find(item => item.mode === 'super')?.samples ?? 0})
                         </p>
                     </div>
                     <p className='exec-panel__details-hint'>
@@ -313,8 +336,8 @@ const ExecutionPanel = observer(() => {
                     </div>
                 </div>
                 <div className='exec-panel__actions'>
-                    <div className='exec-panel__speed' role='group' aria-label={localize('Execution speed')}>
-                        {(['fast', 'slow'] as TExecutionMode[]).map(item => (
+                    <div className='exec-panel__speed' role='group' aria-label={localize('Execution mode')}>
+                        {EXECUTION_MODES.map(item => (
                             <button
                                 key={item}
                                 type='button'
@@ -323,14 +346,15 @@ const ExecutionPanel = observer(() => {
                                 })}
                                 aria-pressed={mode === item}
                                 onClick={() => setMode(item)}
+                                disabled={exec_stats.purchase_pending && mode !== item}
                                 data-testid={`dt_execution_mode_${item}`}
                                 title={
-                                    item === 'fast'
-                                        ? 'FAST: shorter retry waits and immediate signal handling. Safety checks stay active.'
-                                        : 'SLOW: normal paced execution with standard retry waits.'
+                                    exec_stats.purchase_pending && mode !== item
+                                        ? 'Wait for the outstanding purchase to finish before you change the mode.'
+                                        : MODE_HINT[item]
                                 }
                             >
-                                {item === 'fast' ? 'FAST' : 'SLOW'}
+                                {MODE_LABEL[item]}
                             </button>
                         ))}
                     </div>

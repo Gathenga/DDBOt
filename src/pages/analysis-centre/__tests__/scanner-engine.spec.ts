@@ -45,16 +45,19 @@ describe('scanner engine', () => {
         expect(large.lower).toBeLessThan(0.9);
     });
 
-    it('never recommends a normal fair OVER 2 market at 90% confidence', () => {
-        // 70% wins: the fair rate for OVER 2. No real edge, so no recommendation.
+    it('still ranks and allows loading a fair OVER 2 market with no measured edge', () => {
+        // 70% wins: the fair rate for OVER 2. No real edge, but the market stays selectable.
         const digits = Array.from({ length: 500 }, (_, index) => (index % 10 === 0 || index % 10 === 1 || index % 10 === 2 ? 2 : 9));
         const scan = evaluateMarket(makeInput(digits), getScannerStrategy('over-2'), now_ms);
         expect(scan.sample_size).toBe(500);
         expect(scan.out_of_sample_rate).toBeCloseTo(0.7, 1);
         expect(scan.high_confidence).toBe(false);
+        expect(scan.quality).toBe('no_edge');
+        expect(scan.suitable).toBe(true);
         const result = recommendMarket([scan]);
-        expect(result.best).toBeNull();
-        expect(result.message).toBe(SCANNER_NO_OPPORTUNITY_TEXT);
+        expect(result.best?.symbol).toBe('R_75');
+        expect(result.message).not.toBe(SCANNER_NO_OPPORTUNITY_TEXT);
+        expect(result.ranked[0].suitable).toBe(true);
     });
 
     it('rejects a short sample even when every tick matched', () => {
@@ -91,9 +94,10 @@ describe('scanner engine', () => {
         const result = recommendMarket([stale, strong]);
         expect(result.ranked[0].symbol).toBe('R_75');
         expect(result.best?.symbol).toBe('R_75');
+        expect(stale.suitable).toBe(false);
     });
 
-    it('recommends the strongest supported market even when confidence is below 90%', () => {
+    it('ranks the strongest market first even when confidence is below 90%', () => {
         // 82% validation wins for OVER 2 (even-chance 70%): a supported edge
         // with conservative confidence around 75%, below the old 90% bar.
         const digits = Array.from({ length: 500 }, (_, index) => (index % 50 < 41 ? 8 : 2));
@@ -106,6 +110,15 @@ describe('scanner engine', () => {
         expect(result.best?.symbol).toBe('R_75');
         expect(result.high_confidence).toBe(false);
         expect(result.message).not.toBe(SCANNER_NO_OPPORTUNITY_TEXT);
+    });
+
+    it('keeps every OVER 1-4 and UNDER 4-8 strategy selectable with enough fresh data', () => {
+        const digits = Array.from({ length: 300 }, (_, index) => index % 10);
+        ['over-1', 'over-2', 'over-3', 'over-4', 'under-4', 'under-5', 'under-6', 'under-7', 'under-8'].forEach(id => {
+            const scan = evaluateMarket(makeInput(digits), getScannerStrategy(id), now_ms);
+            expect(scan.suitable).toBe(true);
+            expect(scan.quality).not.toBe('insufficient_data');
+        });
     });
 
     it('distinguishes empirical win rate, estimated probability and signal strength', () => {

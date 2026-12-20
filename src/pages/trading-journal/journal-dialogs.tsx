@@ -1,6 +1,6 @@
 import React from 'react';
 import { localize } from '@deriv-com/translations';
-import { formatMoney } from '@/pages/trading-tools/trading-tools-utils';
+import { useDisplayMoney } from '@/utils/display-currency';
 import { Alert, ConfirmDialog, Field, StatusPill } from '@/pages/trading-tools/components/trade-controls';
 import {
     BALANCE_SOURCE_LABELS,
@@ -52,6 +52,9 @@ export const SessionStartDialog = ({
     on_cancel,
     on_confirm,
 }: TSessionStartDialog) => {
+    const display_money = useDisplayMoney();
+    const formatMoney = (value: number | null | undefined, code = 'USD') =>
+        value === null || value === undefined ? '—' : display_money.formatInDisplay(value, code);
     const deriv_available = deriv_balance !== null && deriv_balance > 0;
     const [source, setSource] = React.useState<TBalanceSource>(deriv_available ? 'deriv' : 'manual');
     const [manual, setManual] = React.useState('');
@@ -174,6 +177,9 @@ export const SessionEndDialog = ({
     on_cancel,
     on_confirm,
 }: TSessionEndDialog) => {
+    const display_money = useDisplayMoney();
+    const formatMoney = (value: number | null | undefined, code = 'USD') =>
+        value === null || value === undefined ? '—' : display_money.formatInDisplay(value, code);
     const deriv_available = deriv_balance !== null && deriv_balance > 0;
     const [source, setSource] = React.useState<TBalanceSource>(deriv_available ? 'deriv' : 'manual');
     const [manual, setManual] = React.useState('');
@@ -556,7 +562,11 @@ type TSessionDetailDialog = {
     on_cancel: () => void;
 };
 
-export const SessionDetailDialog = ({ is_open, summary, trades, on_cancel }: TSessionDetailDialog) => (
+export const SessionDetailDialog = ({ is_open, summary, trades, on_cancel }: TSessionDetailDialog) => {
+    const display_money = useDisplayMoney();
+    const formatMoney = (value: number | null | undefined, code = 'USD') =>
+        value === null || value === undefined ? '—' : display_money.formatInDisplay(value, code);
+    return (
     <ConfirmDialog
         is_open={is_open}
         title={localize('Session details')}
@@ -646,4 +656,5 @@ export const SessionDetailDialog = ({ is_open, summary, trades, on_cancel }: TSe
             </>
         )}
     </ConfirmDialog>
-);
+    );
+};

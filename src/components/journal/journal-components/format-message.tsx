@@ -1,11 +1,14 @@
 import classnames from 'classnames';
-import { formatMoney, getCurrencyDisplayCode } from '@/components/shared';
+import ConvertedAmount from '@/components/display-amount/converted-amount';
+
 import Text from '@/components/shared_ui/text';
 import { LogTypes } from '@/external/bot-skeleton';
+import { formatSignedAmountInDisplay, useDisplayMoney } from '@/utils/display-currency';
 import { Localize, localize } from '@deriv-com/translations';
 import { TFormatMessageProps } from '../journal.types';
 
 const FormatMessage = ({ logType, className, extra }: TFormatMessageProps) => {
+    const money = useDisplayMoney();
     const getLogMessage = () => {
         switch (logType) {
             case LogTypes.LOAD_BLOCK: {
@@ -26,11 +29,22 @@ const FormatMessage = ({ logType, className, extra }: TFormatMessageProps) => {
                 );
             }
             case LogTypes.SELL: {
-                const { sold_for } = extra;
+                const { sold_for, currency } = extra;
+                const amount = Number(sold_for);
                 return (
                     <Localize
                         i18n_default_text='<0>Sold for</0>: {{sold_for}}'
-                        values={{ sold_for }}
+                        values={{
+                            sold_for:
+                                currency && Number.isFinite(amount)
+                                    ? formatSignedAmountInDisplay(
+                                          amount,
+                                          currency,
+                                          money.display_currency,
+                                          money.per_usd
+                                      ).replace(/^\+/, '')
+                                    : sold_for,
+                        }}
                         components={[<Text key={0} size='xxs' styles={{ color: 'var(--status-warning)' }} />]}
                     />
                 );
@@ -38,25 +52,23 @@ const FormatMessage = ({ logType, className, extra }: TFormatMessageProps) => {
             case LogTypes.PROFIT: {
                 const { currency, profit } = extra;
                 return (
-                    <Localize
-                        i18n_default_text='Profit amount: <0>{{profit}}</0>'
-                        values={{
-                            profit: `${formatMoney(currency, profit, true)} ${getCurrencyDisplayCode(currency)}`,
-                        }}
-                        components={[<Text key={0} size='xxs' styles={{ color: 'var(--status-success)' }} />]}
-                    />
+                    <>
+                        Profit amount:{' '}
+                        <strong>
+                            <ConvertedAmount amount={Number(profit)} currency={currency} signed />
+                        </strong>
+                    </>
                 );
             }
             case LogTypes.LOST: {
                 const { currency, profit } = extra;
                 return (
-                    <Localize
-                        i18n_default_text='Loss amount: <0>{{profit}}</0>'
-                        values={{
-                            profit: `${formatMoney(currency, profit, true)} ${getCurrencyDisplayCode(currency)}`,
-                        }}
-                        components={[<Text key={0} size='xxs' styles={{ color: 'var(--status-danger)' }} />]}
-                    />
+                    <>
+                        Loss amount:{' '}
+                        <strong>
+                            <ConvertedAmount amount={Number(profit)} currency={currency} signed />
+                        </strong>
+                    </>
                 );
             }
             case LogTypes.WELCOME_BACK: {

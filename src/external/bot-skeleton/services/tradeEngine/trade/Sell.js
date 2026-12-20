@@ -32,7 +32,10 @@ export default Engine =>
 
                     if (sell_response) {
                         const { sold_for } = sell_response.sell;
-                        log(LogTypes.SELL, { sold_for });
+                        log(LogTypes.SELL, {
+                            sold_for,
+                            currency: api_base.account_info?.currency || this.data?.contract?.currency || '',
+                        });
                     }
 
                     contractStatus('purchase.sold');

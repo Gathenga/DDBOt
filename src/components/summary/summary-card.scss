@@ -1,5 +1,29 @@
 @use 'components/shared/styles/devices' as *;
 
+.summary-card__display-amounts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.4rem;
+    align-items: flex-start;
+    padding: 0.8rem 1rem;
+    border-top: 1px solid var(--border-normal);
+    background: var(--general-section-1);
+    font-size: 1.05rem;
+
+    > span {
+        display: inline-flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        color: var(--text-less-prominent);
+    }
+
+    > small {
+        flex-basis: 100%;
+        color: var(--text-less-prominent);
+        font-size: 0.9rem;
+    }
+}
+
 .db-summary-card {
     $contract-card: &;
 

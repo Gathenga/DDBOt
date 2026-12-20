@@ -342,6 +342,17 @@
         }
     }
 
+    .ds-stat-notice {
+        margin: 1rem 0 0;
+        padding: 0.75rem 1rem;
+        border-radius: 0.9rem;
+        border: 1px solid rgba(125, 211, 252, 0.28);
+        background: rgba(12, 74, 110, 0.24);
+        color: #bae6fd;
+        font-size: 1.08rem;
+        line-height: 1.5;
+    }
+
     .ds-warn {
         margin: 1rem 0 0;
         padding: 1rem 1.2rem;

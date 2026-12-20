@@ -412,6 +412,47 @@ export const formatNativeAmount = (amount: number, currency: string): string => 
 };
 
 /**
+ * Format a real native amount in the selected display currency. This is the
+ * single string formatter for tables, journals and charts so every screen uses
+ * the same rate and the same fallback when a rate is unavailable.
+ */
+export const formatAmountInDisplay = (
+    amount: number,
+    currency: string,
+    display_currency: TDisplayCurrency,
+    per_usd: Record<string, number> | null
+): string => {
+    if (!Number.isFinite(amount)) return '—';
+    const native = String(currency || '').toUpperCase();
+    if (!native || native === display_currency) {
+        return isDisplayCurrency(native) ? formatDisplayAmount(amount, native) : formatNativeAmount(amount, native);
+    }
+    const converted = convertAmount(amount, native, display_currency, per_usd);
+    if (converted === null) return `${formatNativeAmount(amount, native)} (${display_currency} rate unavailable)`;
+    return formatDisplayAmount(converted, display_currency);
+};
+
+/** Signed variant for profit/loss strings in journals and charts. */
+export const formatSignedAmountInDisplay = (
+    amount: number,
+    currency: string,
+    display_currency: TDisplayCurrency,
+    per_usd: Record<string, number> | null
+): string => {
+    if (!Number.isFinite(amount)) return '—';
+    const native = String(currency || '').toUpperCase();
+    if (!native || native === display_currency) {
+        if (isDisplayCurrency(native)) return formatDisplaySignedAmount(amount, native);
+        return `${amount > 0 ? '+' : ''}${formatNativeAmount(amount, native)}`;
+    }
+    const converted = convertAmount(amount, native, display_currency, per_usd);
+    if (converted === null) {
+        return `${amount > 0 ? '+' : ''}${formatNativeAmount(amount, native)} (${display_currency} rate unavailable)`;
+    }
+    return formatDisplaySignedAmount(converted, display_currency);
+};
+
+/**
  * One shared conversion hook for every financial display. It always converts
  * from the real underlying account currency, never from a converted value.
  */
@@ -434,6 +475,10 @@ export const useDisplayMoney = () => {
             amount === null || amount === undefined ? '—' : formatDisplayAmount(amount, display_currency),
         formatNative: (amount: number | null | undefined, native_currency: string) =>
             amount === null || amount === undefined ? '—' : formatNativeAmount(amount, native_currency),
+        formatInDisplay: (amount: number, native_currency: string) =>
+            formatAmountInDisplay(amount, native_currency, display_currency, per_usd),
+        formatSignedInDisplay: (amount: number, native_currency: string) =>
+            formatSignedAmountInDisplay(amount, native_currency, display_currency, per_usd),
     };
 };
 

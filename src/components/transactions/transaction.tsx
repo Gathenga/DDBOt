@@ -1,9 +1,8 @@
 import React from 'react';
 import classNames from 'classnames';
 import ContentLoader from 'react-content-loader';
-import DisplayAmount from '@/components/display-amount/display-amount';
+import ConvertedAmount from '@/components/display-amount/converted-amount';
 import { getMarketName } from '@/components/shared';
-import Money from '@/components/shared_ui/money';
 import { TContractInfo } from '@/components/summary/summary-card.types';
 import { popover_zindex } from '@/constants/z-indexes';
 import { getContractTypeName } from '@/external/bot-skeleton';
@@ -15,7 +14,7 @@ import ContractVisual from './contract-visual';
 
 type TPopoverItem = {
     icon?: React.ReactElement;
-    title: string;
+    title: React.ReactNode;
     children: React.ReactNode;
 };
 
@@ -71,12 +70,6 @@ const formatContractTime = (value?: string | number) => {
     return formatted || String(value);
 };
 
-const formatMoneyValue = (value: unknown, currency?: string) => {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return '—';
-    return `${number.toFixed(2)}${currency ? ` ${currency}` : ''}`;
-};
-
 const PopoverContent = ({ contract }: TPopoverContent) => {
     const contract_id = contract.contract_id ?? contract.transaction_ids?.buy;
     const is_settled = !!contract.is_completed;
@@ -103,7 +96,15 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
                         'transactions__pl--loss': is_settled && profit < 0,
                     })}
                 >
-                    {is_settled ? (profit >= 0 ? `+${profit.toFixed(2)}` : `-${Math.abs(profit).toFixed(2)}`) : status_text}
+                    {is_settled ? (
+                        <ConvertedAmount
+                            amount={profit}
+                            currency={String(contract.currency || '')}
+                            signed
+                        />
+                    ) : (
+                        status_text
+                    )}
                     {' · '}
                     {status_text}
                 </div>
@@ -164,8 +165,7 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
             </PopoverItem>
             <PopoverItem title={localize('Purchase price')}>
                 <div className='transactions__popover-value'>
-                    {formatMoneyValue(contract.buy_price, contract.currency)}
-                    <DisplayAmount
+                    <ConvertedAmount
                         amount={Number(contract.buy_price)}
                         currency={String(contract.currency || '')}
                     />
@@ -173,8 +173,7 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
             </PopoverItem>
             <PopoverItem title={localize('Potential payout')}>
                 <div className='transactions__popover-value'>
-                    {formatMoneyValue(contract.payout, contract.currency)}
-                    <DisplayAmount
+                    <ConvertedAmount
                         amount={Number(contract.payout)}
                         currency={String(contract.currency || '')}
                     />
@@ -187,11 +186,14 @@ const PopoverContent = ({ contract }: TPopoverContent) => {
                         'transactions__pl--loss': is_settled && profit < 0,
                     })}
                 >
-                    {is_settled
-                        ? `${profit >= 0 ? '+' : '-'}${Math.abs(profit).toFixed(2)}${contract.currency ? ` ${contract.currency}` : ''}`
-                        : localize('Open contract — not settled yet')}
-                    {is_settled && (
-                        <DisplayAmount amount={profit} currency={String(contract.currency || '')} />
+                    {is_settled ? (
+                        <ConvertedAmount
+                            amount={profit}
+                            currency={String(contract.currency || '')}
+                            signed
+                        />
+                    ) : (
+                        localize('Open contract — not settled yet')
                     )}
                 </div>
             </PopoverItem>
@@ -218,9 +220,9 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                         <>
                             <ContractVisual
                                 contract_type={contract.contract_type || ''}
-                                entry={contract.entry_tick}
-                                exit={contract.exit_tick}
-                                barrier={contract.barrier}
+                                entry={contract.entry_tick ?? undefined}
+                                exit={contract.exit_tick ?? undefined}
+                                barrier={contract.barrier ?? undefined}
                                 is_open={!contract.is_completed}
                                 size='md'
                             />
@@ -272,7 +274,10 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                     {contract ? (
                         <>
                             <span className='transactions__money-label'>{localize('Buy')}</span>
-                            <Money amount={contract.buy_price} currency={contract.currency} show_currency />
+                            <ConvertedAmount
+                                amount={Number(contract.buy_price)}
+                                currency={String(contract.currency || '')}
+                            />
                         </>
                     ) : (
                         <TransactionFieldLoader />
@@ -288,10 +293,10 @@ const Transaction = ({ contract, active_transaction_id, onClickTransaction }: TT
                                     'transactions__profit--loss': (Number(contract.profit) || 0) < 0,
                                 })}
                             >
-                                <Money
-                                    amount={Math.abs(Number(contract.profit) || 0)}
-                                    currency={contract.currency}
-                                    show_currency
+                                <ConvertedAmount
+                                    amount={Number(contract.profit) || 0}
+                                    currency={String(contract.currency || '')}
+                                    signed
                                 />
                             </div>
                         </>

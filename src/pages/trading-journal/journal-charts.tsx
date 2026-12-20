@@ -1,6 +1,6 @@
 import React from 'react';
 import { localize } from '@deriv-com/translations';
-import { formatMoney } from '@/pages/trading-tools/trading-tools-utils';
+import { useDisplayMoney } from '@/utils/display-currency';
 import {
     formatDay,
     formatDuration,
@@ -26,6 +26,8 @@ export const Sparkline = ({
     currency: string;
     label: string;
 }) => {
+    const money = useDisplayMoney();
+    const formatMoney = (value: number) => money.formatInDisplay(value, currency);
     if (points.length < 2) {
         return (
             <ChartEmpty title={localize('Not enough results yet')}>
@@ -54,15 +56,17 @@ export const Sparkline = ({
                 <polyline points={coords} className='tj-spark__line' vectorEffect='non-scaling-stroke' />
             </svg>
             <div className='tj-spark__labels'>
-                <span>{formatMoney(min, currency)}</span>
-                <strong className={last >= 0 ? 'is-up' : 'is-down'}>{formatMoney(last, currency)}</strong>
-                <span>{formatMoney(max, currency)}</span>
+                <span>{formatMoney(min)}</span>
+                <strong className={last >= 0 ? 'is-up' : 'is-down'}>{formatMoney(last)}</strong>
+                <span>{formatMoney(max)}</span>
             </div>
         </div>
     );
 };
 
 export const DailyBars = ({ points, currency }: { points: TDailyPoint[]; currency: string }) => {
+    const money = useDisplayMoney();
+    const formatMoney = (value: number) => money.formatInDisplay(value, currency);
     if (!points.length) {
         return (
             <ChartEmpty title={localize('No daily results yet')}>
@@ -82,10 +86,10 @@ export const DailyBars = ({ points, currency }: { points: TDailyPoint[]; currenc
                         <div
                             className={`tj-bars__bar ${point.pl >= 0 ? 'is-up' : 'is-down'}`}
                             style={{ height: `${Math.max(4, (Math.abs(point.pl) / max) * 100)}%` }}
-                            title={`${point.date}: ${formatMoney(point.pl, currency)}`}
+                            title={`${point.date}: ${formatMoney(point.pl)}`}
                         />
                     </div>
-                    <span className='tj-bars__value'>{formatMoney(point.pl, currency)}</span>
+                    <span className='tj-bars__value'>{formatMoney(point.pl)}</span>
                     <span className='tj-bars__label'>{formatDay(new Date(`${point.date}T12:00:00`).getTime())}</span>
                 </div>
             ))}
@@ -151,6 +155,8 @@ export const GroupTable = ({
     currency: string;
     empty_title: string;
 }) => {
+    const money = useDisplayMoney();
+    const formatMoney = (value: number) => money.formatInDisplay(value, currency);
     if (!groups.length) {
         return <ChartEmpty title={empty_title}>{localize('Closed trades are needed to compare groups.')}</ChartEmpty>;
     }
@@ -171,7 +177,7 @@ export const GroupTable = ({
                     <span role='cell'>{group.trades}</span>
                     <span role='cell'>{group.win_rate === null ? '—' : `${group.win_rate}%`}</span>
                     <span role='cell' className={group.pl >= 0 ? 'is-up' : 'is-down'}>
-                        {formatMoney(group.pl, currency)}
+                        {formatMoney(group.pl)}
                     </span>
                 </div>
             ))}
@@ -180,6 +186,8 @@ export const GroupTable = ({
 };
 
 export const SessionBars = ({ summaries, currency }: { summaries: TSessionSummary[]; currency: string }) => {
+    const money = useDisplayMoney();
+    const formatMoney = (value: number) => money.formatInDisplay(value, currency);
     const completed = summaries.filter(summary => summary.completed > 0 || summary.realised_pl !== 0);
     if (!completed.length) {
         return (
@@ -207,7 +215,7 @@ export const SessionBars = ({ summaries, currency }: { summaries: TSessionSummar
                         />
                     </div>
                     <span className={summary.realised_pl >= 0 ? 'is-up' : 'is-down'}>
-                        {formatMoney(summary.realised_pl, currency)}
+                        {formatMoney(summary.realised_pl)}
                     </span>
                 </div>
             ))}

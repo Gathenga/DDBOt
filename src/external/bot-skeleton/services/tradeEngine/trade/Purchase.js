@@ -1,4 +1,4 @@
-import { markExecutionStage } from '@/utils/execution-mode';
+import { markExecutionStage, setPurchasePending } from '@/utils/execution-mode';
 import { LogTypes } from '../../../constants/messages';
 import { api_base } from '../../api/api-base';
 import { contractStatus, info, log } from '../utils/broadcast';
@@ -12,6 +12,11 @@ let purchase_reference;
 export default Engine =>
     class Purchase extends Engine {
         purchase(contract_type) {
+            // Stop blocks every new purchase, including one that a tick signal
+            // triggered just before the Stop button was pressed.
+            if (api_base.is_running === false) {
+                return Promise.resolve();
+            }
             // Prevent calling purchase twice
             if (this.store.getState().scope !== BEFORE_PURCHASE) {
                 return Promise.resolve();
@@ -84,6 +89,7 @@ export default Engine =>
 
                 this.isSold = false;
                 markExecutionStage('purchase_requested');
+                setPurchasePending(true);
 
                 contractStatus({
                     id: 'contract.purchase_sent',
@@ -95,6 +101,7 @@ export default Engine =>
                         .then(onSuccess)
                         .finally(() => {
                             this.purchase_in_flight = null;
+                            setPurchasePending(false);
                         });
                     return this.purchase_in_flight;
                 }
@@ -102,7 +109,7 @@ export default Engine =>
                 this.purchase_in_flight = recoverFromError(
                     action,
                     (errorCode, makeDelay) => {
-                        // if disconnected no need to resubscription (handled by live-api)
+                        // if disconnected no need to re-subscription (handled by live-api)
                         if (errorCode !== 'DisconnectError') {
                             this.renewProposalsOnPurchase();
                         } else {
@@ -123,6 +130,7 @@ export default Engine =>
                     .then(onSuccess)
                     .finally(() => {
                         this.purchase_in_flight = null;
+                        setPurchasePending(false);
                     });
                 return this.purchase_in_flight;
             }
@@ -131,6 +139,7 @@ export default Engine =>
 
             this.isSold = false;
             markExecutionStage('purchase_requested');
+            setPurchasePending(true);
 
             contractStatus({
                 id: 'contract.purchase_sent',
@@ -142,6 +151,7 @@ export default Engine =>
                     .then(onSuccess)
                     .finally(() => {
                         this.purchase_in_flight = null;
+                        setPurchasePending(false);
                     });
                 return this.purchase_in_flight;
             }
@@ -166,6 +176,7 @@ export default Engine =>
                 .then(onSuccess)
                 .finally(() => {
                     this.purchase_in_flight = null;
+                    setPurchasePending(false);
                 });
             return this.purchase_in_flight;
         }

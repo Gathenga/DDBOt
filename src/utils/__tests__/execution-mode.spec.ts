@@ -1,41 +1,130 @@
 import {
+    beginExecutionSession,
     beginExecutionTiming,
+    endExecutionSession,
     getExecutionMode,
+    getExecutionStatsSnapshotForTests,
     getExecutionTimingSnapshot,
+    getQueuedSignalCount,
     getRetryDelayMs,
     markExecutionStage,
+    markExecutionTickProcessed,
+    processIncomingTick,
     resetExecutionTiming,
     setExecutionMode,
+    setPurchasePending,
+    takeQueuedSignal,
 } from '../execution-mode';
 
-describe('FAST / SLOW execution mode', () => {
+describe('SLOW / FAST / SUPER execution modes', () => {
     beforeEach(() => {
         window.localStorage.clear();
         resetExecutionTiming();
         setExecutionMode('slow');
+        beginExecutionSession();
+    });
+
+    afterEach(() => {
+        endExecutionSession();
     });
 
     it('stores the selected mode and defaults to SLOW', () => {
         expect(getExecutionMode()).toBe('slow');
-        setExecutionMode('fast');
+        expect(setExecutionMode('fast')).toBe(true);
         expect(getExecutionMode()).toBe('fast');
         expect(window.localStorage.getItem('davies-execution-mode')).toBe('fast');
+        expect(setExecutionMode('super')).toBe(true);
+        expect(getExecutionMode()).toBe('super');
     });
 
-    it('uses a shorter retry wait in FAST mode', () => {
-        setExecutionMode('fast');
-        const fast = getRetryDelayMs(2);
+    it('uses shorter retry waits in FAST and the shortest in SUPER', () => {
         setExecutionMode('slow');
         const slow = getRetryDelayMs(2);
+        setExecutionMode('fast');
+        const fast = getRetryDelayMs(2);
+        setExecutionMode('super');
+        const super_mode = getRetryDelayMs(2);
         expect(fast).toBeLessThan(slow);
-        expect(fast).toBeGreaterThan(0);
-        expect(slow).toBeGreaterThan(0);
+        expect(super_mode).toBeLessThan(fast);
+        expect(super_mode).toBeGreaterThan(0);
     });
 
-    it('records each stage and the signal-to-purchase latency', () => {
+    it('SLOW passes every unique tick and never processes a duplicate epoch twice', () => {
+        expect(processIncomingTick(100).accepted).toBe(true);
+        expect(processIncomingTick(101).accepted).toBe(true);
+        expect(processIncomingTick(101).unique).toBe(false);
+        expect(processIncomingTick(102).accepted).toBe(true);
+        const stats = getExecutionStatsSnapshotForTests();
+        expect(stats.signals_received).toBe(3);
+        expect(stats.signals_skipped).toBe(0);
+        expect(stats.signals_evaluated).toBe(0);
+    });
+
+    it('FAST follows skip one, capture one, skip one, capture one', () => {
         setExecutionMode('fast');
+        beginExecutionSession();
+        const decisions = [1, 2, 3, 4, 5, 6].map(epoch => processIncomingTick(epoch));
+        expect(decisions.map(item => item.skipped)).toEqual([true, false, true, false, true, false]);
+        expect(decisions.map(item => item.accepted)).toEqual([false, true, false, true, false, true]);
+        expect(getExecutionStatsSnapshotForTests().signals_skipped).toBe(3);
+    });
+
+    it('SUPER accepts every unique tick and queues ticks while a purchase is pending', () => {
+        setExecutionMode('super');
+        beginExecutionSession();
+        expect(processIncomingTick(10).accepted).toBe(true);
+        setPurchasePending(true);
+        const during_purchase = processIncomingTick(11, 1000);
+        expect(during_purchase.unique).toBe(true);
+        expect(during_purchase.accepted).toBe(false);
+        expect(during_purchase.queued).toBe(true);
+        processIncomingTick(11, 1000);
+        expect(processIncomingTick(12, 1100).queued).toBe(true);
+        expect(getQueuedSignalCount()).toBe(2);
+        expect(getExecutionStatsSnapshotForTests().queued_dropped).toBe(0);
+
+        // No queued tick can be released while the purchase is still pending.
+        expect(takeQueuedSignal()).toBeNull();
+        setPurchasePending(false);
+        expect(takeQueuedSignal()?.epoch).toBe(11);
+        expect(takeQueuedSignal()?.epoch).toBe(12);
+        expect(takeQueuedSignal()).toBeNull();
+        expect(getExecutionStatsSnapshotForTests().queued_released).toBe(2);
+    });
+
+    it('refuses a mode change while a purchase is pending and allows it afterwards', () => {
+        setExecutionMode('fast');
+        beginExecutionSession();
+        setPurchasePending(true);
+        expect(setExecutionMode('super')).toBe(false);
+        expect(getExecutionMode()).toBe('fast');
+        setPurchasePending(false);
+        expect(setExecutionMode('super')).toBe(true);
+        expect(getExecutionMode()).toBe('super');
+    });
+
+    it('ends the session immediately and discards queued ticks', () => {
+        setExecutionMode('super');
+        beginExecutionSession();
+        setPurchasePending(true);
+        processIncomingTick(20);
+        expect(getQueuedSignalCount()).toBe(1);
+        endExecutionSession();
+        expect(getQueuedSignalCount()).toBe(0);
+        expect(processIncomingTick(21).unique).toBe(false);
+        expect(getExecutionStatsSnapshotForTests().purchase_pending).toBe(false);
+    });
+
+    it('records tick received, tick processed, proposal and purchase stages', () => {
+        setExecutionMode('super');
+        beginExecutionSession();
         const start = beginExecutionTiming();
-        expect(start.mode).toBe('fast');
+        expect(start.mode).toBe('super');
+        processIncomingTick(50, 10000);
+        const processed = markExecutionTickProcessed(50, 10020);
+        expect(processed?.tick_received_at).toBe(10000);
+        expect(processed?.tick_processed_at).toBe(10020);
+        expect(processed?.signal_detected_at).toBe(10000);
         const first = markExecutionStage('proposal_requested');
         expect(first?.proposal_requested_at).not.toBeNull();
         markExecutionStage('proposal_received');
@@ -46,6 +135,10 @@ describe('FAST / SLOW execution mode', () => {
         expect(done?.total_latency_ms as number).toBeGreaterThanOrEqual(0);
         const snapshot = getExecutionTimingSnapshot();
         expect(snapshot.current?.purchase_confirmed_at).not.toBeNull();
-        expect(snapshot.history.find(item => item.mode === 'fast')?.samples).toBe(1);
+        expect(snapshot.history.find(item => item.mode === 'super')?.samples).toBe(1);
+        expect(snapshot.stats.proposals_requested).toBe(1);
+        expect(snapshot.stats.proposals_received).toBe(1);
+        expect(snapshot.stats.purchases_requested).toBe(1);
+        expect(snapshot.stats.purchases_confirmed).toBe(1);
     });
 });

@@ -16,7 +16,7 @@ import { fetchLiveBalance, waitForContractSettlement } from './signal-execution'
  */
 
 export type TScannerRule = { side: 'over' | 'under'; barrier: number };
-export type TScannerSpeed = 'fast' | 'balanced' | 'conservative';
+export type TScannerSpeed = 'slow' | 'fast' | 'super';
 export type TScannerPhase =
     | 'idle'
     | 'waiting_tick'
@@ -186,8 +186,8 @@ export const validateScannerConfig = (
     if (!Number.isInteger(config.max_trades) || config.max_trades < 1 || config.max_trades > 200) {
         errors.push('Maximum trades must be a whole number from 1 to 200.');
     }
-    if (!['fast', 'balanced', 'conservative'].includes(config.execution_speed)) {
-        errors.push('Choose FAST, BALANCED or CONSERVATIVE execution speed.');
+    if (!['slow', 'fast', 'super'].includes(config.execution_speed)) {
+        errors.push('Choose SLOW, FAST or SUPER execution mode.');
     }
 
     const worst_stake = round2((config.stake || 0) * (config.martingale_multiplier || 1) ** Math.max(0, config.max_recovery_steps || 0));
@@ -426,6 +426,8 @@ export const startScannerTrading = async (
     const started_at = Date.now();
     let connection_status = 'connecting';
     let last_tick: { price: number; time: number; received_at: number } | null = null;
+    let seen_epoch: number | null = null;
+    let tick_sequence = 0;
     const waiters: TTickWaiter[] = [];
 
     const wakeWaiters = (error?: Error) => {
@@ -440,6 +442,15 @@ export const startScannerTrading = async (
 
     const cleanup = subscribeToLiveTicks([plan.symbol], {
         onTick: tick => {
+            // Duplicate ticks never count. FAST deliberately skips the first,
+            // third, fifth ... unique tick and uses the following tick.
+            const epoch = Number(tick.epoch);
+            if (Number.isFinite(epoch)) {
+                if (seen_epoch === epoch) return;
+                seen_epoch = epoch;
+            }
+            tick_sequence += 1;
+            if (plan.execution_speed === 'fast' && tick_sequence % 2 === 1) return;
             last_tick = { price: tick.price, time: tick.time, received_at: Date.now() };
             const waiting = waiters.splice(0, waiters.length);
             waiting.forEach(waiter => {
@@ -590,10 +601,9 @@ export const startScannerTrading = async (
             });
 
             // Entry condition: the next real tick from the live subscription.
-            let tick: { price: number; time: number; received_at: number };
             try {
                 // Wait for a tick that arrives after the previous trade, not a stale one.
-                tick = await waitForTick(30000, last_tick ? (last_tick as { received_at: number }).received_at : null);
+                await waitForTick(30000, last_tick ? (last_tick as { received_at: number }).received_at : null);
             } catch (tick_error) {
                 if (stop_requested) {
                     stop_reason = 'Stopped by the user. No new purchase was sent.';
@@ -603,7 +613,7 @@ export const startScannerTrading = async (
                 stop_reason = error_message;
                 break;
             }
-            let signal_detected_at = Date.now();
+            const signal_detected_at = Date.now();
             if (stop_requested) {
                 stop_reason = 'Stopped by the user before a purchase was sent.';
                 break;
@@ -628,17 +638,6 @@ export const startScannerTrading = async (
                 stop_reason = error_message;
                 break;
             }
-            if (plan.execution_speed === 'conservative') {
-                try {
-                    const confirm_tick = await waitForTick(15000, tick.received_at);
-                    signal_detected_at = Date.now();
-                    void confirm_tick;
-                } catch (tick_error) {
-                    error_message = (tick_error as Error)?.message || 'The live tick stream stopped during validation.';
-                    stop_reason = error_message;
-                    break;
-                }
-            }
             if (stop_requested) {
                 stop_reason = 'Stopped by the user before a purchase was sent.';
                 break;
@@ -648,9 +647,6 @@ export const startScannerTrading = async (
                 error_message = `The stake ${current_stake.toFixed(2)} ${currency} is more than the available balance ${live_balance.toFixed(2)} ${currency}. No trade was sent.`;
                 stop_reason = error_message;
                 break;
-            }
-            if (plan.execution_speed === 'conservative') {
-                await delay(200);
             }
             if (stop_requested) {
                 stop_reason = 'Stopped by the user before a purchase was sent.';

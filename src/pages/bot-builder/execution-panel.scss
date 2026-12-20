@@ -147,7 +147,7 @@
     }
 
     &__speed-button {
-        min-width: 5.2rem;
+        min-width: 4.6rem;
         height: 3.2rem;
         padding: 0 0.7rem;
         border: 0;
@@ -179,6 +179,17 @@
             background: var(--general-main-1);
             color: var(--text-prominent);
             box-shadow: 0 0.1rem 0.4rem rgb(0 0 0 / 18%);
+        }
+
+        &--super.is-active {
+            background: linear-gradient(135deg, #ea580c, #f59e0b);
+            color: #fff;
+            box-shadow: 0 0.2rem 0.8rem rgb(245 158 11 / 38%);
+        }
+
+        &:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
         }
     }
 
