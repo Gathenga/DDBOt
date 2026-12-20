@@ -3,6 +3,129 @@ import type { TInstrument } from '../trading-tools-utils';
 
 export const BULK_MAX_TRADES = 100;
 export const BULK_TRADE_PRESETS = [1, 5, 10, 25] as const;
+export const BULK_MAX_CONCURRENT = 20;
+export const BULK_DEFAULT_CONCURRENT = 20;
+export const BULK_CONCURRENT_STORAGE_KEY = 'dt_bulk_max_concurrent';
+
+export const clampBulkConcurrency = (value: unknown): number => {
+    const number = Math.trunc(Number(value));
+    if (!Number.isFinite(number)) return BULK_DEFAULT_CONCURRENT;
+    return Math.max(1, Math.min(BULK_MAX_CONCURRENT, number));
+};
+
+export const readStoredBulkConcurrency = (): number => {
+    try {
+        if (typeof window === 'undefined') return BULK_DEFAULT_CONCURRENT;
+        const stored = window.localStorage.getItem(BULK_CONCURRENT_STORAGE_KEY);
+        return stored === null ? BULK_DEFAULT_CONCURRENT : clampBulkConcurrency(stored);
+    } catch {
+        return BULK_DEFAULT_CONCURRENT;
+    }
+};
+
+export const saveBulkConcurrency = (value: number): void => {
+    try {
+        if (typeof window !== 'undefined') {
+            window.localStorage.setItem(BULK_CONCURRENT_STORAGE_KEY, String(clampBulkConcurrency(value)));
+        }
+    } catch {
+        // Storage can be blocked. The in-memory value still works.
+    }
+};
+
+export type TBulkItemStatus = 'pending' | 'quoting' | 'quoted' | 'submitting' | 'bought' | 'failed' | 'cancelled';
+
+export type TBulkSummaryItem = {
+    status: TBulkItemStatus;
+    purchase?: { contract_id: number; buy_price: number };
+    buy_attempts?: number;
+    confirmed_at?: number;
+};
+
+export type TBulkContractStatus = {
+    is_sold: boolean;
+    status: string;
+    payout: number;
+    profit: number;
+};
+
+export type TBulkBatchSummary = {
+    requested: number;
+    submitted: number;
+    bought: number;
+    failed: number;
+    cancelled: number;
+    pending: number;
+    settled: number;
+    open: number;
+    won: number;
+    lost: number;
+    total_stake: number;
+    total_payout: number;
+    total_profit: number;
+};
+
+export const summariseBulkBatch = (
+    items: TBulkSummaryItem[],
+    statuses: Record<number, TBulkContractStatus> = {}
+): TBulkBatchSummary => {
+    let total_stake = 0;
+    let total_payout = 0;
+    let total_profit = 0;
+    let won = 0;
+    let lost = 0;
+    let settled = 0;
+    let open = 0;
+    let submitted = 0;
+    items.forEach(item => {
+        if (item.status === 'submitting' || (item.status === 'failed' && (item.buy_attempts ?? 0) > 0)) {
+            submitted += 1;
+        }
+        if (item.status !== 'bought' || !item.purchase) return;
+        submitted += 1;
+        total_stake += Number(item.purchase.buy_price) || 0;
+        const status = statuses[item.purchase.contract_id];
+        if (status?.is_sold) {
+            settled += 1;
+            total_payout += Number(status.payout) || 0;
+            total_profit += Number(status.profit) || 0;
+            if (status.status === 'won') won += 1;
+            else if (status.status === 'lost') lost += 1;
+        } else {
+            open += 1;
+        }
+    });
+    return {
+        requested: items.length,
+        submitted,
+        bought: items.filter(item => item.status === 'bought').length,
+        failed: items.filter(item => item.status === 'failed').length,
+        cancelled: items.filter(item => item.status === 'cancelled').length,
+        pending: items.filter(
+            item =>
+                item.status === 'pending' ||
+                item.status === 'quoting' ||
+                item.status === 'quoted' ||
+                item.status === 'submitting'
+        ).length,
+        settled,
+        open,
+        won,
+        lost,
+        total_stake,
+        total_payout,
+        total_profit,
+    };
+};
+
+export const bulkConfirmationSpanMs = (items: Array<{ confirmed_at?: number }>): number | null => {
+    const times = items
+        .map(item => item.confirmed_at)
+        .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+        .sort((a, b) => a - b);
+    if (times.length < 2) return null;
+    return times[times.length - 1] - times[0];
+};
 
 export type TBulkPredictionMode = 'none' | 'digit' | 'over' | 'under' | 'barrier';
 
@@ -203,6 +326,8 @@ export const validateBulkSetup = (
         errors.push('The exchange rate is not available. Wait for the rate before starting.');
     } else if (options.stake_native <= 0) {
         errors.push('The stake is too small after conversion to the account currency.');
+    } else if (options.is_logged_in && (!Number.isFinite(options.balance_native) || options.balance_native <= 0)) {
+        errors.push('Your Deriv account balance must be greater than 0 before trading.');
     } else if (Number.isFinite(options.balance_native) && options.balance_native > 0) {
         const total = options.stake_native * (Number.isFinite(setup.trades) ? setup.trades : 0);
         if (options.stake_native > options.balance_native) {

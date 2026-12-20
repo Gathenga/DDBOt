@@ -1,7 +1,12 @@
 import {
     buildBulkInstrument,
+    BULK_DEFAULT_CONCURRENT,
+    BULK_MAX_CONCURRENT,
+    bulkConfirmationSpanMs,
+    clampBulkConcurrency,
     normalisePrediction,
     offeredBulkContracts,
+    summariseBulkBatch,
     validateBulkSetup,
 } from '../bulk-trader/bulk-trader-utils';
 
@@ -70,5 +75,46 @@ describe('Bulk Trader helpers', () => {
         const higher = buildBulkInstrument({ ...setup, contract_type: 'HIGHER', barrier: '+0.25' }, 1.3);
         expect(higher.barrier).toBe('+0.25');
         expect(higher.prediction).toBe('');
+    });
+
+    it('clamps the concurrent request limit', () => {
+        expect(BULK_DEFAULT_CONCURRENT).toBe(20);
+        expect(clampBulkConcurrency(12)).toBe(12);
+        expect(clampBulkConcurrency(0)).toBe(1);
+        expect(clampBulkConcurrency(999)).toBe(BULK_MAX_CONCURRENT);
+        expect(clampBulkConcurrency('bad')).toBe(BULK_DEFAULT_CONCURRENT);
+    });
+
+    it('validates that a signed-in account has a usable balance', () => {
+        expect(validateBulkSetup(setup, { ...options, balance_native: 0 }).join(' ')).toContain('balance');
+        expect(validateBulkSetup(setup, { ...options, is_logged_in: false, balance_native: 0 }).join(' ')).toContain(
+            'Sign in'
+        );
+    });
+
+    it('summarises submitted, purchased, rejected and settled contracts independently', () => {
+        const items = [
+            { status: 'bought' as const, purchase: { contract_id: 1, buy_price: 1 }, buy_attempts: 1, confirmed_at: 100 },
+            { status: 'bought' as const, purchase: { contract_id: 2, buy_price: 1 }, buy_attempts: 1, confirmed_at: 160 },
+            { status: 'bought' as const, purchase: { contract_id: 3, buy_price: 1 }, buy_attempts: 1, confirmed_at: 220 },
+            { status: 'failed' as const, buy_attempts: 1 },
+            { status: 'cancelled' as const },
+        ];
+        const summary = summariseBulkBatch(items, {
+            1: { is_sold: true, status: 'won', payout: 2, profit: 1 },
+            2: { is_sold: true, status: 'lost', payout: 0, profit: -1 },
+        });
+        expect(summary.requested).toBe(5);
+        expect(summary.submitted).toBe(4);
+        expect(summary.bought).toBe(3);
+        expect(summary.failed).toBe(1);
+        expect(summary.cancelled).toBe(1);
+        expect(summary.pending).toBe(0);
+        expect(summary.settled).toBe(2);
+        expect(summary.open).toBe(1);
+        expect(summary.total_stake).toBe(3);
+        expect(summary.total_payout).toBe(2);
+        expect(summary.total_profit).toBe(0);
+        expect(bulkConfirmationSpanMs(items)).toBe(120);
     });
 });

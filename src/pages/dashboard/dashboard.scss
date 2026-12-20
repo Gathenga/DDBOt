@@ -539,55 +539,6 @@
         }
     }
 
-    .davies-landing__hero {
-        display: flex;
-        flex-direction: column;
-        gap: 0.7rem;
-        padding: 2.6rem 2.8rem;
-        border: 1px solid var(--border-normal);
-        border-radius: 2rem;
-        background:
-            radial-gradient(circle at 100% 0%, color-mix(in srgb, var(--brand-secondary, #10b981) 18%, transparent), transparent 46%),
-            var(--general-section-1);
-        box-shadow: 0 1.2rem 3rem rgb(0 0 0 / 8%);
-
-        @include mobile-or-tablet-screen {
-            padding: 1.8rem 1.6rem;
-            border-radius: 1.6rem;
-        }
-
-        h2 {
-            margin: 0;
-            font-family: 'Playfair Display', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
-            font-size: 3.6rem;
-            font-weight: 600;
-            line-height: 1.12;
-            letter-spacing: -0.02em;
-            color: var(--text-prominent);
-
-            @include mobile-screen {
-                font-size: 2.6rem;
-            }
-        }
-
-        p {
-            margin: 0;
-            max-width: 62rem;
-            font-size: 1.35rem;
-            line-height: 1.55;
-            color: var(--text-less-prominent);
-        }
-    }
-
-    .davies-landing__eyebrow {
-        font-family: Inter, 'Inter var', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-        font-size: 1.05rem;
-        font-weight: 700;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: var(--brand-secondary, #10b981);
-    }
-
     .davies-landing__workspace {
         display: flex;
         flex-direction: column;

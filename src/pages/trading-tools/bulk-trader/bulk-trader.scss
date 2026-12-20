@@ -482,6 +482,24 @@
         }
     }
 
+    &-parallel {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+
+        .bt-input {
+            flex: 0 0 11rem;
+            width: 11rem;
+        }
+
+        small {
+            flex: 1;
+            color: var(--bt-muted);
+            font-size: 0.98rem;
+            line-height: 1.45;
+        }
+    }
+
     &-exposure {
         display: grid;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1074,6 +1092,114 @@
         gap: 0.7rem;
     }
 
+    &-batch {
+        padding: 0.9rem;
+        border: 1px solid rgb(34 211 238 / 30%);
+        border-radius: 1.1rem;
+        background:
+            radial-gradient(30rem 12rem at 100% 0%, rgb(139 92 246 / 18%), transparent 70%),
+            rgb(6 9 21 / 72%);
+
+        > header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.7rem;
+            flex-wrap: wrap;
+            margin-bottom: 0.65rem;
+
+            span {
+                color: var(--bt-cyan);
+                font-size: 0.92rem;
+                font-weight: 800;
+                letter-spacing: 0.1em;
+            }
+
+            strong {
+                color: #ddd6fe;
+                font-size: 0.95rem;
+                font-weight: 750;
+                font-variant-numeric: tabular-nums;
+                overflow-wrap: anywhere;
+            }
+        }
+
+        &__grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.45rem;
+
+            > div {
+                display: flex;
+                flex-direction: column;
+                gap: 0.1rem;
+                padding: 0.5rem 0.55rem;
+                border: 1px solid var(--bt-line);
+                border-radius: 0.8rem;
+                background: rgb(7 10 23 / 58%);
+
+                span {
+                    color: var(--bt-muted);
+                    font-size: 0.78rem;
+                    font-weight: 650;
+                    letter-spacing: 0.02em;
+                    text-transform: uppercase;
+                }
+
+                strong {
+                    color: var(--bt-text);
+                    font-size: 1.15rem;
+                    font-weight: 800;
+                    font-variant-numeric: tabular-nums;
+
+                    &.is-up {
+                        color: var(--bt-green);
+                    }
+
+                    &.is-down {
+                        color: var(--bt-red);
+                    }
+                }
+            }
+        }
+
+        &__money {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.45rem;
+            margin-top: 0.45rem;
+
+            > div {
+                display: flex;
+                flex-direction: column;
+                gap: 0.15rem;
+                min-width: 0;
+                padding: 0.55rem;
+                border: 1px solid var(--bt-line);
+                border-radius: 0.8rem;
+                background: rgb(7 10 23 / 58%);
+
+                > span {
+                    color: var(--bt-muted);
+                    font-size: 0.78rem;
+                    font-weight: 650;
+                    text-transform: uppercase;
+                }
+
+                .bt-money strong {
+                    font-size: 1.05rem;
+                }
+            }
+        }
+
+        &__meta {
+            margin: 0.55rem 0 0;
+            color: var(--bt-muted);
+            font-size: 0.88rem;
+            line-height: 1.45;
+        }
+    }
+
     &-tx {
         padding: 0.9rem;
         border: 1px solid var(--bt-line);
@@ -1320,6 +1446,20 @@
         }
 
         &-exposure {
+            grid-template-columns: 1fr;
+        }
+
+        &-parallel {
+            align-items: stretch;
+            flex-direction: column;
+
+            .bt-input {
+                flex: 0 0 auto;
+                width: 100%;
+            }
+        }
+
+        &-batch__money {
             grid-template-columns: 1fr;
         }
 

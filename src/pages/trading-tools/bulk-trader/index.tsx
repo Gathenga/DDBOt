@@ -4,43 +4,32 @@ import { useLiveTicks } from '@/pages/analysis-centre/analysis-api';
 import { calculateDigitStats, digitsFromPrices, recentParity } from '@/pages/analysis-centre/analysis-utils';
 import { DISPLAY_CURRENCY_FLAGS,useDisplayMoney } from '@/utils/display-currency';
 import MarketSelect from '../components/market-select';
-import {
-    buyProposal,
-    fetchContractOffers,
-    requestProposal,
-    TContractOffer,
-    TProposal,
-    TPurchase,
-} from '../trading-api';
-import { PurchaseGuard } from '../trading-tools-utils';
+import { buyProposal, fetchContractOffers, requestProposal, TContractOffer } from '../trading-api';
 import { contractStatusLabel, useContractStatuses } from '../use-contract-status';
 import { useTradingSession } from '../use-trading-session';
+import { createBatchId, runBulkBatch, type TBulkItem } from './bulk-batch-engine';
 import {
     buildBulkInstrument,
+    BULK_DEFAULT_CONCURRENT,
+    BULK_MAX_CONCURRENT,
     BULK_MAX_TRADES,
     BULK_TRADE_PRESETS,
+    bulkConfirmationSpanMs,
+    clampBulkConcurrency,
     defaultPredictionFor,
     getBulkContract,
     normalisePrediction,
     offeredBulkContracts,
     predictionLabel,
+    readStoredBulkConcurrency,
+    saveBulkConcurrency,
+    summariseBulkBatch,
     validateBulkSetup,
 } from './bulk-trader-utils';
 import './bulk-trader.scss';
 
-type TItemStatus = 'pending' | 'quoting' | 'bought' | 'failed' | 'cancelled';
 type TPhase = 'idle' | 'running' | 'paused' | 'stopping' | 'finished';
 type TPanelTab = 'summary' | 'transactions' | 'journal';
-
-type TBulkItem = {
-    index: number;
-    status: TItemStatus;
-    proposal?: TProposal;
-    purchase?: TPurchase;
-    error?: string;
-    quote_ms?: number;
-    buy_ms?: number;
-};
 
 type TJournalEntry = {
     at: number;
@@ -68,6 +57,7 @@ const BulkTrader = () => {
     const [stake_display, setStakeDisplay] = React.useState('10');
     const [trade_count, setTradeCount] = React.useState(1);
     const [custom_count, setCustomCount] = React.useState('10');
+    const [max_concurrent, setMaxConcurrent] = React.useState(() => readStoredBulkConcurrency());
     const [offers, setOffers] = React.useState<TContractOffer[]>([]);
     const [offers_loading, setOffersLoading] = React.useState(false);
     const [offers_error, setOffersError] = React.useState('');
@@ -80,10 +70,10 @@ const BulkTrader = () => {
     const [started_at, setStartedAt] = React.useState<number | null>(null);
     const [ended_at, setEndedAt] = React.useState<number | null>(null);
     const [run_stop_reason, setRunStopReason] = React.useState('');
+    const [batch_id, setBatchId] = React.useState('');
 
     const pause_ref = React.useRef(false);
     const stop_ref = React.useRef(false);
-    const guard = React.useRef(new PurchaseGuard());
     const running_ref = React.useRef(false);
 
     const selected_market = markets.find(item => item.symbol === symbol);
@@ -178,6 +168,7 @@ const BulkTrader = () => {
         setEndedAt(null);
         setRunStopReason('');
         setFormErrors([]);
+        setBatchId('');
         // is_running is checked above but left out of the deps so the finished
         // run keeps its transactions visible after the phase changes.
         // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -251,138 +242,105 @@ const BulkTrader = () => {
             native_stake
         );
         const count = Math.trunc(trade_count);
+        const concurrency = clampBulkConcurrency(max_concurrent);
+        const next_batch_id = createBatchId();
         running_ref.current = true;
         pause_ref.current = false;
         stop_ref.current = false;
-        guard.current.clear();
         setFormErrors([]);
         setJournal([]);
         setRunStopReason('');
         setStartedAt(Date.now());
         setEndedAt(null);
+        setBatchId(next_batch_id);
         setPanelTab('transactions');
         setPhase('running');
-        const initial: TBulkItem[] = Array.from({ length: count }, (_, index) => ({ index, status: 'pending' }));
+        const initial: TBulkItem[] = Array.from({ length: count }, (_, index) => ({
+            index,
+            status: 'pending',
+            requested_at: Date.now(),
+        }));
         setItems(initial);
         log(
-            `Batch started: ${count} × ${getBulkContract(contract_type)?.label ?? contract_type} on ${selected_market?.name ?? symbol} (${symbol}). Stake ${stake_display} ${display_currency} = ${native_stake.toFixed(2)} ${native_currency} each.`,
+            `Batch ${next_batch_id} started: ${count} × ${getBulkContract(contract_type)?.label ?? contract_type} on ${
+                selected_market?.name ?? symbol
+            } (${symbol}). Stake ${stake_display} ${display_currency} = ${native_stake.toFixed(
+                2
+            )} ${native_currency} each. Max ${concurrency} concurrent requests.`,
             'info'
         );
 
-        const next_items = initial.map(item => ({ ...item }));
         const updateItem = (index: number, patch: Partial<TBulkItem>) => {
-            next_items[index] = { ...next_items[index], ...patch };
-            setItems(next_items.map(item => ({ ...item })));
+            setItems(previous => previous.map((item, item_index) => (item_index === index ? { ...item, ...patch } : item)));
         };
-        let stopped_by_user = false;
 
-        for (let index = 0; index < count; index += 1) {
-            if (stop_ref.current) {
-                for (let rest = index; rest < count; rest += 1) {
-                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
-                }
-                stopped_by_user = true;
-                break;
-            }
-            while (pause_ref.current && !stop_ref.current) {
-                await delay(100);
-            }
-            if (stop_ref.current) {
-                for (let rest = index; rest < count; rest += 1) {
-                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
-                }
-                stopped_by_user = true;
-                break;
-            }
-
-            updateItem(index, { status: 'quoting' });
-            const quote_started = performance.now();
-            const quote = await requestProposal(instrument, native_currency);
-            const quote_ms = performance.now() - quote_started;
-            if (!quote.ok) {
-                updateItem(index, { status: 'failed', error: quote.error, quote_ms });
-                log(`Trade #${index + 1} quote failed after ${ms(quote_ms)}: ${quote.error}`, 'error');
-                continue;
-            }
-            updateItem(index, { proposal: quote.proposal, quote_ms });
-            log(
-                `Trade #${index + 1} quoted in ${ms(quote_ms)}: ${quote.proposal.ask_price.toFixed(2)} ${native_currency} → ${quote.proposal.payout.toFixed(2)} ${native_currency}.`,
-                'info'
-            );
-
-            if (stop_ref.current) {
-                updateItem(index, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
-                stopped_by_user = true;
-                for (let rest = index + 1; rest < count; rest += 1) {
-                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
-                }
-                break;
-            }
-
-            const lock_key = `${index}:${quote.proposal.id}`;
-            if (!guard.current.tryLock(lock_key)) {
-                updateItem(index, { status: 'failed', error: 'This trade was already sent once.' });
-                log(`Trade #${index + 1} was blocked because the same quote was already sent.`, 'warn');
-                continue;
-            }
-            const buy_started = performance.now();
-            const bought = await buyProposal(
-                { id: quote.proposal.id, ask_price: quote.proposal.ask_price },
-                {
+        try {
+            const result = await runBulkBatch({
+                batch_id: next_batch_id,
+                count,
+                instrument,
+                currency: native_currency,
+                buy_context: {
                     account: loginid,
                     currency: native_currency,
                     source: 'bulk-trader',
                     symbol,
                     contract_type,
-                }
-            );
-            const buy_ms = performance.now() - buy_started;
-            if (bought.ok) {
-                updateItem(index, { status: 'bought', purchase: bought.purchase, buy_ms });
-                log(
-                    `Trade #${index + 1} confirmed: contract ${bought.purchase.contract_id} bought in ${ms(buy_ms)} for ${bought.purchase.buy_price.toFixed(2)} ${native_currency}.`,
-                    'success'
-                );
-            } else {
-                guard.current.release(lock_key);
-                updateItem(index, { status: 'failed', error: bought.error, buy_ms });
-                log(`Trade #${index + 1} purchase failed after ${ms(buy_ms)}: ${bought.error}`, 'error');
-            }
+                },
+                max_concurrent: concurrency,
+                available_balance: balance,
+                requestProposal,
+                buyProposal,
+                checkStop: () => stop_ref.current,
+                waitIfPaused: async () => {
+                    while (pause_ref.current && !stop_ref.current) await delay(50);
+                },
+                onUpdate: updateItem,
+                onLog: log,
+            });
+            setItems(result.items);
+            const summary = summariseBulkBatch(result.items);
+            const reason = result.stopped_by_user
+                ? `Batch ${next_batch_id} stopped by you. ${summary.cancelled} cancelled, ${summary.bought} purchased. Already purchased contracts keep settling in this panel.`
+                : `Batch ${next_batch_id} finished. Requested ${summary.requested}, purchased ${summary.bought}, rejected ${summary.failed}, cancelled ${summary.cancelled}.`;
+            setRunStopReason(reason);
+            setEndedAt(result.ended_at);
+            setPhase('finished');
+            log(reason, result.stopped_by_user || summary.failed ? 'warn' : 'success');
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'The batch stopped with an unexpected error.';
+            setRunStopReason(`Batch ${next_batch_id} stopped with an error: ${message}`);
+            setEndedAt(Date.now());
+            setPhase('finished');
+            log(`Batch ${next_batch_id} stopped with an error: ${message}`, 'error');
+        } finally {
+            running_ref.current = false;
         }
-
-        const bought_count = next_items.filter(item => item.status === 'bought').length;
-        const failed_count = next_items.filter(item => item.status === 'failed').length;
-        const cancelled_count = next_items.filter(item => item.status === 'cancelled').length;
-        const reason = stopped_by_user
-            ? `Stopped by you. ${cancelled_count} trade${cancelled_count === 1 ? '' : 's'} cancelled before sending.`
-            : `Batch finished. ${bought_count} bought, ${failed_count} failed.`;
-        setRunStopReason(reason);
-        setEndedAt(Date.now());
-        setPhase('finished');
-        log(reason, stopped_by_user ? 'warn' : failed_count ? 'warn' : 'success');
-        running_ref.current = false;
     };
 
     const pause = () => {
         if (phase !== 'running') return;
         pause_ref.current = true;
         setPhase('paused');
-        log('Paused. The current request will finish, then no new trade starts until you resume.', 'warn');
+        log('Paused. Requests already sent finish normally. No new request starts until you resume.', 'warn');
     };
 
     const resume = () => {
         if (phase !== 'paused') return;
         pause_ref.current = false;
         setPhase('running');
-        log('Resumed. The next trade will start now.', 'info');
+        log('Resumed. Waiting requests can start again.', 'info');
     };
 
     const stop = () => {
         if (!is_running) return;
         stop_ref.current = true;
         pause_ref.current = false;
-        setPhase(current => (current === 'paused' ? 'stopping' : 'stopping'));
-        log('Stop requested. No new purchase will be sent. Open contracts settle normally.', 'warn');
+        setPhase('stopping');
+        log(
+            'Stop requested. No new purchase will be sent. Purchases already sent finish, and open contracts settle normally.',
+            'warn'
+        );
     };
 
     const reset_statistics = () => {
@@ -394,6 +352,7 @@ const BulkTrader = () => {
         setEndedAt(null);
         setRunStopReason('');
         setFormErrors([]);
+        setBatchId('');
         tick_feed.refresh();
         log('Statistics reset for this Bulk Trader session. Live digit counts reload from fresh ticks.', 'info');
     };
@@ -408,43 +367,8 @@ const BulkTrader = () => {
     const statuses = useContractStatuses(purchased_ids);
 
     // Totals come only from confirmed purchases and settled contract updates.
-    const totals = React.useMemo(() => {
-        let total_stake = 0;
-        let total_payout = 0;
-        let total_profit = 0;
-        let won = 0;
-        let lost = 0;
-        let settled = 0;
-        let open = 0;
-        items.forEach(item => {
-            if (item.status !== 'bought' || !item.purchase) return;
-            const purchase = item.purchase;
-            const status = statuses[purchase.contract_id];
-            total_stake += Number(purchase.buy_price) || 0;
-            if (status?.is_sold) {
-                settled += 1;
-                total_payout += Number(status.payout) || 0;
-                total_profit += Number(status.profit) || 0;
-                if (status.status === 'won') won += 1;
-                else if (status.status === 'lost') lost += 1;
-            } else {
-                open += 1;
-            }
-        });
-        return {
-            requested: items.length,
-            bought: items.filter(item => item.status === 'bought').length,
-            failed: items.filter(item => item.status === 'failed').length,
-            pending: items.filter(item => item.status === 'pending' || item.status === 'quoting').length,
-            settled,
-            open,
-            won,
-            lost,
-            total_stake,
-            total_payout,
-            total_profit,
-        };
-    }, [items, statuses]);
+    const totals = React.useMemo(() => summariseBulkBatch(items, statuses), [items, statuses]);
+    const confirmation_span_ms = React.useMemo(() => bulkConfirmationSpanMs(items), [items]);
 
     const showDisplay = (amount: number | null | undefined) => {
         if (amount === null || amount === undefined || !Number.isFinite(amount)) return { primary: '—', secondary: '' };
@@ -523,8 +447,8 @@ const BulkTrader = () => {
                     <span className='bt-hero__eyebrow'>Davies Bulk Terminal</span>
                     <h2>Bulk Trader</h2>
                     <p>
-                        One setup, many real Deriv contracts. Every purchase is quoted, confirmed and tracked on its
-                        own.
+                        One setup, many real Deriv contracts. The batch quotes and submits together, then every
+                        purchase is confirmed and tracked on its own.
                     </p>
                 </div>
                 <div className='bt-hero__account'>
@@ -773,9 +697,37 @@ const BulkTrader = () => {
                                     </label>
                                 </div>
                                 <small>
-                                    From 1 to {BULK_MAX_TRADES} contracts. Each contract is bought separately.
+                                    From 1 to {BULK_MAX_TRADES} contracts. Stake is per contract. All valid proposals
+                                    in the batch are submitted together, up to the request limit below.
                                 </small>
                             </div>
+
+                            <label className='bt-field bt-field--wide'>
+                                <span>Maximum concurrent requests</span>
+                                <div className='bt-parallel'>
+                                    <input
+                                        id='bt-max-concurrent'
+                                        className='bt-input'
+                                        type='number'
+                                        min={1}
+                                        max={BULK_MAX_CONCURRENT}
+                                        step={1}
+                                        value={max_concurrent}
+                                        disabled={is_locked}
+                                        onChange={event => {
+                                            const next = clampBulkConcurrency(event.target.value);
+                                            setMaxConcurrent(next);
+                                            saveBulkConcurrency(next);
+                                        }}
+                                        data-testid='bt-max-concurrent'
+                                    />
+                                    <small>
+                                        From 1 to {BULK_MAX_CONCURRENT} requests in flight at the same time. Default{' '}
+                                        {BULK_DEFAULT_CONCURRENT} sends a batch of up to {BULK_DEFAULT_CONCURRENT}{' '}
+                                        contracts at once. Extra trades start as slots become free.
+                                    </small>
+                                </div>
+                            </label>
                         </div>
 
                         <div className='bt-exposure'>
@@ -869,8 +821,8 @@ const BulkTrader = () => {
                                                 : 'BATCH FINISHED'}
                                     </strong>
                                     <span>
-                                        {totals.bought}/{totals.requested} bought · {totals.failed} failed ·{' '}
-                                        {totals.pending} pending · {totals.settled} settled
+                                        {totals.submitted}/{totals.requested} submitted · {totals.bought} purchased ·{' '}
+                                        {totals.failed} rejected · {totals.pending} pending · {totals.settled} settled
                                     </span>
                                 </div>
                                 <div className='bt-progress__track'>
@@ -1012,28 +964,32 @@ const BulkTrader = () => {
                                         <strong>{totals.requested}</strong>
                                     </div>
                                     <div>
-                                        <span>Bought</span>
+                                        <span>Submitted</span>
+                                        <strong>{totals.submitted}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Purchased</span>
                                         <strong className='is-up'>{totals.bought}</strong>
                                     </div>
                                     <div>
-                                        <span>Failed</span>
+                                        <span>Rejected / failed</span>
                                         <strong className={totals.failed ? 'is-down' : ''}>{totals.failed}</strong>
                                     </div>
                                     <div>
-                                        <span>Pending</span>
+                                        <span>Pending requests</span>
                                         <strong>{totals.pending}</strong>
                                     </div>
                                     <div>
-                                        <span>Settled</span>
+                                        <span>Cancelled</span>
+                                        <strong>{totals.cancelled}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Completed (settled)</span>
                                         <strong>{totals.settled}</strong>
                                     </div>
                                     <div>
-                                        <span>Open</span>
+                                        <span>Open (awaiting settlement)</span>
                                         <strong>{totals.open}</strong>
-                                    </div>
-                                    <div>
-                                        <span>Number of runs</span>
-                                        <strong>{totals.bought}</strong>
                                     </div>
                                     <div>
                                         <span>Contracts won</span>
@@ -1070,6 +1026,71 @@ const BulkTrader = () => {
 
                         {panel_tab === 'transactions' && (
                             <div className='bt-transactions' data-testid='bt-transactions'>
+                                {batch_id && items.length > 0 && (
+                                    <section className='bt-batch' data-testid='bt-batch'>
+                                        <header>
+                                            <span>BATCH EXECUTION</span>
+                                            <strong data-testid='bt-batch-id'>{batch_id}</strong>
+                                        </header>
+                                        <div className='bt-batch__grid'>
+                                            <div>
+                                                <span>Requested</span>
+                                                <strong>{totals.requested}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Submitted</span>
+                                                <strong>{totals.submitted}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Purchased</span>
+                                                <strong className='is-up'>{totals.bought}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Pending</span>
+                                                <strong>{totals.pending}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Rejected / failed</span>
+                                                <strong className={totals.failed ? 'is-down' : ''}>{totals.failed}</strong>
+                                            </div>
+                                            <div>
+                                                <span>Open / settled</span>
+                                                <strong>
+                                                    {totals.open} / {totals.settled}
+                                                </strong>
+                                            </div>
+                                        </div>
+                                        <div className='bt-batch__money'>
+                                            <div>
+                                                <span>Total stake</span>
+                                                {renderMoney(totals.total_stake)}
+                                            </div>
+                                            <div>
+                                                <span>Total payout</span>
+                                                {renderMoney(totals.total_payout)}
+                                            </div>
+                                            <div>
+                                                <span>Batch profit / loss</span>
+                                                {renderMoney(
+                                                    totals.total_profit,
+                                                    totals.total_profit > 0
+                                                        ? 'is-up'
+                                                        : totals.total_profit < 0
+                                                          ? 'is-down'
+                                                          : ''
+                                                )}
+                                            </div>
+                                        </div>
+                                        <p className='bt-batch__meta'>
+                                            Up to {clampBulkConcurrency(max_concurrent)} concurrent requests · first to
+                                            last confirmation:{' '}
+                                            {confirmation_span_ms !== null ? ms(confirmation_span_ms) : '—'}
+                                            {phase !== 'idle' && phase !== 'finished'
+                                                ? ' · confirmations can arrive in any order'
+                                                : ''}
+                                        </p>
+                                    </section>
+                                )}
                                 {!items.length && (
                                     <p className='bt-empty'>No trades yet. Start a batch to see every contract here.</p>
                                 )}
@@ -1079,16 +1100,24 @@ const BulkTrader = () => {
                                         item.status === 'bought'
                                             ? status
                                                 ? contractStatusLabel(status)
-                                                : 'Open'
-                                            : item.status === 'quoting'
-                                              ? 'Quoting'
-                                              : item.status === 'pending'
-                                                ? 'Pending'
-                                                : item.status === 'failed'
-                                                  ? 'Failed'
-                                                  : item.status === 'cancelled'
-                                                    ? 'Cancelled'
-                                                    : item.status;
+                                                : 'Purchased'
+                                            : item.status === 'submitting'
+                                              ? item.error
+                                                  ? 'Retrying'
+                                                  : 'Submitted'
+                                              : item.status === 'quoted'
+                                                ? 'Quote ready'
+                                                : item.status === 'quoting'
+                                                  ? item.error
+                                                      ? 'Retrying quote'
+                                                      : 'Quoting'
+                                                  : item.status === 'pending'
+                                                    ? 'Requested'
+                                                    : item.status === 'failed'
+                                                      ? 'Rejected'
+                                                      : item.status === 'cancelled'
+                                                        ? 'Cancelled'
+                                                        : item.status;
                                     const tone =
                                         item.status === 'failed'
                                             ? 'is-down'

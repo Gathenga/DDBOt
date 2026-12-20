@@ -63,46 +63,154 @@ type TMessage = {
     };
 };
 
+type TSubscriptionRecord = {
+    subscription_id?: string;
+    cancelled: boolean;
+};
+
+type TApiWithSend = {
+    send?: (request: unknown) => Promise<unknown> | unknown;
+    onMessage?: () => {
+        subscribe: (callback: (message: unknown) => void) => {
+            unsubscribe: () => void;
+        };
+    };
+};
+
+const forgetSubscription = (subscription_id: string) => {
+    const api = api_base.api as TApiWithSend | null;
+    try {
+        const result = api?.send?.({ forget: subscription_id });
+        if (result && typeof (result as Promise<unknown>).catch === 'function') {
+            (result as Promise<unknown>).catch(() => undefined);
+        }
+    } catch {
+        // The socket can already be closed. There is nothing to forget then.
+    }
+};
+
 /**
- * Watches contract updates for the given ids.
+ * Watches contract updates independently for every confirmed contract id.
  *
- * `api_base` already holds the `proposal_open_contract` WebSocket subscription.
- * This hook only listens to the messages that already arrive, so it opens no
- * second Deriv subscription.
+ * Each id gets its own `proposal_open_contract` subscription and its own
+ * cleanup. The hook also listens to the existing shared stream, so a message
+ * that arrives while React is adding a new contract is not lost.
  */
 export const useContractStatuses = (contract_ids: number[]): Record<number, TContractStatus> => {
     const key = contract_ids.join(',');
     const [statuses, setStatuses] = React.useState<Record<number, TContractStatus>>({});
+    const wanted_ref = React.useRef<Set<number>>(new Set());
+    const subscriptions_ref = React.useRef<Map<number, TSubscriptionRecord>>(new Map());
 
+    const handleRaw = React.useCallback((raw: TRawOpenContract) => {
+        const next = normaliseContract(raw);
+        if (!next || !wanted_ref.current.has(next.contract_id)) return;
+        setStatuses(previous => {
+            const existing = previous[next.contract_id];
+            if (
+                existing &&
+                existing.is_sold === next.is_sold &&
+                existing.status === next.status &&
+                existing.profit === next.profit &&
+                existing.payout === next.payout &&
+                existing.current_spot === next.current_spot &&
+                existing.entry_spot === next.entry_spot &&
+                existing.exit_tick === next.exit_tick &&
+                existing.sell_price === next.sell_price
+            ) {
+                return previous;
+            }
+            return { ...previous, [next.contract_id]: next };
+        });
+    }, []);
+
+    // Listen to the shared connection stream for already-open subscriptions.
     React.useEffect(() => {
-        const wanted = key
-            ? key
-                  .split(',')
-                  .map(Number)
-                  .filter(id => Number.isFinite(id) && id > 0)
-            : [];
-        if (!wanted.length) {
+        const api = api_base.api as TApiWithSend | null;
+        if (!api?.onMessage) return;
+        const subscription = api.onMessage().subscribe((message: unknown) => {
+            const typed = message as TMessage;
+            if (typed?.data?.msg_type !== 'proposal_open_contract') return;
+            if (typed.data.proposal_open_contract) handleRaw(typed.data.proposal_open_contract);
+        });
+        return () => subscription.unsubscribe();
+    }, [handleRaw]);
+
+    // Add and remove one independent subscription per contract id.
+    React.useEffect(() => {
+        const wanted = new Set(
+            key
+                ? key
+                      .split(',')
+                      .map(Number)
+                      .filter(id => Number.isFinite(id) && id > 0)
+                : []
+        );
+        wanted_ref.current = wanted;
+
+        const subscriptions = subscriptions_ref.current;
+        subscriptions.forEach((record, id) => {
+            if (wanted.has(id)) return;
+            record.cancelled = true;
+            if (record.subscription_id) forgetSubscription(record.subscription_id);
+            subscriptions.delete(id);
+        });
+
+        if (!wanted.size) {
             setStatuses({});
             return;
         }
 
-        const api = api_base.api;
-        if (!api?.onMessage) return;
+        const api = api_base.api as TApiWithSend | null;
+        if (!api?.send) return;
 
-        const subscription = api.onMessage().subscribe((message: unknown) => {
-            const typed = message as TMessage;
-            if (typed?.data?.msg_type !== 'proposal_open_contract') return;
-            const raw = typed.data.proposal_open_contract;
-            if (!raw) return;
-            const next = normaliseContract(raw);
-            if (!next || !wanted.includes(next.contract_id)) return;
-            setStatuses(previous =>
-                previous[next.contract_id] === next ? previous : { ...previous, [next.contract_id]: next }
-            );
+        wanted.forEach(id => {
+            if (subscriptions.has(id)) return;
+            const record: TSubscriptionRecord = { cancelled: false };
+            subscriptions.set(id, record);
+            try {
+                const result = api.send?.({
+                    proposal_open_contract: 1,
+                    contract_id: id,
+                    subscribe: 1,
+                });
+                if (!result || typeof (result as Promise<unknown>).then !== 'function') return;
+                (result as Promise<unknown>)
+                    .then(response => {
+                        const typed = response as {
+                            subscription?: { id?: unknown };
+                            proposal_open_contract?: TRawOpenContract;
+                        };
+                        const subscription_id =
+                            typed?.subscription?.id === undefined ? undefined : String(typed.subscription.id);
+                        if (record.cancelled || !wanted_ref.current.has(id)) {
+                            if (subscription_id) forgetSubscription(subscription_id);
+                            subscriptions.delete(id);
+                            return;
+                        }
+                        if (subscription_id) record.subscription_id = subscription_id;
+                        if (typed?.proposal_open_contract) handleRaw(typed.proposal_open_contract);
+                    })
+                    .catch(() => {
+                        if (subscriptions.get(id) === record) subscriptions.delete(id);
+                    });
+            } catch {
+                subscriptions.delete(id);
+            }
         });
+    }, [key, handleRaw]);
 
-        return () => subscription.unsubscribe();
-    }, [key]);
+    // Never leave a contract stream open after leaving the page.
+    React.useEffect(() => {
+        const subscriptions = subscriptions_ref.current;
+        return () => {
+            subscriptions.forEach(record => {
+                record.cancelled = true;
+                if (record.subscription_id) forgetSubscription(record.subscription_id);
+            });
+            subscriptions.clear();
+        };
+    }, []);
 
     return statuses;
 };

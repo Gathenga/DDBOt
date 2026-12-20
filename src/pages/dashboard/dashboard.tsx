@@ -8,6 +8,7 @@ import { loadXmlIntoBotBuilder } from '../bot-builder/load-xml-bot';
 import { formatFileSize, MAX_XML_FILE_SIZE } from '../bot-builder/xml-import/xml-validator';
 import OnboardTourHandler from '../tutorials/dbot-tours/onboarding-tour';
 import DashboardBotList from './bot-list/dashboard-bot-list';
+import WcbsRadioHero from './wcbs-radio';
 
 type TImportStatus = {
     kind: 'success' | 'error';
@@ -92,14 +93,7 @@ const DashboardComponent = observer(({ handleTabChange }: TDashboardProps) => {
                 })}
             >
                 <div className='davies-landing'>
-                    <header className='davies-landing__hero'>
-                        <span className='davies-landing__eyebrow'>Khabib FX</span>
-                        <h2>Khabib FX Trading Hub</h2>
-                        <p>
-                            Import your Deriv XML bot to start trading. The bot opens in Bot Builder with your live
-                            Deriv account and market data.
-                        </p>
-                    </header>
+                    <WcbsRadioHero />
 
                     <section className='davies-landing__workspace' aria-label='Bot workspace'>
                         <div

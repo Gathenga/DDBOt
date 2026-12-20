@@ -14,7 +14,44 @@ export type TProposal = {
     date_expiry?: number;
 };
 
-export type TProposalResult = { ok: true; proposal: TProposal } | { ok: false; error: string };
+export type TApiFailureDetails = {
+    error_code?: string;
+    error_source?: 'api' | 'transport';
+    retry_after_ms?: number;
+};
+
+export type TProposalResult = { ok: true; proposal: TProposal } | ({ ok: false; error: string } & TApiFailureDetails);
+
+const readFailureDetails = (error: unknown, source: 'api' | 'transport'): TApiFailureDetails => {
+    if (!error || typeof error !== 'object') return { error_source: source };
+    const record = error as Record<string, unknown>;
+    const nested =
+        record.error && typeof record.error === 'object' ? (record.error as Record<string, unknown>) : undefined;
+    const code =
+        typeof nested?.code === 'string' && nested.code
+            ? nested.code
+            : typeof record.code === 'string' && record.code
+              ? record.code
+              : undefined;
+    const raw_retry_ms = nested?.retry_after_ms ?? record.retry_after_ms;
+    const raw_retry_seconds = nested?.retry_after ?? record.retry_after;
+    let retry_after_ms: number | undefined;
+    if (typeof raw_retry_ms === 'number' && Number.isFinite(raw_retry_ms) && raw_retry_ms > 0) {
+        retry_after_ms = raw_retry_ms;
+    } else if (typeof raw_retry_seconds === 'number' && Number.isFinite(raw_retry_seconds) && raw_retry_seconds > 0) {
+        retry_after_ms = raw_retry_seconds <= 120 ? raw_retry_seconds * 1000 : raw_retry_seconds;
+    }
+    return {
+        error_code: code,
+        error_source: nested ? 'api' : source,
+        retry_after_ms,
+    };
+};
+
+const failureSource = (error: unknown): 'api' | 'transport' =>
+    !!error && typeof error === 'object' && 'error' in error && !!(error as { error?: unknown }).error
+        ? 'api'
+        : 'transport';
 
 export type TContractOffer = {
     contract_type: string;
@@ -91,7 +128,9 @@ export const requestProposal = async (instrument: TInstrument, currency: string)
             error?: unknown;
         };
 
-        if (response?.error) return { ok: false, error: formatApiError(response.error) };
+        if (response?.error) {
+            return { ok: false, error: formatApiError(response.error), ...readFailureDetails(response.error, 'api') };
+        }
 
         const proposal = response?.proposal;
         if (!proposal || proposal.id === undefined || proposal.ask_price === undefined) {
@@ -113,7 +152,7 @@ export const requestProposal = async (instrument: TInstrument, currency: string)
             },
         };
     } catch (error) {
-        return { ok: false, error: formatApiError(error) };
+        return { ok: false, error: formatApiError(error), ...readFailureDetails(error, failureSource(error)) };
     }
 };
 
@@ -125,7 +164,7 @@ export type TPurchase = {
     longcode?: string;
 };
 
-export type TPurchaseResult = { ok: true; purchase: TPurchase } | { ok: false; error: string };
+export type TPurchaseResult = { ok: true; purchase: TPurchase } | ({ ok: false; error: string } & TApiFailureDetails);
 
 export type TPurchaseContext = {
     account: string;
@@ -161,13 +200,16 @@ export const buyProposal = async (
             error?: unknown;
         };
 
-        if (response?.error) return { ok: false, error: formatApiError(response.error) };
+        if (response?.error) {
+            return { ok: false, error: formatApiError(response.error), ...readFailureDetails(response.error, 'api') };
+        }
 
         const buy = response?.buy;
         if (!buy || buy.contract_id === undefined) {
             return {
                 ok: false,
-                error: 'Deriv did not confirm the purchase. Check the open contracts before you try again.',
+                error: 'Deriv did not confirm the purchase. Check the open contracts before trying again.',
+                error_source: 'api',
             };
         }
 
@@ -194,6 +236,6 @@ export const buyProposal = async (
 
         return { ok: true, purchase };
     } catch (error) {
-        return { ok: false, error: formatApiError(error) };
+        return { ok: false, error: formatApiError(error), ...readFailureDetails(error, failureSource(error)) };
     }
 };
