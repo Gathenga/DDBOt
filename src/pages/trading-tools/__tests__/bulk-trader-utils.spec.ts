@@ -85,6 +85,14 @@ describe('Bulk Trader helpers', () => {
         expect(clampBulkConcurrency('bad')).toBe(BULK_DEFAULT_CONCURRENT);
     });
 
+    it('accepts converted stakes with two decimal places without float errors', () => {
+        expect(validateBulkSetup({ ...setup, stake_display: '130.36' }, options)).toEqual([]);
+        expect(validateBulkSetup({ ...setup, stake_display: '130.3' }, options)).toEqual([]);
+        expect(validateBulkSetup({ ...setup, stake_display: '130.365' }, options).join(' ')).toContain(
+            '2 decimal places'
+        );
+    });
+
     it('validates that a signed-in account has a usable balance', () => {
         expect(validateBulkSetup(setup, { ...options, balance_native: 0 }).join(' ')).toContain('balance');
         expect(validateBulkSetup(setup, { ...options, is_logged_in: false, balance_native: 0 }).join(' ')).toContain(

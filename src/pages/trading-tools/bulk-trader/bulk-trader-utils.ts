@@ -303,8 +303,9 @@ export const validateBulkSetup = (
     if (!Number.isInteger(ticks) || ticks < 1 || ticks > 10)
         errors.push('Number of ticks must be a whole number from 1 to 10.');
     const display_stake = Number(setup.stake_display);
+    const scaled_stake = display_stake * 100;
     if (!Number.isFinite(display_stake) || display_stake <= 0) errors.push('Enter a stake greater than 0.');
-    else if (Math.round(display_stake * 100) !== display_stake * 100)
+    else if (Math.abs(scaled_stake - Math.round(scaled_stake)) > 1e-6)
         errors.push('Use at most 2 decimal places for the stake.');
     if (meta) {
         if (meta.prediction === 'over') {
