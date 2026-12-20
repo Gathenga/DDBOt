@@ -19,6 +19,10 @@ export const EXECUTION_MODES: TExecutionMode[] = ['slow', 'fast', 'super'];
 export const EXECUTION_MODE_KEY = 'davies-execution-mode';
 export const EXECUTION_MODE_EVENT = 'davies:execution-mode';
 export const EXECUTION_TIMING_EVENT = 'davies:execution-timing';
+export const MAX_CONCURRENCY_KEY = 'davies-max-open-contracts';
+export const MAX_CONCURRENCY_EVENT = 'davies:max-open-contracts';
+export const DEFAULT_MAX_OPEN_CONTRACTS = 3;
+export const MAX_OPEN_CONTRACTS_LIMIT = 10;
 export const MAX_SUPER_QUEUE = 50;
 
 export type TExecutionTiming = {
@@ -31,6 +35,8 @@ export type TExecutionTiming = {
     proposal_received_at: number | null;
     purchase_requested_at: number | null;
     purchase_confirmed_at: number | null;
+    settlement_at: number | null;
+    purchase_interval_ms: number | null;
     total_latency_ms: number | null;
     queued: boolean;
 };
@@ -46,13 +52,21 @@ export type TExecutionStats = {
     signals_received: number;
     signals_evaluated: number;
     signals_skipped: number;
+    eligible_signals: number;
     proposals_requested: number;
     proposals_received: number;
     purchases_requested: number;
     purchases_confirmed: number;
+    purchases_failed: number;
+    settlements: number;
+    open_contracts: number;
+    concurrency_skipped: number;
     queued_signals: number;
     queued_released: number;
     queued_dropped: number;
+    last_confirmation_at: number | null;
+    last_settlement_at: number | null;
+    average_confirmation_interval_ms: number | null;
     purchase_pending: boolean;
     queue_length: number;
     active: boolean;
@@ -87,13 +101,21 @@ const freshStats = (): TExecutionStats => ({
     signals_received: 0,
     signals_evaluated: 0,
     signals_skipped: 0,
+    eligible_signals: 0,
     proposals_requested: 0,
     proposals_received: 0,
     purchases_requested: 0,
     purchases_confirmed: 0,
+    purchases_failed: 0,
+    settlements: 0,
+    open_contracts: 0,
+    concurrency_skipped: 0,
     queued_signals: 0,
     queued_released: 0,
     queued_dropped: 0,
+    last_confirmation_at: null,
+    last_settlement_at: null,
+    average_confirmation_interval_ms: null,
     purchase_pending: false,
     queue_length: 0,
     active: false,
@@ -111,6 +133,10 @@ let seen_epoch: number | null = null;
 let fast_tick_index = 0;
 let last_received: TSignal | null = null;
 let queue: TSignal[] = [];
+let last_confirmation_at: number | null = null;
+let interval_count = 0;
+let interval_total = 0;
+let open_contract_ids = new Set<string>();
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -129,7 +155,9 @@ const emit = (timing: TExecutionTiming | null) => {
  * running strategy always finishes that purchase under the mode it started in.
  */
 export const setExecutionMode = (mode: TExecutionMode): boolean => {
-    if (!isExecutionMode(mode) || purchase_pending) return false;
+    // The generated trading loop is chosen when Run is pressed. Changing it
+    // mid-run would mix a sequential interpreter loop with SUPER scheduling.
+    if (!isExecutionMode(mode) || purchase_pending || session_active) return false;
     try {
         readWindow()?.localStorage.setItem(EXECUTION_MODE_KEY, mode);
     } catch {
@@ -145,7 +173,36 @@ export const setExecutionMode = (mode: TExecutionMode): boolean => {
     return true;
 };
 
-export const canSwitchExecutionMode = (): boolean => !purchase_pending;
+export const canSwitchExecutionMode = (): boolean => !purchase_pending && !session_active;
+
+export const clampMaxOpenContracts = (value: unknown): number => {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return DEFAULT_MAX_OPEN_CONTRACTS;
+    return Math.min(MAX_OPEN_CONTRACTS_LIMIT, Math.max(1, Math.trunc(numeric)));
+};
+
+export const getMaxOpenContracts = (): number => {
+    try {
+        const stored = readWindow()?.localStorage.getItem(MAX_CONCURRENCY_KEY);
+        return stored === null || stored === undefined
+            ? DEFAULT_MAX_OPEN_CONTRACTS
+            : clampMaxOpenContracts(stored);
+    } catch {
+        return DEFAULT_MAX_OPEN_CONTRACTS;
+    }
+};
+
+export const setMaxOpenContracts = (value: number): number => {
+    const next = clampMaxOpenContracts(value);
+    try {
+        readWindow()?.localStorage.setItem(MAX_CONCURRENCY_KEY, String(next));
+    } catch {
+        // The limit still applies for this session.
+    }
+    readWindow()?.dispatchEvent(new CustomEvent(MAX_CONCURRENCY_EVENT, { detail: next }));
+    notify();
+    return next;
+};
 
 /** Reset execution state when a bot run starts. */
 export const beginExecutionSession = (): void => {
@@ -155,6 +212,10 @@ export const beginExecutionSession = (): void => {
     fast_tick_index = 0;
     last_received = null;
     queue = [];
+    last_confirmation_at = null;
+    interval_count = 0;
+    interval_total = 0;
+    open_contract_ids = new Set<string>();
     stats = { ...freshStats(), active: true };
     notify();
 };
@@ -167,6 +228,9 @@ export const endExecutionSession = (): void => {
     fast_tick_index = 0;
     last_received = null;
     queue = [];
+    last_confirmation_at = null;
+    open_contract_ids = new Set<string>();
+    stats = { ...stats, open_contracts: 0 };
     notify();
 };
 
@@ -229,6 +293,44 @@ export const takeQueuedSignal = (): TSignal | null => {
 
 export const getQueuedSignalCount = (): number => queue.length;
 export const getLastAcceptedSignal = (): TSignal | null => last_received;
+
+/** Count a signal that reached the configured purchase condition. */
+export const markEligibleSignal = (): void => {
+    stats.eligible_signals += 1;
+    notify();
+};
+
+export const recordPurchaseFailed = (): void => {
+    stats.purchases_failed += 1;
+    notify();
+};
+
+export const recordConcurrencySkip = (): void => {
+    stats.concurrency_skipped += 1;
+    notify();
+};
+
+export const markContractOpened = (contract_id: string | number): void => {
+    open_contract_ids.add(String(contract_id));
+    stats.open_contracts = open_contract_ids.size;
+    notify();
+};
+
+export const markContractSettled = (contract_id: string | number, at = now()): void => {
+    const existed = open_contract_ids.delete(String(contract_id));
+    stats.open_contracts = open_contract_ids.size;
+    if (existed) {
+        stats.settlements += 1;
+        stats.last_settlement_at = at;
+        if (current) {
+            current = { ...current, settlement_at: at };
+            emit(current);
+        }
+    }
+    notify();
+};
+
+export const getOpenContractCount = (): number => open_contract_ids.size;
 export const getExecutionStats = (): TExecutionStats => ({
     ...stats,
     purchase_pending,
@@ -255,10 +357,12 @@ export const getExecutionTimingSnapshot = (): {
     current: TExecutionTiming | null;
     history: TExecutionTimingHistory[];
     stats: TExecutionStats;
+    max_open_contracts: number;
 } => ({
     current,
     history,
     stats: { ...stats, purchase_pending, queue_length: queue.length, active: session_active },
+    max_open_contracts: getMaxOpenContracts(),
 });
 
 export const resetExecutionTiming = (): void => {
@@ -278,6 +382,8 @@ export const beginExecutionTiming = (): TExecutionTiming => {
         proposal_received_at: null,
         purchase_requested_at: null,
         purchase_confirmed_at: null,
+        settlement_at: null,
+        purchase_interval_ms: null,
         total_latency_ms: null,
         queued: false,
     };
@@ -322,6 +428,15 @@ export const markExecutionStage = (stage: TExecutionStage): TExecutionTiming | n
     }
     if (stage === 'purchase_confirmed') {
         current.purchase_confirmed_at = at;
+        if (last_confirmation_at !== null) {
+            const interval = Math.max(0, at - last_confirmation_at);
+            current.purchase_interval_ms = interval;
+            interval_count += 1;
+            interval_total += interval;
+            stats.average_confirmation_interval_ms = Math.round(interval_total / interval_count);
+        }
+        last_confirmation_at = at;
+        stats.last_confirmation_at = at;
         const start = current.tick_received_at ?? current.signal_detected_at;
         current.total_latency_ms = start ? Math.max(0, at - start) : null;
         const entry = history.find(item => item.mode === current?.mode);
@@ -349,11 +464,14 @@ export const useExecutionTiming = () => {
             const detail = (event as CustomEvent<TExecutionMode>).detail;
             setMode(isExecutionMode(detail) ? detail : getExecutionMode());
         };
+        const on_limit = () => setSnapshot(getExecutionTimingSnapshot());
         const unsubscribe = subscribeExecutionTiming(() => setSnapshot(getExecutionTimingSnapshot()));
         window.addEventListener(EXECUTION_MODE_EVENT, on_mode);
+        window.addEventListener(MAX_CONCURRENCY_EVENT, on_limit);
         return () => {
             unsubscribe();
             window.removeEventListener(EXECUTION_MODE_EVENT, on_mode);
+            window.removeEventListener(MAX_CONCURRENCY_EVENT, on_limit);
         };
     }, []);
 
@@ -363,5 +481,13 @@ export const useExecutionTiming = () => {
         return changed;
     }, []);
 
-    return { mode, setMode: changeMode, timing: snapshot.current, history: snapshot.history, stats: snapshot.stats };
+    return {
+        mode,
+        setMode: changeMode,
+        timing: snapshot.current,
+        history: snapshot.history,
+        stats: snapshot.stats,
+        max_open_contracts: snapshot.max_open_contracts,
+        setMaxOpenContracts,
+    };
 };

@@ -558,12 +558,15 @@
 
         h2 {
             margin: 0;
-            font-size: 2.8rem;
-            line-height: 1.2;
+            font-family: 'Playfair Display', 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+            font-size: 3.6rem;
+            font-weight: 600;
+            line-height: 1.12;
+            letter-spacing: -0.02em;
             color: var(--text-prominent);
 
             @include mobile-screen {
-                font-size: 2.1rem;
+                font-size: 2.6rem;
             }
         }
 
@@ -577,9 +580,10 @@
     }
 
     .davies-landing__eyebrow {
+        font-family: Inter, 'Inter var', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
         font-size: 1.05rem;
-        font-weight: 800;
-        letter-spacing: 0.14em;
+        font-weight: 700;
+        letter-spacing: 0.2em;
         text-transform: uppercase;
         color: var(--brand-secondary, #10b981);
     }

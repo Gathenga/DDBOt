@@ -1,27 +1,35 @@
 import {
     beginExecutionSession,
     beginExecutionTiming,
+    DEFAULT_MAX_OPEN_CONTRACTS,
     endExecutionSession,
     getExecutionMode,
     getExecutionStatsSnapshotForTests,
     getExecutionTimingSnapshot,
+    getMaxOpenContracts,
     getQueuedSignalCount,
     getRetryDelayMs,
+    markContractOpened,
+    markContractSettled,
+    markEligibleSignal,
     markExecutionStage,
     markExecutionTickProcessed,
     processIncomingTick,
+    recordConcurrencySkip,
+    recordPurchaseFailed,
     resetExecutionTiming,
     setExecutionMode,
+    setMaxOpenContracts,
     setPurchasePending,
     takeQueuedSignal,
 } from '../execution-mode';
 
 describe('SLOW / FAST / SUPER execution modes', () => {
     beforeEach(() => {
+        endExecutionSession();
         window.localStorage.clear();
         resetExecutionTiming();
         setExecutionMode('slow');
-        beginExecutionSession();
     });
 
     afterEach(() => {
@@ -50,6 +58,7 @@ describe('SLOW / FAST / SUPER execution modes', () => {
     });
 
     it('SLOW passes every unique tick and never processes a duplicate epoch twice', () => {
+        beginExecutionSession();
         expect(processIncomingTick(100).accepted).toBe(true);
         expect(processIncomingTick(101).accepted).toBe(true);
         expect(processIncomingTick(101).unique).toBe(false);
@@ -92,13 +101,15 @@ describe('SLOW / FAST / SUPER execution modes', () => {
         expect(getExecutionStatsSnapshotForTests().queued_released).toBe(2);
     });
 
-    it('refuses a mode change while a purchase is pending and allows it afterwards', () => {
+    it('refuses a mode change while a purchase is pending or a session is running', () => {
         setExecutionMode('fast');
         beginExecutionSession();
         setPurchasePending(true);
         expect(setExecutionMode('super')).toBe(false);
         expect(getExecutionMode()).toBe('fast');
         setPurchasePending(false);
+        expect(setExecutionMode('super')).toBe(false);
+        endExecutionSession();
         expect(setExecutionMode('super')).toBe(true);
         expect(getExecutionMode()).toBe('super');
     });
@@ -140,5 +151,58 @@ describe('SLOW / FAST / SUPER execution modes', () => {
         expect(snapshot.stats.proposals_received).toBe(1);
         expect(snapshot.stats.purchases_requested).toBe(1);
         expect(snapshot.stats.purchases_confirmed).toBe(1);
+    });
+
+    it('stores a configurable concurrency limit within safe bounds', () => {
+        expect(getMaxOpenContracts()).toBe(DEFAULT_MAX_OPEN_CONTRACTS);
+        expect(setMaxOpenContracts(5)).toBe(5);
+        expect(getMaxOpenContracts()).toBe(5);
+        expect(window.localStorage.getItem('davies-max-open-contracts')).toBe('5');
+        expect(setMaxOpenContracts(999)).toBe(10);
+        expect(setMaxOpenContracts(0)).toBe(1);
+    });
+
+    it('tracks open contracts, settlements, concurrency skips and failures separately', () => {
+        setExecutionMode('super');
+        beginExecutionSession();
+        markContractOpened('101');
+        markContractOpened('102');
+        expect(getExecutionStatsSnapshotForTests().open_contracts).toBe(2);
+        markContractSettled('101', 5000);
+        const stats = getExecutionStatsSnapshotForTests();
+        expect(stats.open_contracts).toBe(1);
+        expect(stats.settlements).toBe(1);
+        expect(stats.last_settlement_at).toBe(5000);
+        markEligibleSignal();
+        recordConcurrencySkip();
+        recordPurchaseFailed();
+        const next = getExecutionStatsSnapshotForTests();
+        expect(next.eligible_signals).toBe(1);
+        expect(next.concurrency_skipped).toBe(1);
+        expect(next.purchases_failed).toBe(1);
+        markContractSettled('101', 6000);
+        expect(getExecutionStatsSnapshotForTests().open_contracts).toBe(1);
+        expect(getExecutionStatsSnapshotForTests().settlements).toBe(1);
+    });
+
+    it('records the interval between consecutive purchase confirmations', () => {
+        jest.spyOn(Date, 'now').mockReturnValue(1000);
+        setExecutionMode('super');
+        beginExecutionSession();
+        processIncomingTick(1, 900);
+        beginExecutionTiming();
+        markExecutionTickProcessed(1, 950);
+        markExecutionStage('purchase_requested');
+        markExecutionStage('purchase_confirmed');
+        jest.spyOn(Date, 'now').mockReturnValue(3000);
+        processIncomingTick(2, 2900);
+        beginExecutionTiming();
+        markExecutionTickProcessed(2, 2950);
+        markExecutionStage('purchase_requested');
+        markExecutionStage('purchase_confirmed');
+        const snapshot = getExecutionTimingSnapshot();
+        expect(snapshot.current?.purchase_interval_ms).toBe(2000);
+        expect(snapshot.stats.average_confirmation_interval_ms).toBe(2000);
+        jest.restoreAllMocks();
     });
 });

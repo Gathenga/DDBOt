@@ -1,6 +1,15 @@
 import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
-import { beginExecutionTiming, markExecutionTickProcessed, takeQueuedSignal } from '@/utils/execution-mode';
+import {
+    beginExecutionTiming,
+    getExecutionMode,
+    getQueuedSignalCount,
+    isExecutionSessionActive,
+    isPurchasePending,
+    markExecutionTickProcessed,
+    subscribeExecutionTiming,
+    takeQueuedSignal,
+} from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { createError } from '../../../utils/error';
 import { observer as globalObserver } from '../../../utils/observer';
@@ -111,6 +120,14 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
         this.subscription_id_for_accumulators = null;
         this.is_proposal_requested_for_accumulators = false;
         this.store = createStore(rootReducer, applyMiddleware(thunk));
+        // SUPER mode tracks each contract by its own Deriv contract ID. The
+        // sequential SLOW/FAST path keeps using contractId/isSold as before.
+        this.super_open_contracts = new Map();
+        this.super_settlements = [];
+        this.super_waiters = new Set();
+        this.super_accepting = false;
+        this.super_purchase_confirmed = false;
+        this.prev_super_tick = undefined;
     }
 
     init(...args) {
@@ -136,6 +153,10 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
         const validated_trade_options = this.validateTradeOptions(tradeOptions);
 
         this.tradeOptions = { ...validated_trade_options, symbol: this.options.symbol };
+        if (getExecutionMode() === 'super') {
+            this.super_accepting = true;
+            this.super_purchase_confirmed = false;
+        }
         this.store.dispatch(start());
         this.checkLimits(validated_trade_options);
 
@@ -183,10 +204,140 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
     }
 
     watch(watchName) {
+        if (watchName === 'super') {
+            return this.watchSuper();
+        }
         if (watchName === 'before') {
             return watchBefore(this.store);
         }
         return watchDuring(this.store);
+    }
+
+    notifySuperWaiters() {
+        this.super_waiters.forEach(listener => listener());
+    }
+
+    superHasSettlement() {
+        return this.super_settlements.length > 0;
+    }
+
+    superUseSettlement() {
+        const item = this.super_settlements.shift();
+        if (item) {
+            this.data.contract = item.contract;
+        }
+        return item || null;
+    }
+
+    superConsumePurchase() {
+        const confirmed = this.super_purchase_confirmed;
+        this.super_purchase_confirmed = false;
+        return confirmed;
+    }
+
+    superHasOpenContracts() {
+        return this.super_open_contracts.size > 0;
+    }
+
+    hasOpenContractsForStop() {
+        if (this.purchase_in_flight) return true;
+        if (this.super_open_contracts.size > 0) return true;
+        return Boolean(this.contractId && this.isSold === false);
+    }
+
+    superIsActive() {
+        return api_base.is_running !== false && isExecutionSessionActive() && this.super_accepting;
+    }
+
+    stopSuperSignals() {
+        this.super_accepting = false;
+        this.notifySuperWaiters();
+    }
+
+    /**
+     * SUPER tick/settlement scheduler. It waits for one event only:
+     * a unique evaluated tick, a queued tick released after a purchase, or a
+     * real settled contract. It never waits for a whole contract before the
+     * next eligible tick can be evaluated.
+     */
+    watchSuper() {
+        return new Promise(resolve => {
+            let done = false;
+            let busy = false;
+            let unsubscribe_store = () => {};
+            let unsubscribe_execution = () => {};
+            let notify = () => {};
+            const finish = event => {
+                if (done) return;
+                done = true;
+                unsubscribe_store();
+                unsubscribe_execution();
+                this.super_waiters.delete(notify);
+                resolve(event);
+            };
+            const check = () => {
+                if (done || busy) return;
+                busy = true;
+                try {
+                    if (api_base.is_running === false || !isExecutionSessionActive()) {
+                        finish('stop');
+                        return;
+                    }
+                    if (this.super_settlements.length > 0) {
+                        finish('settlement');
+                        return;
+                    }
+                    if (!this.super_accepting) return;
+                    if (getQueuedSignalCount() > 0 && !isPurchasePending()) {
+                        const signal = takeQueuedSignal();
+                        if (signal) {
+                            markExecutionTickProcessed(signal.epoch, Date.now(), signal.received_at);
+                            finish('tick');
+                            return;
+                        }
+                    }
+                    const state = this.store.getState();
+                    if (state.newTick !== undefined && state.newTick !== this.prev_super_tick) {
+                        this.prev_super_tick = state.newTick;
+                        markExecutionTickProcessed(Number(state.newTick), Date.now());
+                        finish('tick');
+                    }
+                } finally {
+                    busy = false;
+                }
+            };
+            notify = check;
+            this.super_waiters.add(notify);
+            unsubscribe_store = this.store.subscribe(check);
+            unsubscribe_execution = subscribeExecutionTiming(check);
+            check();
+        });
+    }
+
+    /** Resolve when fresh proposals are ready, or immediately for direct buy. */
+    waitSuperReady() {
+        return new Promise(resolve => {
+            let done = false;
+            let unsubscribe_store = () => {};
+            let unsubscribe_execution = () => {};
+            const finish = () => {
+                if (done) return;
+                done = true;
+                unsubscribe_store();
+                unsubscribe_execution();
+                resolve();
+            };
+            const check = () => {
+                if (api_base.is_running === false || !isExecutionSessionActive()) {
+                    finish();
+                    return;
+                }
+                if (this.store.getState().proposalsReady) finish();
+            };
+            unsubscribe_store = this.store.subscribe(check);
+            unsubscribe_execution = subscribeExecutionTiming(check);
+            check();
+        });
     }
 
     makeDirectPurchaseDecision() {

@@ -1,4 +1,5 @@
 import { getRoundedNumber } from '@/components/shared';
+import { markContractSettled } from '@/utils/execution-mode';
 import { api_base } from '../../api/api-base';
 import { contract as broadcastContract, contractStatus } from '../utils/broadcast';
 import { openContractReceived, sell } from './state/actions';
@@ -10,8 +11,17 @@ export default Engine =>
             const subscription = api_base.api.onMessage().subscribe(({ data }) => {
                 if (data.msg_type === 'proposal_open_contract') {
                     const contract = data.proposal_open_contract;
+                    if (!contract) return;
 
-                    if (!contract || !this.expectedContractId(contract?.contract_id)) {
+                    // SUPER tracks each confirmed contract separately and lets
+                    // several of them be open at the same time.
+                    const super_record = this.super_open_contracts.get(String(contract.contract_id));
+                    if (super_record) {
+                        this.handleSuperOpenContract(contract, super_record);
+                        return;
+                    }
+
+                    if (!this.expectedContractId(contract?.contract_id)) {
                         return;
                     }
 
@@ -42,6 +52,31 @@ export default Engine =>
                 }
             });
             api_base.pushSubscription(subscription);
+        }
+
+        handleSuperOpenContract(contract, record) {
+            if (record.settled) return;
+            record.contract = contract;
+            broadcastContract({ accountID: api_base.account_info?.loginid, ...contract });
+
+            if (!contract.is_sold) {
+                return;
+            }
+
+            record.settled = true;
+            this.super_open_contracts.delete(String(contract.contract_id));
+            this.data.contract = contract;
+            clearTimeout(this.transaction_recovery_timeout);
+            this.updateTotals(contract);
+            contractStatus({
+                id: 'contract.sold',
+                data: contract.transaction_ids?.sell,
+                contract,
+            });
+            const settled_at = Date.now();
+            markContractSettled(contract.contract_id, settled_at);
+            this.super_settlements.push({ contract, settled_at });
+            this.notifySuperWaiters();
         }
 
         waitForAfter() {

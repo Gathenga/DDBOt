@@ -54,13 +54,21 @@ const MODE_LABEL: Record<TExecutionMode, string> = { slow: 'SLOW', fast: 'FAST',
 const MODE_HINT: Record<TExecutionMode, string> = {
     slow: 'SLOW: normal execution. Every unique tick is evaluated with normal retry waits.',
     fast: 'FAST: skip one tick, capture the next, evaluate and trade. Then repeat.',
-    super: 'SUPER: evaluate every unique tick and queue eligible ticks safely while a purchase is pending.',
+    super: 'SUPER: evaluate every unique tick, keep contracts open in parallel up to the limit, and handle settlement separately.',
 };
 
 const ExecutionPanel = observer(() => {
     const { client, dashboard, run_panel, transactions } = useStore();
     const { connectionStatus } = useApiBase();
-    const { mode, setMode, timing, history, stats: exec_stats } = useExecutionTiming();
+    const {
+        mode,
+        setMode,
+        timing,
+        history,
+        stats: exec_stats,
+        max_open_contracts,
+        setMaxOpenContracts,
+    } = useExecutionTiming();
     const { display_currency, convert } = useDisplayMoney();
     const native_currency = String(client?.currency || 'USD').toUpperCase();
     const showMoney = (value: number, signed = false) => {
@@ -298,12 +306,43 @@ const ExecutionPanel = observer(() => {
                                 <span>Total tick to purchase</span>
                                 <strong data-testid='dt_execution_latency'>{formatMs(timing?.total_latency_ms)}</strong>
                             </div>
+                            <div>
+                                <span>Contract settled</span>
+                                <strong>{timing?.settlement_at ? new Date(timing.settlement_at).toLocaleTimeString() : '—'}</strong>
+                            </div>
+                            <div>
+                                <span>Between purchase confirmations</span>
+                                <strong>{formatMs(timing?.purchase_interval_ms)}</strong>
+                            </div>
+                        </div>
+                        <div className='exec-panel__concurrency'>
+                            <label htmlFor='dt_max_open_contracts'>
+                                <span>Max open contracts (SUPER)</span>
+                                <select
+                                    id='dt_max_open_contracts'
+                                    data-testid='dt_max_open_contracts'
+                                    value={max_open_contracts}
+                                    onChange={event => setMaxOpenContracts(Number(event.target.value))}
+                                >
+                                    {Array.from({ length: 10 }, (_, index) => index + 1).map(value => (
+                                        <option key={value} value={value}>
+                                            {value}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
                         </div>
                         <p className='exec-panel__timing-average' data-testid='dt_execution_counters'>
-                            Signals received {exec_stats.signals_received} · evaluated {exec_stats.signals_evaluated} · skipped{' '}
-                            {exec_stats.signals_skipped} · queued {exec_stats.queued_signals} · proposals{' '}
-                            {exec_stats.proposals_requested} · purchases sent {exec_stats.purchases_requested} · confirmed{' '}
-                            {exec_stats.purchases_confirmed}
+                            Ticks received {exec_stats.signals_received} · processed {exec_stats.signals_evaluated} · eligible{' '}
+                            signals {exec_stats.eligible_signals} · mode/queue skipped {exec_stats.signals_skipped} · proposals{' '}
+                            {exec_stats.proposals_requested} · purchases requested {exec_stats.purchases_requested} · confirmed{' '}
+                            {exec_stats.purchases_confirmed} · failed {exec_stats.purchases_failed}
+                        </p>
+                        <p className='exec-panel__timing-average' data-testid='dt_execution_concurrency_counters'>
+                            Open contracts {exec_stats.open_contracts} · skipped by concurrency limit{' '}
+                            {exec_stats.concurrency_skipped} · settlements {exec_stats.settlements} · avg tick-to-purchase{' '}
+                            {formatMs(history.find(item => item.mode === mode)?.average_latency_ms)} · avg between confirmations{' '}
+                            {formatMs(exec_stats.average_confirmation_interval_ms)}
                         </p>
                         <p className='exec-panel__timing-average'>
                             SLOW average: {formatMs(history.find(item => item.mode === 'slow')?.average_latency_ms)} (
@@ -346,12 +385,14 @@ const ExecutionPanel = observer(() => {
                                 })}
                                 aria-pressed={mode === item}
                                 onClick={() => setMode(item)}
-                                disabled={exec_stats.purchase_pending && mode !== item}
+                                disabled={(exec_stats.purchase_pending || is_running) && mode !== item}
                                 data-testid={`dt_execution_mode_${item}`}
                                 title={
-                                    exec_stats.purchase_pending && mode !== item
-                                        ? 'Wait for the outstanding purchase to finish before you change the mode.'
-                                        : MODE_HINT[item]
+                                    is_running && mode !== item
+                                        ? 'Stop the bot before you change the execution mode.'
+                                        : exec_stats.purchase_pending && mode !== item
+                                          ? 'Wait for the outstanding purchase to finish before you change the mode.'
+                                          : MODE_HINT[item]
                                 }
                             >
                                 {MODE_LABEL[item]}

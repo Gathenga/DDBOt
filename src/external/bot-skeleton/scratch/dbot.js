@@ -289,6 +289,7 @@ class DBot {
      * @param {Object} limitations Optional limitations (legacy argument)
      */
     generateCode(limitations = {}) {
+        const execution_mode = getExecutionMode();
         return `
             var BinaryBotPrivateInit;
             var BinaryBotPrivateStart;
@@ -335,11 +336,51 @@ class DBot {
             var BinaryBotPrivateLimitations = ${JSON.stringify(limitations)};
             ${window.Blockly.JavaScript.javascriptGenerator.workspaceToCode(this.workspace)}
             BinaryBotPrivateRun(BinaryBotPrivateInit);
+            ${execution_mode === 'super'
+                ? `
+            // SUPER: evaluate every unique tick and keep buying within the
+            // concurrency limit. Contract settlement is handled as a separate
+            // event, so an open contract never blocks the next eligible tick.
+            BinaryBotPrivateTickAnalysis();
+            BinaryBotPrivateRun(BinaryBotPrivateStart);
+            Bot.superWaitReady();
+            while (Bot.superIsActive()) {
+                var BinaryBotPrivateSuperEvent = watch('super');
+                if (BinaryBotPrivateSuperEvent === 'stop') break;
+                BinaryBotPrivateTickAnalysis();
+                if (BinaryBotPrivateSuperEvent === 'settlement') {
+                    Bot.superUseSettlement();
+                    if (!BinaryBotPrivateRun(BinaryBotPrivateAfterPurchase)) break;
+                    BinaryBotPrivateRun(BinaryBotPrivateStart);
+                    Bot.superWaitReady();
+                    continue;
+                }
+                if (Bot.superHasSettlement()) {
+                    Bot.superUseSettlement();
+                    if (!BinaryBotPrivateRun(BinaryBotPrivateAfterPurchase)) break;
+                    BinaryBotPrivateRun(BinaryBotPrivateStart);
+                    Bot.superWaitReady();
+                }
+                if (!Bot.superIsActive()) break;
+                BinaryBotPrivateRun(BinaryBotPrivateBeforePurchase);
+                if (Bot.superConsumePurchase()) {
+                    BinaryBotPrivateRun(BinaryBotPrivateStart);
+                    Bot.superWaitReady();
+                }
+            }
+            Bot.stopSuperSignals();
+            while (Bot.hasOpenContracts()) {
+                var BinaryBotPrivateDrainEvent = watch('super');
+                if (BinaryBotPrivateDrainEvent === 'stop') break;
+                if (BinaryBotPrivateDrainEvent === 'settlement') Bot.superUseSettlement();
+            }
+            `
+                : `
             while (true) {
                 BinaryBotPrivateTickAnalysis();
                 BinaryBotPrivateRun(BinaryBotPrivateStart);
                 if (!BinaryBotPrivateHasCalledTradeOptions) {
-                    ${getExecutionMode() === 'super' ? 'sleep(0.01);' : 'sleep(1);'}
+                    sleep(1);
                     continue;
                 }
                 while (watch('before')) {
@@ -355,7 +396,7 @@ class DBot {
                     break;
                 }
             }
-            
+            `}
             `;
     }
 

@@ -132,6 +132,11 @@ const Interpreter = () => {
         );
         js_interpreter.setProperty(
             pseudo_bot_interface,
+            'superWaitReady',
+            createAsync(js_interpreter, () => bot_interface.superWaitReady())
+        );
+        js_interpreter.setProperty(
+            pseudo_bot_interface,
             'sellAtMarket',
             createAsync(js_interpreter, bot_interface.sellAtMarket)
         );
@@ -166,7 +171,7 @@ const Interpreter = () => {
                     timeout => global_timeouts[timeout].is_cancellable
                 );
 
-                if (!bot.tradeEngine.contractId && is_timeouts_cancellable) {
+                if (!bot.tradeEngine.hasOpenContractsForStop() && is_timeouts_cancellable) {
                     api_base.is_stopping = true;
                     // When user is rate limited, allow them to stop the bot immediately
                     // granted there is no active contract.
@@ -175,11 +180,7 @@ const Interpreter = () => {
                         api_base.is_stopping = false;
                         resolve();
                     });
-                } else if (
-                    bot.tradeEngine.contractId &&
-                    bot.tradeEngine.isSold === false &&
-                    !$scope.is_error_triggered
-                ) {
+                } else if (bot.tradeEngine.hasOpenContractsForStop() && !$scope.is_error_triggered) {
                     // A contract is still open. Wait for its real settlement before
                     // removing subscriptions, so the final result, exit spot and
                     // profit/loss reach the transaction panel and the journal.
@@ -203,7 +204,7 @@ const Interpreter = () => {
                     const settle_poll = setInterval(() => {
                         if (is_contract_settled()) finishStop();
                     }, 100);
-                    const settle_timeout = setTimeout(finishStop, 15000);
+                    const settle_timeout = setTimeout(finishStop, 30000);
                     // If the contract already settled before Stop was pressed, close now.
                     if (is_contract_settled()) finishStop();
                 } else {

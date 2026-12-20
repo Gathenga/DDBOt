@@ -93,8 +93,8 @@ const DashboardComponent = observer(({ handleTabChange }: TDashboardProps) => {
             >
                 <div className='davies-landing'>
                     <header className='davies-landing__hero'>
-                        <span className='davies-landing__eyebrow'>Davies Trading Hub</span>
-                        <h2>Welcome to Davies Trading Hub</h2>
+                        <span className='davies-landing__eyebrow'>Khabib FX</span>
+                        <h2>Khabib FX Trading Hub</h2>
                         <p>
                             Import your Deriv XML bot to start trading. The bot opens in Bot Builder with your live
                             Deriv account and market data.
