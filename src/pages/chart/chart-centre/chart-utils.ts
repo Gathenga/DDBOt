@@ -174,10 +174,13 @@ export const getDataStateText = (options: {
     symbol?: string;
     market_open?: boolean;
     has_tick?: boolean;
+    stale?: boolean;
 }): string => {
     if (!options.symbol) return 'No market selected.';
     if (!options.connected) return 'Chart data is unavailable offline. A last-known tick may be out of date.';
-    if (options.market_open === false) return 'This market is currently closed. The chart shows the last available data.';
+    if (options.market_open === false)
+        return 'This market is currently closed. The chart shows the last available data.';
+    if (options.stale) return 'Market data is stale. The last price is old and is not live. Reconnecting.';
     if (!options.has_tick) return 'Waiting for the first tick.';
     return 'Live ticks are streaming into the chart.';
 };
@@ -190,5 +193,9 @@ export const formatPrice = (price: number | undefined, pip: number): string => {
 
 export const formatTickTime = (epoch: number | undefined): string => {
     if (!epoch) return '—';
-    return new Date(epoch * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return new Date(epoch * 1000).toLocaleTimeString(undefined, {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+    });
 };

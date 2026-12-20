@@ -16,13 +16,20 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { popover_zindex } from '@/constants/z-indexes';
 import usePWA from '@/hooks/usePWA';
 import { useStore } from '@/hooks/useStore';
+import {
+    formatDisplayAmount,
+    formatDisplaySignedAmount,
+    formatNativeAmount,
+    useDisplayMoney,
+} from '@/utils/display-currency';
 import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
 import ThemedScrollbars from '../shared_ui/themed-scrollbars';
 
 type TStatisticsTile = {
-    content: React.ElementType | string;
-    contentClassName: string;
+    content: React.ReactNode;
+    contentClassName?: string;
+    alignment?: string;
     title: string;
 };
 
@@ -79,43 +86,63 @@ export const StatisticsSummary = ({
     toggleStatisticsInfoModal,
     total_profit,
     won_contracts,
-}: TStatisticsSummary) => (
-    <div
-        className={classNames('run-panel__stat', {
-            'run-panel__stat--mobile': is_mobile,
-        })}
-    >
-        <div className='run-panel__stat--info' onClick={toggleStatisticsInfoModal}>
-            <div className='run-panel__stat--info-item'>
-                <Localize i18n_default_text="What's this?" />
+}: TStatisticsSummary) => {
+    const { display_currency, convert } = useDisplayMoney();
+    const native_currency = String(currency || 'USD').toUpperCase();
+    const show = (amount: number, signed = false) => {
+        if (display_currency === native_currency) {
+            return <Money amount={amount} currency={currency} has_sign={signed} show_currency />;
+        }
+        const converted = convert(amount, native_currency);
+        if (converted === null) {
+            return (
+                <span className='run-panel__money'>
+                    <Money amount={amount} currency={currency} has_sign={signed} show_currency />
+                    <small>{display_currency} rate unavailable</small>
+                </span>
+            );
+        }
+        return (
+            <span className='run-panel__money'>
+                <strong>
+                    {signed
+                        ? formatDisplaySignedAmount(converted, display_currency)
+                        : formatDisplayAmount(converted, display_currency)}
+                </strong>
+                <small>{formatNativeAmount(amount, native_currency)}</small>
+            </span>
+        );
+    };
+    return (
+        <div
+            className={classNames('run-panel__stat', {
+                'run-panel__stat--mobile': is_mobile,
+            })}
+        >
+            <div className='run-panel__stat--info' onClick={toggleStatisticsInfoModal}>
+                <div className='run-panel__stat--info-item'>
+                    <Localize i18n_default_text="What's this?" />
+                </div>
+            </div>
+            <div className='run-panel__stat--tiles'>
+                <StatisticsTile title={localize('Total stake')} alignment='top' content={show(total_stake)} />
+                <StatisticsTile title={localize('Total payout')} alignment='top' content={show(total_payout)} />
+                <StatisticsTile title={localize('No. of runs')} alignment='top' content={number_of_runs} />
+                <StatisticsTile title={localize('Contracts lost')} alignment='bottom' content={lost_contracts} />
+                <StatisticsTile title={localize('Contracts won')} alignment='bottom' content={won_contracts} />
+                <StatisticsTile
+                    title={localize('Total profit/loss')}
+                    content={show(total_profit, true)}
+                    alignment='bottom'
+                    contentClassName={classNames('run-panel__stat-amount', {
+                        'run-panel__stat-amount--positive': total_profit > 0,
+                        'run-panel__stat-amount--negative': total_profit < 0,
+                    })}
+                />
             </div>
         </div>
-        <div className='run-panel__stat--tiles'>
-            <StatisticsTile
-                title={localize('Total stake')}
-                alignment='top'
-                content={<Money amount={total_stake} currency={currency} show_currency />}
-            />
-            <StatisticsTile
-                title={localize('Total payout')}
-                alignment='top'
-                content={<Money amount={total_payout} currency={currency} show_currency />}
-            />
-            <StatisticsTile title={localize('No. of runs')} alignment='top' content={number_of_runs} />
-            <StatisticsTile title={localize('Contracts lost')} alignment='bottom' content={lost_contracts} />
-            <StatisticsTile title={localize('Contracts won')} alignment='bottom' content={won_contracts} />
-            <StatisticsTile
-                title={localize('Total profit/loss')}
-                content={<Money amount={total_profit} currency={currency} has_sign show_currency />}
-                alignment='bottom'
-                contentClassName={classNames('run-panel__stat-amount', {
-                    'run-panel__stat-amount--positive': total_profit > 0,
-                    'run-panel__stat-amount--negative': total_profit < 0,
-                })}
-            />
-        </div>
-    </div>
-);
+    );
+};
 
 const DrawerHeader = ({ is_clear_stat_disabled, is_mobile, is_drawer_open, onClearStatClick }: TDrawerHeader) =>
     is_mobile &&

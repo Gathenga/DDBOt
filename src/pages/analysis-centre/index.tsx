@@ -132,11 +132,26 @@ const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
                 })}
             </div>
             <div className='ac-rank-legend' aria-label='Ranking colours'>
-                <span><i className='is-green' aria-hidden='true' />Most frequent</span>
-                <span><i className='is-blue' aria-hidden='true' />2nd most frequent</span>
-                <span><i className='is-purple' aria-hidden='true' />3rd most frequent</span>
-                <span><i className='is-yellow' aria-hidden='true' />2nd least frequent</span>
-                <span><i className='is-red' aria-hidden='true' />Least frequent</span>
+                <span>
+                    <i className='is-green' aria-hidden='true' />
+                    Most frequent
+                </span>
+                <span>
+                    <i className='is-blue' aria-hidden='true' />
+                    2nd most frequent
+                </span>
+                <span>
+                    <i className='is-purple' aria-hidden='true' />
+                    3rd most frequent
+                </span>
+                <span>
+                    <i className='is-yellow' aria-hidden='true' />
+                    2nd least frequent
+                </span>
+                <span>
+                    <i className='is-red' aria-hidden='true' />
+                    Least frequent
+                </span>
             </div>
         </>
     );
@@ -356,8 +371,7 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                                 <span>Under {barrier}</span>
                                 <strong>{formatPercent(barrier_stats.under_rate)}</strong>
                                 <em>
-                                    {barrier_stats.under_count} ticks · digits{' '}
-                                    {barrier <= 0 ? '—' : `0–${barrier - 1}`}
+                                    {barrier_stats.under_count} ticks · digits {barrier <= 0 ? '—' : `0–${barrier - 1}`}
                                 </em>
                             </div>
                             <div className='ac-bound__card is-equal'>
@@ -371,15 +385,14 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
                                 <span>Over {barrier}</span>
                                 <strong>{formatPercent(barrier_stats.over_rate)}</strong>
                                 <em>
-                                    {barrier_stats.over_count} ticks · digits{' '}
-                                    {barrier >= 9 ? '—' : `${barrier + 1}–9`}
+                                    {barrier_stats.over_count} ticks · digits {barrier >= 9 ? '—' : `${barrier + 1}–9`}
                                 </em>
                             </div>
                         </div>
                         <p className='ac-note'>
-                            These counts describe the selected tick window. Deriv Over {barrier} wins when the exit digit is
-                            above {barrier}; Under {barrier} wins when it is below {barrier}. A trade quote always uses the
-                            barrier sent with that contract.
+                            These counts describe the selected tick window. Deriv Over {barrier} wins when the exit
+                            digit is above {barrier}; Under {barrier} wins when it is below {barrier}. A trade quote
+                            always uses the barrier sent with that contract.
                         </p>
                     </section>
 
@@ -403,7 +416,17 @@ const AnalysisCentre = observer(() => {
     // The Analysis Tool also opens as its own page (/analysis-tool). Start the
     // shared Deriv connection there when the main app shell did not start it.
     React.useEffect(() => {
-        if (!api_base.api) api_base.init()?.catch?.(() => undefined);
+        if (!api_base.api) {
+            api_base.init()?.catch?.(() => undefined);
+            return;
+        }
+        // On the standalone /analysis-tool page the market list may not have
+        // been requested yet. Ask for the real active_symbols list once.
+        if (!api_base.active_symbols?.length && !api_base.active_symbols_promise) {
+            const base = api_base as unknown as { getActiveSymbols?: () => Promise<unknown> };
+            const request = base.getActiveSymbols?.();
+            if (request) api_base.active_symbols_promise = request;
+        }
     }, []);
     const live_status: TLiveTickStatus =
         connectionStatus === CONNECTION_STATUS.OPENED

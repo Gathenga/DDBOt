@@ -26,7 +26,9 @@ const ChartInfoPanel = ({
         <div className='chart-info__head'>
             <div>
                 <h3>{market?.name ?? symbol ?? localize('No market')}</h3>
-                <span>{market ? `${market.symbol} · ${market.market_label}` : localize('Choose a market to start')}</span>
+                <span>
+                    {market ? `${market.symbol} · ${market.market_label}` : localize('Choose a market to start')}
+                </span>
             </div>
             <span className={`chart-info__badge is-${connection_tone}`}>{connection_label}</span>
         </div>
@@ -55,7 +57,9 @@ const ChartInfoPanel = ({
 
         <p className='chart-info__note'>
             {last_tick
-                ? localize('This is the last tick received when the market was selected. It is not a live price.')
+                ? data_text.startsWith('Live ticks')
+                    ? localize('Last market update: the price and time above come from the live Deriv stream.')
+                    : localize('Last market update: this tick is old and is not a live price. Wait for a fresh tick.')
                 : localize('No tick is available for this selection. The chart shows only data that Deriv sends.')}
         </p>
         <p className={`chart-info__data is-${connection_tone}`}>{data_text}</p>

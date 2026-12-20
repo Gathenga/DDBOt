@@ -1,3 +1,4 @@
+import { markExecutionStage } from '@/utils/execution-mode';
 import { LogTypes } from '../../../constants/messages';
 import { api_base } from '../../api/api-base';
 import { contractStatus, info, log } from '../utils/broadcast';
@@ -15,6 +16,11 @@ export default Engine =>
             if (this.store.getState().scope !== BEFORE_PURCHASE) {
                 return Promise.resolve();
             }
+            // A rapid repeated callback must not send a second buy for the same
+            // cycle. The lock is released when the buy succeeds or fails.
+            if (this.purchase_in_flight) {
+                return this.purchase_in_flight;
+            }
 
             // Stop before purchase if the stake currency does not match the
             // active Deriv account. This prevents a KES stake going to a USD
@@ -31,6 +37,8 @@ export default Engine =>
             }
 
             const onSuccess = response => {
+                this.purchase_in_flight = null;
+                markExecutionStage('purchase_confirmed');
                 // Don't unnecessarily send a forget request for a purchased contract.
                 const { buy } = response;
 
@@ -75,6 +83,7 @@ export default Engine =>
                 const action = () => api_base.api.send({ buy: id, price: askPrice });
 
                 this.isSold = false;
+                markExecutionStage('purchase_requested');
 
                 contractStatus({
                     id: 'contract.purchase_sent',
@@ -82,10 +91,15 @@ export default Engine =>
                 });
 
                 if (!this.options.timeMachineEnabled) {
-                    return doUntilDone(action).then(onSuccess);
+                    this.purchase_in_flight = doUntilDone(action)
+                        .then(onSuccess)
+                        .finally(() => {
+                            this.purchase_in_flight = null;
+                        });
+                    return this.purchase_in_flight;
                 }
 
-                return recoverFromError(
+                this.purchase_in_flight = recoverFromError(
                     action,
                     (errorCode, makeDelay) => {
                         // if disconnected no need to resubscription (handled by live-api)
@@ -105,12 +119,18 @@ export default Engine =>
                     },
                     ['PriceMoved', 'InvalidContractProposal'],
                     delayIndex++
-                ).then(onSuccess);
+                )
+                    .then(onSuccess)
+                    .finally(() => {
+                        this.purchase_in_flight = null;
+                    });
+                return this.purchase_in_flight;
             }
             const trade_option = tradeOptionToBuy(contract_type, this.tradeOptions);
             const action = () => api_base.api.send(trade_option);
 
             this.isSold = false;
+            markExecutionStage('purchase_requested');
 
             contractStatus({
                 id: 'contract.purchase_sent',
@@ -118,10 +138,15 @@ export default Engine =>
             });
 
             if (!this.options.timeMachineEnabled) {
-                return doUntilDone(action).then(onSuccess);
+                this.purchase_in_flight = doUntilDone(action)
+                    .then(onSuccess)
+                    .finally(() => {
+                        this.purchase_in_flight = null;
+                    });
+                return this.purchase_in_flight;
             }
 
-            return recoverFromError(
+            this.purchase_in_flight = recoverFromError(
                 action,
                 (errorCode, makeDelay) => {
                     if (errorCode === 'DisconnectError') {
@@ -137,7 +162,12 @@ export default Engine =>
                 },
                 ['PriceMoved', 'InvalidContractProposal'],
                 delayIndex++
-            ).then(onSuccess);
+            )
+                .then(onSuccess)
+                .finally(() => {
+                    this.purchase_in_flight = null;
+                });
+            return this.purchase_in_flight;
         }
         getPurchaseReference = () => purchase_reference;
         regeneratePurchaseReference = () => {

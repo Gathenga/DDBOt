@@ -1,19 +1,7 @@
 import React from 'react';
+import { DISPLAY_CURRENCY_FLAGS, useDisplayMoney } from '@/utils/display-currency';
 import { localize } from '@deriv-com/translations';
-import { buyProposal, requestProposal, TPurchase, TProposal } from '../trading-api';
-import { useContractStatuses } from '../use-contract-status';
-import { useTradingSession } from '../use-trading-session';
-import {
-    durationUnitLabel,
-    formatMoney,
-    getContractType,
-    getDurationUnits,
-    needsPrediction,
-    PurchaseGuard,
-    roundAmount,
-    TInstrument,
-    validateInstrument,
-} from '../trading-tools-utils';
+import MarketSelect from '../components/market-select';
 import {
     AccountStrip,
     Alert,
@@ -25,11 +13,27 @@ import {
     StakeInput,
     StatusPill,
 } from '../components/trade-controls';
-import MarketSelect from '../components/market-select';
+import { buyProposal, requestProposal, TProposal,TPurchase } from '../trading-api';
+import {
+    durationUnitLabel,
+    getContractType,
+    getDurationUnits,
+    needsPrediction,
+    PurchaseGuard,
+    roundAmount,
+    TInstrument,
+    validateInstrument,
+} from '../trading-tools-utils';
+import { useContractStatuses } from '../use-contract-status';
+import { useTradingSession } from '../use-trading-session';
 
 const ManualTrader = () => {
     const session = useTradingSession();
     const { markets, is_connected, is_logged_in, balance, currency, loginid, connection } = session;
+    const native_currency = String(currency || 'USD').toUpperCase();
+    const money = useDisplayMoney();
+    const display_currency = money.display_currency;
+    const same_currency = display_currency === native_currency;
 
     const [form, setForm] = React.useState<TInstrument>({
         symbol: '',
@@ -77,12 +81,26 @@ const ManualTrader = () => {
         });
     };
 
-    const options = { is_connected, is_logged_in, balance, currency };
-    const param_errors = validateInstrument(form, { ...options, is_connected: true, is_logged_in: true });
+    const stake_number = Number(form.stake);
+    const native_stake =
+        Number.isFinite(stake_number) && stake_number > 0 ? money.convertToNative(stake_number, native_currency) : null;
+    const native_form: TInstrument = {
+        ...form,
+        stake: native_stake !== null ? String(native_stake) : '0',
+    };
+    const options = { is_connected, is_logged_in, balance, currency: native_currency };
+    const rate_errors =
+        native_stake === null && stake_number > 0
+            ? ['The exchange rate is not available. Wait for a live rate before quoting.']
+            : [];
+    const param_errors = [
+        ...rate_errors,
+        ...validateInstrument(native_form, { ...options, is_connected: true, is_logged_in: true }),
+    ];
     const can_quote = is_connected && markets.length > 0 && param_errors.length === 0;
 
     const getQuote = async () => {
-        const errors = validateInstrument(form, options);
+        const errors = [...rate_errors, ...validateInstrument(native_form, options)];
         if (errors.length) {
             setFormErrors(errors);
             return;
@@ -90,7 +108,8 @@ const ManualTrader = () => {
         setFormErrors([]);
         setProposalError('');
         setRequesting(true);
-        const result = await requestProposal(form, currency);
+        // Deriv receives the real account-currency stake, never the display value.
+        const result = await requestProposal(native_form, native_currency);
         setRequesting(false);
         if (result.ok) setProposal(result.proposal);
         else setProposalError(result.error);
@@ -105,7 +124,7 @@ const ManualTrader = () => {
         setPurchaseError('');
         const result = await buyProposal(proposal, {
             account: loginid,
-            currency,
+            currency: native_currency,
             source: 'manual-trader',
             symbol: form.symbol,
             contract_type: form.contract_type,
@@ -124,17 +143,42 @@ const ManualTrader = () => {
 
     const profit = proposal ? roundAmount(proposal.payout - proposal.ask_price) : null;
     const contract_label = getContractType(form.contract_type)?.label ?? form.contract_type;
+    const MoneyLine = ({ amount, className }: { amount: number | null | undefined; className?: string }) => {
+        if (amount === null || amount === undefined || !Number.isFinite(amount)) return <>—</>;
+        if (same_currency) return <span className={className}>{money.formatNative(amount, native_currency)}</span>;
+        const converted = money.convert(amount, native_currency);
+        if (converted === null) {
+            return (
+                <span className={className}>
+                    Rate unavailable <small className='tt-native'>{money.formatNative(amount, native_currency)}</small>
+                </span>
+            );
+        }
+        return (
+            <span className={className}>
+                {money.formatDisplay(converted)}{' '}
+                <small className='tt-native'>{money.formatNative(amount, native_currency)}</small>
+            </span>
+        );
+    };
 
     return (
         <div className='tt-page'>
             <AccountStrip
                 loginid={loginid}
                 balance={balance}
-                currency={currency}
+                currency={native_currency}
                 connection_label={connection.label}
                 connection_tone={connection.tone}
                 is_logged_in={is_logged_in}
             />
+            {!same_currency && (
+                <div className='tt-currency-note'>
+                    Stake and results are shown in {DISPLAY_CURRENCY_FLAGS[display_currency]} {display_currency}. Deriv
+                    trades in {native_currency}.{money.rates_are_cached && ' A cached exchange rate is in use.'}
+                    {money.error && ' The live exchange rate is unavailable.'}
+                </div>
+            )}
 
             {!is_connected && (
                 <Alert tone='warn' title={localize('No Deriv connection')}>
@@ -168,14 +212,20 @@ const ManualTrader = () => {
                         </Field>
 
                         <Field
-                            label={localize('Stake')}
+                            label={`${localize('Stake')} (${display_currency}) ${DISPLAY_CURRENCY_FLAGS[display_currency]}`}
                             htmlFor='manual-stake'
-                            hint={localize('This is your own stake. The app never raises it.')}
+                            hint={
+                                native_stake === null
+                                    ? 'The exchange rate is not available yet. Wait for the live rate before quoting.'
+                                    : same_currency
+                                      ? 'This is your own stake. The app never raises it.'
+                                      : `Deriv receives ${native_stake.toFixed(2)} ${native_currency}. This is your own stake; the app never raises it.`
+                            }
                         >
                             <StakeInput
                                 id='manual-stake'
                                 value={form.stake}
-                                currency={currency}
+                                currency={display_currency}
                                 onChange={stake => updateForm({ stake })}
                             />
                         </Field>
@@ -266,21 +316,27 @@ const ManualTrader = () => {
                             <dl className='tt-facts'>
                                 <div>
                                     <dt>{localize('Ask price')}</dt>
-                                    <dd>{formatMoney(proposal.ask_price, currency)}</dd>
+                                    <dd>
+                                        <MoneyLine amount={proposal.ask_price} />
+                                    </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Payout')}</dt>
-                                    <dd>{formatMoney(proposal.payout, currency)}</dd>
+                                    <dd>
+                                        <MoneyLine amount={proposal.payout} />
+                                    </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Potential profit')}</dt>
                                     <dd className={profit && profit > 0 ? 'is-up' : 'is-down'}>
-                                        {formatMoney(profit, currency)}
+                                        <MoneyLine amount={profit} />
                                     </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Potential loss')}</dt>
-                                    <dd className='is-down'>{formatMoney(-proposal.ask_price, currency)}</dd>
+                                    <dd className='is-down'>
+                                        <MoneyLine amount={-proposal.ask_price} />
+                                    </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Spot')}</dt>
@@ -304,7 +360,11 @@ const ManualTrader = () => {
                 <section className='tt-card' aria-label={localize('Contract result')}>
                     <header className='tt-card__head'>
                         <h3>{localize('Contract result')}</h3>
-                        {purchase && <StatusPill tone='pending'>{localize('Contract')} {purchase.contract_id}</StatusPill>}
+                        {purchase && (
+                            <StatusPill tone='pending'>
+                                {localize('Contract')} {purchase.contract_id}
+                            </StatusPill>
+                        )}
                     </header>
 
                     {purchase_error && (
@@ -328,16 +388,22 @@ const ManualTrader = () => {
                                 </div>
                                 <div>
                                     <dt>{localize('Bought for')}</dt>
-                                    <dd>{formatMoney(purchase.buy_price, currency)}</dd>
+                                    <dd>
+                                        <MoneyLine amount={purchase.buy_price} />
+                                    </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Payout')}</dt>
-                                    <dd>{formatMoney(purchase.payout, currency)}</dd>
+                                    <dd>
+                                        <MoneyLine amount={purchase.payout} />
+                                    </dd>
                                 </div>
                                 <div>
                                     <dt>{localize('Profit or loss')}</dt>
-                                    <dd className={contract_status && contract_status.profit >= 0 ? 'is-up' : 'is-down'}>
-                                        {contract_status ? formatMoney(contract_status.profit, currency) : '—'}
+                                    <dd
+                                        className={contract_status && contract_status.profit >= 0 ? 'is-up' : 'is-down'}
+                                    >
+                                        {contract_status ? <MoneyLine amount={contract_status.profit} /> : '—'}
                                     </dd>
                                 </div>
                                 <div>
@@ -380,11 +446,15 @@ const ManualTrader = () => {
                         </div>
                         <div>
                             <dt>{localize('Stake')}</dt>
-                            <dd>{formatMoney(proposal.ask_price, currency)}</dd>
+                            <dd>
+                                <MoneyLine amount={proposal.ask_price} />
+                            </dd>
                         </div>
                         <div>
                             <dt>{localize('Payout')}</dt>
-                            <dd>{formatMoney(proposal.payout, currency)}</dd>
+                            <dd>
+                                <MoneyLine amount={proposal.payout} />
+                            </dd>
                         </div>
                         <div>
                             <dt>{localize('Duration')}</dt>
@@ -394,7 +464,9 @@ const ManualTrader = () => {
                         </div>
                         <div>
                             <dt>{localize('Potential loss')}</dt>
-                            <dd className='is-down'>{formatMoney(-proposal.ask_price, currency)}</dd>
+                            <dd className='is-down'>
+                                <MoneyLine amount={-proposal.ask_price} />
+                            </dd>
                         </div>
                     </dl>
                 )}

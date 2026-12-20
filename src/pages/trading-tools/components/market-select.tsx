@@ -1,6 +1,7 @@
 import React from 'react';
-import { localize } from '@deriv-com/translations';
 import { filterMarkets, TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
+import { localize } from '@deriv-com/translations';
+import './market-select.scss';
 
 type TMarketSelect = {
     id: string;
@@ -55,7 +56,11 @@ const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect)
                 onClick={() => setIsOpen(open => !open)}
             >
                 <span>
-                    {selected ? selected.name : markets.length ? localize('Select a market') : localize('No markets available')}
+                    {selected
+                        ? selected.name
+                        : markets.length
+                          ? localize('Select a market')
+                          : localize('No markets available')}
                 </span>
                 <small>{selected ? `· ${selected.symbol}` : '—'}</small>
             </button>

@@ -6,28 +6,66 @@ import { contract_stages } from '@/constants/contract-stage';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { formatDisplayAmount, formatNativeAmount, useDisplayMoney } from '@/utils/display-currency';
+import { TExecutionMode, useExecutionTiming } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { getBotBlockly } from './blockly-access';
 import './execution-panel.scss';
 
-type TPanelState = 'ready' | 'starting' | 'running' | 'buying' | 'open' | 'won' | 'lost' | 'stopping' | 'stopped' | 'error';
+type TPanelState =
+    | 'ready'
+    | 'starting'
+    | 'running'
+    | 'buying'
+    | 'open'
+    | 'won'
+    | 'lost'
+    | 'stopping'
+    | 'stopped'
+    | 'error';
 
 const STATE_META: Record<TPanelState, { label: string; tone: string; hint: string; pulse?: boolean }> = {
     ready: { label: 'Ready', tone: 'neutral', hint: 'The bot is ready. Press Run to start it.' },
-    starting: { label: 'Starting', tone: 'busy', hint: 'Checking the bot and opening the trading session.', pulse: true },
+    starting: {
+        label: 'Starting',
+        tone: 'busy',
+        hint: 'Checking the bot and opening the trading session.',
+        pulse: true,
+    },
     running: { label: 'Running', tone: 'live', hint: 'The bot is running and waits for the next entry.', pulse: true },
     buying: { label: 'Buying', tone: 'busy', hint: 'A contract purchase is in progress.', pulse: true },
     open: { label: 'Contract open', tone: 'open', hint: 'A contract is open and waits for settlement.', pulse: true },
     won: { label: 'Won', tone: 'win', hint: 'The last contract settled with a profit.' },
     lost: { label: 'Lost', tone: 'loss', hint: 'The last contract settled with a loss.' },
-    stopping: { label: 'Stopping', tone: 'stopping', hint: 'No new contracts. Waiting for the open contract to settle safely.', pulse: true },
+    stopping: {
+        label: 'Stopping',
+        tone: 'stopping',
+        hint: 'No new contracts. Waiting for the open contract to settle safely.',
+        pulse: true,
+    },
     stopped: { label: 'Stopped', tone: 'neutral', hint: 'The bot is stopped. No new contracts will be bought.' },
     error: { label: 'Error', tone: 'loss', hint: 'The bot reported an error. Open the Journal for details.' },
 };
 
+const formatMs = (value: number | null | undefined): string =>
+    value === null || value === undefined ? '—' : `${Math.round(value)} ms`;
+
 const ExecutionPanel = observer(() => {
     const { client, dashboard, run_panel, transactions } = useStore();
     const { connectionStatus } = useApiBase();
+    const { mode, setMode, timing, history } = useExecutionTiming();
+    const { display_currency, convert } = useDisplayMoney();
+    const native_currency = String(client?.currency || 'USD').toUpperCase();
+    const showMoney = (value: number, signed = false) => {
+        const converted = convert(value, native_currency);
+        const display =
+            display_currency === native_currency
+                ? formatNativeAmount(value, native_currency)
+                : converted === null
+                  ? `Rate unavailable · ${formatNativeAmount(value, native_currency)}`
+                  : `${signed && converted > 0 ? '+' : ''}${formatDisplayAmount(converted, display_currency)}`;
+        return { display, native: converted === null ? '' : formatNativeAmount(value, native_currency) };
+    };
     const [is_open, setOpen] = React.useState(false);
     const [was_running, setWasRunning] = React.useState(false);
     const [stopped_once, setStoppedOnce] = React.useState(false);
@@ -122,7 +160,8 @@ const ExecutionPanel = observer(() => {
                         <div>
                             <span>Account</span>
                             <strong>
-                                {client?.loginid || 'Not signed in'} {client?.is_logged_in ? `· ${is_demo ? 'Demo' : 'Real'}` : ''}
+                                {client?.loginid || 'Not signed in'}{' '}
+                                {client?.is_logged_in ? `· ${is_demo ? 'Demo' : 'Real'}` : ''}
                             </strong>
                         </div>
                         <div>
@@ -133,7 +172,14 @@ const ExecutionPanel = observer(() => {
                         </div>
                         <div>
                             <span>Currency</span>
-                            <strong>{client?.currency || '—'}</strong>
+                            <strong>
+                                {native_currency || '—'}
+                                {display_currency !== native_currency ? ` · shown in ${display_currency}` : ''}
+                            </strong>
+                        </div>
+                        <div>
+                            <span>Execution mode</span>
+                            <strong data-testid='dt_execution_mode_label'>{mode === 'fast' ? 'FAST' : 'SLOW'}</strong>
                         </div>
                         <div>
                             <span>Last contract</span>
@@ -149,16 +195,27 @@ const ExecutionPanel = observer(() => {
                         </div>
                         <div>
                             <span>Total stake</span>
-                            <strong>{Number(stats?.total_stake ?? 0).toFixed(2)}</strong>
+                            <strong>
+                                {showMoney(Number(stats?.total_stake ?? 0)).display}
+                                {showMoney(Number(stats?.total_stake ?? 0)).native && (
+                                    <small>{showMoney(Number(stats?.total_stake ?? 0)).native}</small>
+                                )}
+                            </strong>
                         </div>
                         <div>
                             <span>Total payout</span>
-                            <strong>{Number(stats?.total_payout ?? 0).toFixed(2)}</strong>
+                            <strong>
+                                {showMoney(Number(stats?.total_payout ?? 0)).display}
+                                {showMoney(Number(stats?.total_payout ?? 0)).native && (
+                                    <small>{showMoney(Number(stats?.total_payout ?? 0)).native}</small>
+                                )}
+                            </strong>
                         </div>
                         <div>
                             <span>Runs · Won · Lost</span>
                             <strong>
-                                {stats?.number_of_runs ?? 0} · {stats?.won_contracts ?? 0} · {stats?.lost_contracts ?? 0}
+                                {stats?.number_of_runs ?? 0} · {stats?.won_contracts ?? 0} ·{' '}
+                                {stats?.lost_contracts ?? 0}
                             </strong>
                         </div>
                         <div>
@@ -169,10 +226,70 @@ const ExecutionPanel = observer(() => {
                                     'is-bad': Number(stats?.total_profit ?? 0) < 0,
                                 })}
                             >
-                                {Number(stats?.total_profit ?? 0) >= 0 ? '+' : '-'}
-                                {Math.abs(Number(stats?.total_profit ?? 0)).toFixed(2)}
+                                {showMoney(Number(stats?.total_profit ?? 0), true).display}
+                                {showMoney(Number(stats?.total_profit ?? 0)).native && (
+                                    <small>{showMoney(Number(stats?.total_profit ?? 0)).native}</small>
+                                )}
                             </strong>
                         </div>
+                    </div>
+                    <div className='exec-panel__timing' data-testid='dt_execution_timing'>
+                        <div className='exec-panel__timing-head'>
+                            <span>Execution timing</span>
+                            <em>{timing ? `${timing.mode.toUpperCase()} · last cycle` : 'No cycle yet'}</em>
+                        </div>
+                        <div className='exec-panel__timing-grid'>
+                            <div>
+                                <span>Signal detected</span>
+                                <strong>
+                                    {timing?.signal_detected_at
+                                        ? new Date(timing.signal_detected_at).toLocaleTimeString()
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Proposal sent</span>
+                                <strong>
+                                    {timing?.proposal_requested_at && timing.signal_detected_at
+                                        ? `+${formatMs(timing.proposal_requested_at - timing.signal_detected_at)}`
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Proposal received</span>
+                                <strong>
+                                    {timing?.proposal_received_at && timing.proposal_requested_at
+                                        ? `+${formatMs(timing.proposal_received_at - timing.proposal_requested_at)}`
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Purchase sent</span>
+                                <strong>
+                                    {timing?.purchase_requested_at && timing.signal_detected_at
+                                        ? `+${formatMs(timing.purchase_requested_at - timing.signal_detected_at)}`
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Purchase confirmed</span>
+                                <strong>
+                                    {timing?.purchase_confirmed_at && timing.signal_detected_at
+                                        ? `+${formatMs(timing.purchase_confirmed_at - timing.signal_detected_at)}`
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Total signal to purchase</span>
+                                <strong data-testid='dt_execution_latency'>{formatMs(timing?.total_latency_ms)}</strong>
+                            </div>
+                        </div>
+                        <p className='exec-panel__timing-average'>
+                            FAST average: {formatMs(history.find(item => item.mode === 'fast')?.average_latency_ms)} (
+                            {history.find(item => item.mode === 'fast')?.samples ?? 0}) · SLOW average:{' '}
+                            {formatMs(history.find(item => item.mode === 'slow')?.average_latency_ms)} (
+                            {history.find(item => item.mode === 'slow')?.samples ?? 0})
+                        </p>
                     </div>
                     <p className='exec-panel__details-hint'>
                         {localize(
@@ -185,7 +302,9 @@ const ExecutionPanel = observer(() => {
             <div className='exec-panel__bar'>
                 <div className='exec-panel__status' aria-live='polite'>
                     <span
-                        className={classNames('exec-panel__dot', `exec-panel__dot--${meta.tone}`, { 'is-pulsing': meta.pulse })}
+                        className={classNames('exec-panel__dot', `exec-panel__dot--${meta.tone}`, {
+                            'is-pulsing': meta.pulse,
+                        })}
                         aria-hidden='true'
                     />
                     <div className='exec-panel__status-text'>
@@ -194,15 +313,41 @@ const ExecutionPanel = observer(() => {
                     </div>
                 </div>
                 <div className='exec-panel__actions'>
+                    <div className='exec-panel__speed' role='group' aria-label={localize('Execution speed')}>
+                        {(['fast', 'slow'] as TExecutionMode[]).map(item => (
+                            <button
+                                key={item}
+                                type='button'
+                                className={classNames('exec-panel__speed-button', `exec-panel__speed-button--${item}`, {
+                                    'is-active': mode === item,
+                                })}
+                                aria-pressed={mode === item}
+                                onClick={() => setMode(item)}
+                                data-testid={`dt_execution_mode_${item}`}
+                                title={
+                                    item === 'fast'
+                                        ? 'FAST: shorter retry waits and immediate signal handling. Safety checks stay active.'
+                                        : 'SLOW: normal paced execution with standard retry waits.'
+                                }
+                            >
+                                {item === 'fast' ? 'FAST' : 'SLOW'}
+                            </button>
+                        ))}
+                    </div>
                     {is_stop_button_visible ? (
                         <button
                             type='button'
                             className='exec-panel__button exec-panel__button--stop'
                             onClick={stop}
-                            disabled={is_stopping || (is_stop_button_disabled && !run_panel.is_contracy_buying_in_progress)}
+                            disabled={
+                                is_stopping || (is_stop_button_disabled && !run_panel.is_contracy_buying_in_progress)
+                            }
                             data-testid='dt_execution_stop'
                         >
-                            <span className='exec-panel__button-icon exec-panel__button-icon--stop' aria-hidden='true' />
+                            <span
+                                className='exec-panel__button-icon exec-panel__button-icon--stop'
+                                aria-hidden='true'
+                            />
                             {localize('STOP')}
                         </button>
                     ) : (

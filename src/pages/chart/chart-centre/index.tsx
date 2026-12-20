@@ -6,6 +6,7 @@ import chart_api from '@/external/bot-skeleton/services/api/chart-api';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { subscribeToLiveTicks, TLiveTickStatus } from '@/utils/live-ticks';
 import { localize } from '@deriv-com/translations';
 import ChartWrapper from '../chart-wrapper';
 import ChartInfoPanel from './chart-info-panel';
@@ -19,8 +20,8 @@ import {
     normaliseMarkets,
     TChartLastTick,
     TChartMarket,
-    TIMEFRAMES,
     timeframeLabel,
+    TIMEFRAMES,
     toggleFavourite,
 } from './chart-utils';
 import './chart-centre.scss';
@@ -28,15 +29,8 @@ import './chart-centre.scss';
 const ChartCentre = observer(() => {
     const { chart_store, client } = useStore();
     const { connectionStatus } = useApiBase();
-    const {
-        chart_type,
-        granularity,
-        onSymbolChange,
-        symbol,
-        updateChartType,
-        updateGranularity,
-        is_chart_loading,
-    } = chart_store;
+    const { chart_type, granularity, onSymbolChange, symbol, updateChartType, updateGranularity, is_chart_loading } =
+        chart_store;
 
     const [query, setQuery] = React.useState('');
     const [market, setMarket] = React.useState('all');
@@ -46,12 +40,34 @@ const ChartCentre = observer(() => {
     const [favourites, setFavourites] = React.useState<string[]>(() => loadFavourites(client?.loginid));
     const [last_tick, setLastTick] = React.useState<TChartLastTick | null>(null);
     const [tick_state, setTickState] = React.useState<'idle' | 'loading' | 'ready' | 'empty'>('idle');
+    const [feed_status, setFeedStatus] = React.useState<TLiveTickStatus>('disconnected');
+    const [last_tick_at, setLastTickAt] = React.useState<number | null>(null);
+    const [clock, setClock] = React.useState(() => Date.now());
     const [markets, setMarkets] = React.useState<TChartMarket[]>(() => normaliseMarkets(api_base.active_symbols));
 
     const safe_symbol = symbol && symbol !== 'na' ? symbol : undefined;
     const selected_market = markets.find(item => item.symbol === safe_symbol);
     const is_connected = connectionStatus === CONNECTION_STATUS.OPENED;
-    const connection = getConnectionText(connectionStatus);
+    const STALE_AFTER_MS = 15000;
+    const is_stale = tick_state === 'ready' && last_tick_at !== null && clock - last_tick_at > STALE_AFTER_MS;
+    const base_connection = getConnectionText(connectionStatus);
+    // The badge must describe the market data stream, not only the socket.
+    const connection =
+        !is_connected || feed_status === 'disconnected'
+            ? { label: 'DISCONNECTED', tone: 'down' as const, detail: 'No live market data is arriving.' }
+            : is_stale
+              ? {
+                    label: 'RECONNECTING',
+                    tone: 'warn' as const,
+                    detail: 'Market data is stale. The last price is not live. Reconnecting to the feed.',
+                }
+              : feed_status === 'live' && tick_state === 'ready'
+                ? { label: 'LIVE', tone: 'live' as const, detail: 'Live Deriv ticks are arriving for this market.' }
+                : {
+                      label: 'RECONNECTING',
+                      tone: 'warn' as const,
+                      detail: base_connection.detail || 'Waiting for fresh live ticks.',
+                  };
 
     React.useEffect(() => {
         setFavourites(loadFavourites(client?.loginid));
@@ -86,34 +102,49 @@ const ChartCentre = observer(() => {
 
     React.useEffect(() => {
         let cancelled = false;
+        let has_tick = false;
         setLastTick(null);
         setTickState('idle');
+        setLastTickAt(null);
+        setFeedStatus(is_connected && safe_symbol ? 'connecting' : 'disconnected');
         if (!safe_symbol) return;
-        const api = chart_api.api;
-        if (!api || !is_connected) {
+        if (!chart_api.api || !is_connected) {
             setTickState('empty');
             return;
         }
         setTickState('loading');
-        api.send({ ticks_history: safe_symbol, count: 1, end: 'latest', style: 'ticks' })
-            .then((response: { history?: { prices?: number[]; times?: number[] } }) => {
+        // A real stream replaces the old one-shot request. The shared manager
+        // keeps one subscription per symbol and restores it after a reconnect.
+        const cleanup = subscribeToLiveTicks([safe_symbol], {
+            onTick: tick => {
                 if (cancelled) return;
-                const price = response?.history?.prices?.[0];
-                const epoch = response?.history?.times?.[0];
-                if (typeof price === 'number') {
-                    setLastTick({ price, epoch: epoch ?? Math.floor(Date.now() / 1000) });
-                    setTickState('ready');
-                } else {
-                    setTickState('empty');
-                }
-            })
-            .catch(() => {
-                if (!cancelled) setTickState('empty');
-            });
+                has_tick = true;
+                setLastTick({ price: tick.price, epoch: tick.time });
+                setTickState('ready');
+                setLastTickAt(Date.now());
+                setFeedStatus('live');
+                setClock(Date.now());
+            },
+            onError: () => {
+                if (!cancelled) setFeedStatus('reconnecting');
+            },
+            onStatus: (_symbol, status) => {
+                if (cancelled) return;
+                // Show LIVE only after a valid tick arrived for this market.
+                if (status === 'live') setFeedStatus(has_tick ? 'live' : 'connecting');
+                else setFeedStatus(status);
+            },
+        });
         return () => {
             cancelled = true;
+            cleanup();
         };
     }, [safe_symbol, is_connected]);
+
+    React.useEffect(() => {
+        const timer = window.setInterval(() => setClock(Date.now()), 2000);
+        return () => window.clearInterval(timer);
+    }, []);
 
     React.useEffect(() => {
         if (!is_fullscreen) return;
@@ -172,7 +203,9 @@ const ChartCentre = observer(() => {
                 </button>
 
                 <div className='chart-centre__current'>
-                    <span className='chart-centre__name'>{selected_market?.name ?? safe_symbol ?? localize('No market')}</span>
+                    <span className='chart-centre__name'>
+                        {selected_market?.name ?? safe_symbol ?? localize('No market')}
+                    </span>
                     <span className='chart-centre__symbol'>{selected_market?.symbol ?? '—'}</span>
                     <button
                         type='button'
@@ -276,6 +309,7 @@ const ChartCentre = observer(() => {
                             symbol: safe_symbol,
                             market_open: selected_market?.is_open,
                             has_tick: tick_state === 'ready',
+                            stale: is_stale,
                         })}
                         last_tick={last_tick}
                     />
@@ -286,6 +320,20 @@ const ChartCentre = observer(() => {
                         <div className='chart-centre__banner' role='status'>
                             <strong>{localize('Deriv is not connected.')}</strong>{' '}
                             {localize('The chart cannot load live data until the connection returns.')}
+                        </div>
+                    )}
+                    {is_connected && is_stale && (
+                        <div className='chart-centre__banner' role='status' data-testid='chart-stale-banner'>
+                            <strong>{localize('Market data is stale.')}</strong>{' '}
+                            {localize(
+                                'The last price is old and is not live. Reconnecting to the Deriv feed for this market.'
+                            )}
+                        </div>
+                    )}
+                    {is_connected && !is_stale && feed_status === 'reconnecting' && (
+                        <div className='chart-centre__banner' role='status' data-testid='chart-reconnecting-banner'>
+                            <strong>{localize('Reconnecting the market feed.')}</strong>{' '}
+                            {localize('Fresh ticks will return when Deriv confirms the subscription.')}
                         </div>
                     )}
                     {is_chart_loading && (

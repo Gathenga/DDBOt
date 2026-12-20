@@ -1,6 +1,6 @@
 import { api_base } from '@/external/bot-skeleton';
 import { getJournalScope, recordDerivPurchase } from '@/pages/trading-journal/journal-store';
-import { buildProposalRequest,formatApiError, TInstrument } from './trading-tools-utils';
+import { buildProposalRequest, formatApiError, TInstrument } from './trading-tools-utils';
 
 export type TProposal = {
     id: string;
@@ -15,6 +15,53 @@ export type TProposal = {
 };
 
 export type TProposalResult = { ok: true; proposal: TProposal } | { ok: false; error: string };
+
+export type TContractOffer = {
+    contract_type: string;
+    contract_category?: string;
+    contract_display?: string;
+    min_duration?: string;
+    max_duration?: string;
+};
+
+const offers_cache = new Map<string, { at: number; offers: TContractOffer[] }>();
+const OFFERS_CACHE_MS = 5 * 60 * 1000;
+
+/**
+ * Ask Deriv which contracts the selected market really offers. Results are
+ * cached briefly per symbol. An empty list means the request failed or the
+ * market offers nothing, so no unsupported contract is ever shown.
+ */
+export const fetchContractOffers = async (symbol: string): Promise<TContractOffer[]> => {
+    if (!symbol) return [];
+    const cached = offers_cache.get(symbol);
+    if (cached && Date.now() - cached.at < OFFERS_CACHE_MS) return cached.offers;
+    const api = getApi();
+    if (!api) return [];
+    try {
+        const response = (await api.send({ contracts_for: symbol })) as {
+            contracts_for?: unknown;
+            error?: unknown;
+        };
+        if (response?.error || !response?.contracts_for) return [];
+        const raw = response.contracts_for as { available?: unknown[] } | unknown[];
+        const list = Array.isArray(raw) ? raw : Array.isArray(raw.available) ? raw.available : [];
+        const offers: TContractOffer[] = list
+            .filter((item): item is Record<string, unknown> => !!item && typeof item === 'object')
+            .map(item => ({
+                contract_type: String(item.contract_type ?? '').toUpperCase(),
+                contract_category: typeof item.contract_category === 'string' ? item.contract_category : undefined,
+                contract_display: typeof item.contract_display === 'string' ? item.contract_display : undefined,
+                min_duration: typeof item.min_contract_duration === 'string' ? item.min_contract_duration : undefined,
+                max_duration: typeof item.max_contract_duration === 'string' ? item.max_contract_duration : undefined,
+            }))
+            .filter(item => item.contract_type);
+        offers_cache.set(symbol, { at: Date.now(), offers });
+        return offers;
+    } catch {
+        return [];
+    }
+};
 
 type TRawProposal = {
     id?: unknown;

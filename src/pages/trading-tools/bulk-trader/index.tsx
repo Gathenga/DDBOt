@@ -1,770 +1,1201 @@
 import React from 'react';
-import { localize } from '@deriv-com/translations';
-import { buyProposal, requestProposal, TPurchase, TProposal } from '../trading-api';
+import classNames from 'classnames';
+import { useLiveTicks } from '@/pages/analysis-centre/analysis-api';
+import { calculateDigitStats, digitsFromPrices, recentParity } from '@/pages/analysis-centre/analysis-utils';
+import { DISPLAY_CURRENCY_FLAGS,useDisplayMoney } from '@/utils/display-currency';
+import MarketSelect from '../components/market-select';
+import {
+    buyProposal,
+    fetchContractOffers,
+    requestProposal,
+    TContractOffer,
+    TProposal,
+    TPurchase,
+} from '../trading-api';
+import { PurchaseGuard } from '../trading-tools-utils';
 import { contractStatusLabel, useContractStatuses } from '../use-contract-status';
 import { useTradingSession } from '../use-trading-session';
 import {
-    addBulkTrade,
-    createBulkTrade,
-    duplicateBulkTrade,
-    durationUnitLabel,
-    formatMoney,
-    getContractType,
-    getDurationUnits,
-    MAX_BULK_TRADES,
-    needsPrediction,
-    PurchaseGuard,
-    removeBulkTrade,
-    roundAmount,
-    setBulkTradeCount,
-    summariseBulkTrades,
-    TBulkTrade,
-    TInstrument,
-    updateBulkTrade,
-    validateBulkTrades,
-} from '../trading-tools-utils';
-import {
-    AccountStrip,
-    Alert,
-    ConfirmDialog,
-    ContractSelect,
-    DurationInput,
-    EmptyToolsState,
-    Field,
-    PredictionInput,
-    StakeInput,
-    StatusPill,
-} from '../components/trade-controls';
-import MarketSelect from '../components/market-select';
+    buildBulkInstrument,
+    BULK_MAX_TRADES,
+    BULK_TRADE_PRESETS,
+    defaultPredictionFor,
+    getBulkContract,
+    normalisePrediction,
+    offeredBulkContracts,
+    predictionLabel,
+    validateBulkSetup,
+} from './bulk-trader-utils';
+import './bulk-trader.scss';
 
-type TItemStatus = 'draft' | 'pending' | 'quoted' | 'quote_failed' | 'bought' | 'failed' | 'cancelled';
+type TItemStatus = 'pending' | 'quoting' | 'bought' | 'failed' | 'cancelled';
+type TPhase = 'idle' | 'running' | 'paused' | 'stopping' | 'finished';
+type TPanelTab = 'summary' | 'transactions' | 'journal';
 
-type TItemState = {
+type TBulkItem = {
+    index: number;
     status: TItemStatus;
     proposal?: TProposal;
     purchase?: TPurchase;
     error?: string;
+    quote_ms?: number;
+    buy_ms?: number;
 };
 
-const ITEM_LABELS: Record<TItemStatus, string> = {
-    draft: 'Not quoted',
-    pending: 'Working',
-    quoted: 'Quoted',
-    quote_failed: 'Quote failed',
-    bought: 'Bought',
-    failed: 'Failed',
-    cancelled: 'Stopped',
+type TJournalEntry = {
+    at: number;
+    tone: 'info' | 'success' | 'error' | 'warn';
+    message: string;
 };
 
-const ITEM_TONES: Record<TItemStatus, 'draft' | 'ready' | 'pending' | 'success' | 'error' | 'muted'> = {
-    draft: 'muted',
-    pending: 'pending',
-    quoted: 'ready',
-    quote_failed: 'error',
-    bought: 'success',
-    failed: 'error',
-    cancelled: 'muted',
-};
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const ms = (value: number) => `${Math.round(value)} ms`;
+const timeLabel = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour12: false });
 
 const BulkTrader = () => {
     const session = useTradingSession();
     const { markets, is_connected, is_logged_in, balance, currency, loginid, connection } = session;
+    const native_currency = String(currency || 'USD').toUpperCase();
+    const money = useDisplayMoney();
+    const display_currency = money.display_currency;
+    const same_currency = display_currency === native_currency;
 
-    const [mode, setMode] = React.useState<'prepare' | 'execute'>('prepare');
-    const [trades, setTrades] = React.useState<TBulkTrade[]>(() => [createBulkTrade(1)]);
-    const [items, setItems] = React.useState<Record<string, TItemState>>({});
-    const [phase, setPhase] = React.useState<'prepare' | 'reviewing' | 'reviewed' | 'executing' | 'done'>('prepare');
-    const [validation_errors, setValidationErrors] = React.useState<string[]>([]);
-    const [trade_errors, setTradeErrors] = React.useState<Record<string, string[]>>({});
-    const [review_open, setReviewOpen] = React.useState(false);
-    const [is_busy, setBusy] = React.useState(false);
-    const [is_stopping, setStopping] = React.useState(false);
-    const [action_error, setActionError] = React.useState('');
-    const [show_rows, setShowRows] = React.useState(false);
+    const [symbol, setSymbol] = React.useState('');
+    const [contract_type, setContractType] = React.useState('');
+    const [prediction, setPrediction] = React.useState('2');
+    const [barrier, setBarrier] = React.useState('+0.10');
+    const [ticks, setTicks] = React.useState('5');
+    const [stake_display, setStakeDisplay] = React.useState('10');
+    const [trade_count, setTradeCount] = React.useState(1);
+    const [custom_count, setCustomCount] = React.useState('10');
+    const [offers, setOffers] = React.useState<TContractOffer[]>([]);
+    const [offers_loading, setOffersLoading] = React.useState(false);
+    const [offers_error, setOffersError] = React.useState('');
+
+    const [items, setItems] = React.useState<TBulkItem[]>([]);
+    const [phase, setPhase] = React.useState<TPhase>('idle');
+    const [form_errors, setFormErrors] = React.useState<string[]>([]);
+    const [journal, setJournal] = React.useState<TJournalEntry[]>([]);
+    const [panel_tab, setPanelTab] = React.useState<TPanelTab>('summary');
+    const [started_at, setStartedAt] = React.useState<number | null>(null);
+    const [ended_at, setEndedAt] = React.useState<number | null>(null);
+    const [run_stop_reason, setRunStopReason] = React.useState('');
+
+    const pause_ref = React.useRef(false);
     const stop_ref = React.useRef(false);
     const guard = React.useRef(new PurchaseGuard());
+    const running_ref = React.useRef(false);
 
-    const options = { is_connected, is_logged_in, balance, currency };
-    const summary = summariseBulkTrades(trades, options);
-    const is_locked = phase === 'reviewing' || phase === 'executing';
+    const selected_market = markets.find(item => item.symbol === symbol);
+    const offered_contracts = React.useMemo(() => offeredBulkContracts(offers), [offers]);
+    const contract_meta = getBulkContract(contract_type);
+    const is_running = phase === 'running' || phase === 'paused' || phase === 'stopping';
+    const is_locked = is_running;
 
-    const purchased_ids = Object.values(items)
-        .map(item => item.purchase?.contract_id)
-        .filter((id): id is number => typeof id === 'number' && id > 0);
-    const statuses = useContractStatuses(purchased_ids);
+    const tick_feed = useLiveTicks(symbol, 300, !!symbol);
+    const digits = React.useMemo(
+        () => (tick_feed.data ? digitsFromPrices(tick_feed.data.prices, tick_feed.data.decimals) : []),
+        [tick_feed.data]
+    );
+    const digit_stats = React.useMemo(() => (digits.length ? calculateDigitStats(digits) : null), [digits]);
+    const last_price = tick_feed.data?.prices.length
+        ? tick_feed.data.prices[tick_feed.data.prices.length - 1].toFixed(tick_feed.data.decimals)
+        : null;
+    const recent_digits = React.useMemo(() => recentParity(digits, 14), [digits]);
+    const even_pct = digit_stats?.sample_size ? (digit_stats.even / digit_stats.sample_size) * 100 : null;
+    const odd_pct = digit_stats?.sample_size ? (digit_stats.odd / digit_stats.sample_size) * 100 : null;
 
-    // Give new rows a real market once the Deriv list arrives.
+    const stake_number = Number(stake_display);
+    const native_stake =
+        Number.isFinite(stake_number) && stake_number > 0 ? money.convertToNative(stake_number, native_currency) : null;
+    const total_exposure = native_stake !== null ? native_stake * trade_count : null;
+    const balance_after = total_exposure !== null && balance > 0 ? balance - total_exposure : null;
+
+    const addLog = React.useCallback((message: string, tone: TJournalEntry['tone'] = 'info') => {
+        setJournal(previous => [{ at: Date.now(), tone, message }, ...previous].slice(0, 200));
+    }, []);
+
+    // Pick a real open market when the Deriv list arrives.
     React.useEffect(() => {
-        if (!markets.length) return;
-        const fallback = markets.find(item => item.is_open) ?? markets[0];
-        setTrades(previous =>
-            previous.some(trade => !trade.symbol)
-                ? previous.map(trade => (trade.symbol ? trade : { ...trade, symbol: fallback.symbol }))
-                : previous
-        );
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [markets]);
+        if (symbol || !markets.length) return;
+        const preferred =
+            markets.find(item => item.symbol === '1HZ100V' && item.is_open) ??
+            markets.find(item => item.market === 'synthetic_index' && item.is_open) ??
+            markets.find(item => item.is_open) ??
+            markets[0];
+        if (preferred) setSymbol(preferred.symbol);
+    }, [markets, symbol]);
 
-    const clearRunState = () => {
-        setItems({});
-        setPhase('prepare');
-        setValidationErrors([]);
-        setTradeErrors({});
-        setActionError('');
-        setStopping(false);
-        stop_ref.current = false;
-    };
-
-    const editTrade = (id: string, patch: Partial<TInstrument>) => {
-        if (is_locked) return;
-        setTrades(previous => updateBulkTrade(previous, id, patch));
-        clearRunState();
-    };
-
-    const changeContractType = (id: string, contract_type: string) => {
-        const units = getDurationUnits(contract_type);
-        const trade = trades.find(item => item.id === id);
-        const duration_unit = trade && units.includes(trade.duration_unit) ? trade.duration_unit : units[0];
-        editTrade(id, { contract_type, duration_unit });
-    };
-
-    const addTrade = () => {
-        if (is_locked) return;
-        setTrades(previous =>
-            addBulkTrade(previous, {
-                symbol: previous[previous.length - 1]?.symbol ?? '',
-                contract_type: previous[previous.length - 1]?.contract_type ?? 'CALL',
-            })
-        );
-        clearRunState();
-    };
-
-    const copyTrade = (id: string) => {
-        if (is_locked) return;
-        setTrades(previous => duplicateBulkTrade(previous, id));
-        clearRunState();
-    };
-
-    const dropTrade = (id: string) => {
-        if (is_locked) return;
-        setTrades(previous => removeBulkTrade(previous, id));
-        clearRunState();
-    };
-
-    const changeTradeCount = (raw: string) => {
-        if (is_locked || !raw.trim()) return;
-        const value = Number(raw);
-        if (!Number.isFinite(value)) return;
-        setTrades(previous => setBulkTradeCount(previous, value));
-        clearRunState();
-    };
-
-    const shared = trades[0];
-
-    const applyToAll = (patch: Partial<TInstrument>) => {
-        if (is_locked) return;
-        setTrades(previous => previous.map(trade => ({ ...trade, ...patch })));
-        clearRunState();
-    };
-
-    const changeSharedContractType = (contract_type: string) => {
-        const units = getDurationUnits(contract_type);
-        const duration_unit = shared && units.includes(shared.duration_unit) ? shared.duration_unit : units[0];
-        applyToAll({ contract_type, duration_unit });
-    };
-
-    const validateOnly = () => {
-        const result = validateBulkTrades(trades, options);
-        setValidationErrors(
-            result.ok
-                ? []
-                : result.errors.filter(error => !error.includes('configuration has a problem'))
-        );
-        setTradeErrors(result.trade_errors);
-        setPhase(result.ok ? 'reviewed' : 'prepare');
-        setActionError('');
-    };
-
-    const reviewAndQuote = async () => {
-        const validation = validateBulkTrades(trades, options);
-        if (!validation.ok) {
-            setValidationErrors(validation.errors);
-            setTradeErrors(validation.trade_errors);
-            setPhase('prepare');
-            return;
-        }
-        setValidationErrors([]);
-        setTradeErrors({});
-        setActionError('');
-        setBusy(true);
-        setStopping(false);
-        stop_ref.current = false;
-        setPhase('reviewing');
-
-        const next_items: Record<string, TItemState> = {};
-        setItems({});
-
-        for (const trade of trades) {
-            if (stop_ref.current) break;
-            next_items[trade.id] = { status: 'pending' };
-            setItems({ ...next_items });
-            const result = await requestProposal(trade, currency);
-            next_items[trade.id] = result.ok
-                ? { status: 'quoted', proposal: result.proposal }
-                : { status: 'quote_failed', error: result.error };
-            setItems({ ...next_items });
-        }
-
-        setBusy(false);
-        setPhase('reviewed');
-        if (stop_ref.current) {
-            setActionError(localize('The batch stopped before the trades were sent.'));
-            return;
-        }
-        const quoted = Object.values(next_items).some(item => item.status === 'quoted');
-        if (quoted) setReviewOpen(true);
-        else setActionError(localize('Deriv did not quote any trade. Read the errors below.'));
-    };
-
-    const stopBeforeSubmit = () => {
-        if (phase !== 'reviewing' && phase !== 'executing') return;
-        stop_ref.current = true;
-        setStopping(true);
-        setItems(previous => {
-            const next: Record<string, TItemState> = { ...previous };
-            Object.keys(next).forEach(id => {
-                const item = next[id];
-                if (item.status === 'quoted' || item.status === 'pending') {
-                    next[id] = { ...item, status: 'cancelled', error: localize('Stopped before the trade was sent.') };
+    // Load the real contract list for the selected market.
+    React.useEffect(() => {
+        let cancelled = false;
+        setOffers([]);
+        setOffersError('');
+        if (!symbol || !is_connected) return;
+        setOffersLoading(true);
+        fetchContractOffers(symbol)
+            .then(next => {
+                if (cancelled) return;
+                setOffers(next);
+                setOffersLoading(false);
+                const available = offeredBulkContracts(next);
+                if (!available.length && next.length === 0) {
+                    setOffersError(
+                        'Deriv did not return the contract list for this market. Check the connection and try again.'
+                    );
                 }
+            })
+            .catch(() => {
+                if (cancelled) return;
+                setOffers([]);
+                setOffersLoading(false);
+                setOffersError('Deriv did not return the contract list for this market.');
             });
-            return next;
-        });
-        if (phase === 'reviewing') setPhase('reviewed');
+        return () => {
+            cancelled = true;
+        };
+    }, [symbol, is_connected]);
+
+    // Keep the contract type compatible with the market and its prediction.
+    React.useEffect(() => {
+        if (!offered_contracts.length) {
+            if (contract_type) setContractType('');
+            return;
+        }
+        if (offered_contracts.some(item => item.value === contract_type)) return;
+        const preferred = offered_contracts.find(item => item.value === 'DIGITOVER') ?? offered_contracts[0];
+        setContractType(preferred.value);
+        setPrediction(defaultPredictionFor(preferred.value));
+        setBarrier('+0.10');
+    }, [offered_contracts, contract_type]);
+
+    // Reset per-run state when the market or contract changes while idle.
+    React.useEffect(() => {
+        if (is_running) return;
+        setItems([]);
+        setPhase('idle');
+        setStartedAt(null);
+        setEndedAt(null);
+        setRunStopReason('');
+        setFormErrors([]);
+        // is_running is checked above but left out of the deps so the finished
+        // run keeps its transactions visible after the phase changes.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [symbol, contract_type, prediction, barrier, ticks, stake_display, trade_count]);
+
+    const log = addLog;
+
+    const chooseContract = (next: string) => {
+        if (is_locked) return;
+        setContractType(next);
+        setPrediction(defaultPredictionFor(next));
+        setBarrier('+0.10');
     };
 
-    const execute = async () => {
-        if (is_busy) return;
-        const ready = trades.filter(trade => items[trade.id]?.status === 'quoted' && items[trade.id]?.proposal);
-        if (!ready.length) return;
+    const choosePreset = (value: number) => {
+        if (is_locked) return;
+        setTradeCount(value);
+        setCustomCount(String(value));
+    };
 
-        setReviewOpen(false);
-        setPhase('executing');
-        setBusy(true);
-        setActionError('');
+    const validation_errors = React.useMemo(
+        () =>
+            validateBulkSetup(
+                {
+                    symbol,
+                    contract_type,
+                    prediction,
+                    barrier,
+                    ticks,
+                    stake_display,
+                    trades: trade_count,
+                },
+                {
+                    balance_native: balance,
+                    native_currency,
+                    stake_native: native_stake,
+                    is_logged_in,
+                    is_connected,
+                }
+            ),
+        [
+            symbol,
+            contract_type,
+            prediction,
+            barrier,
+            ticks,
+            stake_display,
+            trade_count,
+            balance,
+            native_currency,
+            native_stake,
+            is_logged_in,
+            is_connected,
+        ]
+    );
+
+    const start = async () => {
+        if (running_ref.current) return;
+        const errors = [...validation_errors];
+        if (offers_loading) errors.push('Wait for Deriv to return the contract list for this market.');
+        if (offers.length && !offered_contracts.some(item => item.value === contract_type)) {
+            errors.push('This market does not offer the selected contract type.');
+        }
+        if (errors.length) {
+            setFormErrors(Array.from(new Set(errors)));
+            return;
+        }
+        if (native_stake === null) return;
+        const instrument = buildBulkInstrument(
+            { symbol, contract_type, prediction, barrier, ticks, stake_display, trades: trade_count },
+            native_stake
+        );
+        const count = Math.trunc(trade_count);
+        running_ref.current = true;
+        pause_ref.current = false;
         stop_ref.current = false;
-        setStopping(false);
+        guard.current.clear();
+        setFormErrors([]);
+        setJournal([]);
+        setRunStopReason('');
+        setStartedAt(Date.now());
+        setEndedAt(null);
+        setPanelTab('transactions');
+        setPhase('running');
+        const initial: TBulkItem[] = Array.from({ length: count }, (_, index) => ({ index, status: 'pending' }));
+        setItems(initial);
+        log(
+            `Batch started: ${count} × ${getBulkContract(contract_type)?.label ?? contract_type} on ${selected_market?.name ?? symbol} (${symbol}). Stake ${stake_display} ${display_currency} = ${native_stake.toFixed(2)} ${native_currency} each.`,
+            'info'
+        );
 
-        const next_items: Record<string, TItemState> = { ...items };
-        for (const trade of trades) {
-            const item = next_items[trade.id];
-            if (!item || item.status !== 'quoted' || !item.proposal) continue;
+        const next_items = initial.map(item => ({ ...item }));
+        const updateItem = (index: number, patch: Partial<TBulkItem>) => {
+            next_items[index] = { ...next_items[index], ...patch };
+            setItems(next_items.map(item => ({ ...item })));
+        };
+        let stopped_by_user = false;
+
+        for (let index = 0; index < count; index += 1) {
+            if (stop_ref.current) {
+                for (let rest = index; rest < count; rest += 1) {
+                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
+                }
+                stopped_by_user = true;
+                break;
+            }
+            while (pause_ref.current && !stop_ref.current) {
+                await delay(100);
+            }
+            if (stop_ref.current) {
+                for (let rest = index; rest < count; rest += 1) {
+                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
+                }
+                stopped_by_user = true;
+                break;
+            }
+
+            updateItem(index, { status: 'quoting' });
+            const quote_started = performance.now();
+            const quote = await requestProposal(instrument, native_currency);
+            const quote_ms = performance.now() - quote_started;
+            if (!quote.ok) {
+                updateItem(index, { status: 'failed', error: quote.error, quote_ms });
+                log(`Trade #${index + 1} quote failed after ${ms(quote_ms)}: ${quote.error}`, 'error');
+                continue;
+            }
+            updateItem(index, { proposal: quote.proposal, quote_ms });
+            log(
+                `Trade #${index + 1} quoted in ${ms(quote_ms)}: ${quote.proposal.ask_price.toFixed(2)} ${native_currency} → ${quote.proposal.payout.toFixed(2)} ${native_currency}.`,
+                'info'
+            );
 
             if (stop_ref.current) {
-                next_items[trade.id] = { ...item, status: 'cancelled', error: localize('Stopped before the trade was sent.') };
-                setItems({ ...next_items });
-                continue;
-            }
-            if (!guard.current.tryLock(`${trade.id}:${item.proposal.id}`)) {
-                next_items[trade.id] = { ...item, status: 'failed', error: localize('This trade was already sent once.') };
-                setItems({ ...next_items });
-                continue;
+                updateItem(index, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
+                stopped_by_user = true;
+                for (let rest = index + 1; rest < count; rest += 1) {
+                    updateItem(rest, { status: 'cancelled', error: 'Stopped before this trade was sent.' });
+                }
+                break;
             }
 
-            next_items[trade.id] = { ...item, status: 'pending' };
-            setItems({ ...next_items });
-
-            const result = await buyProposal(item.proposal, {
-                account: loginid,
-                currency,
-                source: 'bulk-trader',
-                symbol: trade.symbol,
-                contract_type: trade.contract_type,
-            });
-            if (result.ok) {
-                next_items[trade.id] = { ...item, status: 'bought', purchase: result.purchase };
+            const lock_key = `${index}:${quote.proposal.id}`;
+            if (!guard.current.tryLock(lock_key)) {
+                updateItem(index, { status: 'failed', error: 'This trade was already sent once.' });
+                log(`Trade #${index + 1} was blocked because the same quote was already sent.`, 'warn');
+                continue;
+            }
+            const buy_started = performance.now();
+            const bought = await buyProposal(
+                { id: quote.proposal.id, ask_price: quote.proposal.ask_price },
+                {
+                    account: loginid,
+                    currency: native_currency,
+                    source: 'bulk-trader',
+                    symbol,
+                    contract_type,
+                }
+            );
+            const buy_ms = performance.now() - buy_started;
+            if (bought.ok) {
+                updateItem(index, { status: 'bought', purchase: bought.purchase, buy_ms });
+                log(
+                    `Trade #${index + 1} confirmed: contract ${bought.purchase.contract_id} bought in ${ms(buy_ms)} for ${bought.purchase.buy_price.toFixed(2)} ${native_currency}.`,
+                    'success'
+                );
             } else {
-                next_items[trade.id] = { ...item, status: 'failed', error: result.error };
-                guard.current.release(`${trade.id}:${item.proposal.id}`);
+                guard.current.release(lock_key);
+                updateItem(index, { status: 'failed', error: bought.error, buy_ms });
+                log(`Trade #${index + 1} purchase failed after ${ms(buy_ms)}: ${bought.error}`, 'error');
             }
-            setItems({ ...next_items });
         }
 
-        setBusy(false);
-        setPhase('done');
-        setStopping(false);
+        const bought_count = next_items.filter(item => item.status === 'bought').length;
+        const failed_count = next_items.filter(item => item.status === 'failed').length;
+        const cancelled_count = next_items.filter(item => item.status === 'cancelled').length;
+        const reason = stopped_by_user
+            ? `Stopped by you. ${cancelled_count} trade${cancelled_count === 1 ? '' : 's'} cancelled before sending.`
+            : `Batch finished. ${bought_count} bought, ${failed_count} failed.`;
+        setRunStopReason(reason);
+        setEndedAt(Date.now());
+        setPhase('finished');
+        log(reason, stopped_by_user ? 'warn' : failed_count ? 'warn' : 'success');
+        running_ref.current = false;
     };
 
-    const quoted_items = trades.map(trade => ({ trade, item: items[trade.id] })).filter(entry => entry.item?.proposal);
-    const quoted_total = roundAmount(
-        quoted_items.reduce((total, entry) => total + (entry.item?.proposal?.ask_price ?? 0), 0)
+    const pause = () => {
+        if (phase !== 'running') return;
+        pause_ref.current = true;
+        setPhase('paused');
+        log('Paused. The current request will finish, then no new trade starts until you resume.', 'warn');
+    };
+
+    const resume = () => {
+        if (phase !== 'paused') return;
+        pause_ref.current = false;
+        setPhase('running');
+        log('Resumed. The next trade will start now.', 'info');
+    };
+
+    const stop = () => {
+        if (!is_running) return;
+        stop_ref.current = true;
+        pause_ref.current = false;
+        setPhase(current => (current === 'paused' ? 'stopping' : 'stopping'));
+        log('Stop requested. No new purchase will be sent. Open contracts settle normally.', 'warn');
+    };
+
+    const reset_statistics = () => {
+        if (is_running) return;
+        setItems([]);
+        setJournal([]);
+        setPhase('idle');
+        setStartedAt(null);
+        setEndedAt(null);
+        setRunStopReason('');
+        setFormErrors([]);
+        tick_feed.refresh();
+        log('Statistics reset for this Bulk Trader session. Live digit counts reload from fresh ticks.', 'info');
+    };
+
+    const purchased_ids = React.useMemo(
+        () =>
+            items
+                .map(item => item.purchase?.contract_id)
+                .filter((id): id is number => typeof id === 'number' && id > 0),
+        [items]
     );
-    const quoted_payout = roundAmount(quoted_items.reduce((total, entry) => total + (entry.item?.proposal?.payout ?? 0), 0));
-    const bought_count = Object.values(items).filter(item => item.status === 'bought').length;
-    const failed_count = Object.values(items).filter(item => item.status === 'failed' || item.status === 'quote_failed').length;
+    const statuses = useContractStatuses(purchased_ids);
+
+    // Totals come only from confirmed purchases and settled contract updates.
+    const totals = React.useMemo(() => {
+        let total_stake = 0;
+        let total_payout = 0;
+        let total_profit = 0;
+        let won = 0;
+        let lost = 0;
+        let settled = 0;
+        let open = 0;
+        items.forEach(item => {
+            if (item.status !== 'bought' || !item.purchase) return;
+            const purchase = item.purchase;
+            const status = statuses[purchase.contract_id];
+            total_stake += Number(purchase.buy_price) || 0;
+            if (status?.is_sold) {
+                settled += 1;
+                total_payout += Number(status.payout) || 0;
+                total_profit += Number(status.profit) || 0;
+                if (status.status === 'won') won += 1;
+                else if (status.status === 'lost') lost += 1;
+            } else {
+                open += 1;
+            }
+        });
+        return {
+            requested: items.length,
+            bought: items.filter(item => item.status === 'bought').length,
+            failed: items.filter(item => item.status === 'failed').length,
+            pending: items.filter(item => item.status === 'pending' || item.status === 'quoting').length,
+            settled,
+            open,
+            won,
+            lost,
+            total_stake,
+            total_payout,
+            total_profit,
+        };
+    }, [items, statuses]);
+
+    const showDisplay = (amount: number | null | undefined) => {
+        if (amount === null || amount === undefined || !Number.isFinite(amount)) return { primary: '—', secondary: '' };
+        if (same_currency) return { primary: money.formatNative(amount, native_currency), secondary: '' };
+        const converted = money.convert(amount, native_currency);
+        if (converted === null) {
+            return { primary: 'Rate unavailable', secondary: money.formatNative(amount, native_currency) };
+        }
+        return {
+            primary: money.formatDisplay(converted),
+            secondary: money.formatNative(amount, native_currency),
+        };
+    };
+
+    const relevant_stats = React.useMemo(() => {
+        if (!digit_stats || !digits.length) return [];
+        const total = digit_stats.sample_size;
+        const pct = (count: number) => `${((count / total) * 100).toFixed(1)}%`;
+        const over_barrier = Number(prediction);
+        const stats: Array<{ label: string; value: string }> = [
+            { label: 'Even', value: pct(digit_stats.even) },
+            { label: 'Odd', value: pct(digit_stats.odd) },
+        ];
+        if (contract_type === 'DIGITOVER' && Number.isInteger(over_barrier)) {
+            stats.push({ label: `Over ${over_barrier}`, value: pct(digits.filter(d => d > over_barrier).length) });
+        }
+        if (contract_type === 'DIGITUNDER' && Number.isInteger(over_barrier)) {
+            stats.push({ label: `Under ${over_barrier}`, value: pct(digits.filter(d => d < over_barrier).length) });
+        }
+        if ((contract_type === 'DIGITMATCH' || contract_type === 'DIGITDIFF') && Number.isInteger(over_barrier)) {
+            const matches = digits.filter(d => d === over_barrier).length;
+            stats.push({ label: `Matches ${over_barrier}`, value: pct(matches) });
+            stats.push({ label: `Differs ${over_barrier}`, value: pct(total - matches) });
+        }
+        if (contract_type === 'CALL' || contract_type === 'PUT') {
+            const prices = tick_feed.data?.prices ?? [];
+            let up = 0;
+            for (let index = 1; index < prices.length; index += 1) {
+                if (prices[index] > prices[index - 1]) up += 1;
+            }
+            const comparisons = Math.max(1, prices.length - 1);
+            stats.push({ label: 'Up ticks', value: `${((up / comparisons) * 100).toFixed(1)}%` });
+            stats.push({ label: 'Down ticks', value: `${(((comparisons - up) / comparisons) * 100).toFixed(1)}%` });
+        }
+        return stats;
+    }, [digit_stats, digits, contract_type, prediction, tick_feed.data]);
+
+    const feed_label =
+        tick_feed.connection_status === 'live'
+            ? 'LIVE'
+            : tick_feed.connection_status === 'connecting'
+              ? 'CONNECTING'
+              : tick_feed.connection_status === 'reconnecting'
+                ? 'RECONNECTING'
+                : 'DISCONNECTED';
+    const live_progress =
+        totals.bought + totals.failed + totals.pending > 0
+            ? ((totals.bought + totals.failed) / Math.max(1, totals.requested)) * 100
+            : 0;
+    const last_error = form_errors[0] ?? '';
+
+    const renderMoney = (amount: number | null | undefined, className?: string) => {
+        const value = showDisplay(amount);
+        return (
+            <span className={classNames('bt-money', className)}>
+                <strong>{value.primary}</strong>
+                {value.secondary && <small>{value.secondary}</small>}
+            </span>
+        );
+    };
 
     return (
-        <div className='tt-page'>
-            <AccountStrip
-                loginid={loginid}
-                balance={balance}
-                currency={currency}
-                connection_label={connection.label}
-                connection_tone={connection.tone}
-                is_logged_in={is_logged_in}
-            >
-                <div className='tt-account__fact'>
-                    <span>{localize('Mode')}</span>
-                    <strong>{mode === 'prepare' ? localize('Preparation only') : localize('Execution')}</strong>
+        <div className='bt' data-testid='bulk-trader-upgraded'>
+            <header className='bt-hero'>
+                <div>
+                    <span className='bt-hero__eyebrow'>Davies Bulk Terminal</span>
+                    <h2>Bulk Trader</h2>
+                    <p>
+                        One setup, many real Deriv contracts. Every purchase is quoted, confirmed and tracked on its
+                        own.
+                    </p>
                 </div>
-            </AccountStrip>
+                <div className='bt-hero__account'>
+                    <div>
+                        <span>Account</span>
+                        <strong>{is_logged_in ? loginid : 'Not signed in'}</strong>
+                    </div>
+                    <div>
+                        <span>Balance</span>
+                        {renderMoney(is_logged_in ? balance : null)}
+                    </div>
+                    <div>
+                        <span>Display</span>
+                        <strong>
+                            {DISPLAY_CURRENCY_FLAGS[display_currency]} {display_currency}
+                        </strong>
+                        {!same_currency && (
+                            <small className={money.rates_are_cached ? 'is-warn' : ''}>
+                                {money.rates_are_cached
+                                    ? 'Cached rate in use'
+                                    : money.error
+                                      ? 'Rate unavailable'
+                                      : `1 ${display_currency} → ${native_currency} live`}
+                            </small>
+                        )}
+                    </div>
+                    <div>
+                        <span>Deriv feed</span>
+                        <strong className={`bt-conn is-${connection.tone}`}>
+                            <i aria-hidden='true' /> {connection.label}
+                        </strong>
+                    </div>
+                </div>
+            </header>
 
             {!is_connected && (
-                <Alert tone='warn' title={localize('No Deriv connection')}>
-                    {localize('You can prepare and review trades. Nothing can be quoted or bought without the connection.')}
-                </Alert>
+                <div className='bt-alert bt-alert--warn' role='status'>
+                    <strong>No Deriv connection.</strong> You can prepare the setup. Nothing can be quoted or bought
+                    until the connection returns.
+                </div>
             )}
 
-            <section className='tt-card' aria-label={localize('Bulk summary')}>
-                <header className='tt-card__head'>
-                    <h3>{localize('Bulk summary')}</h3>
-                    <div className='tt-mode' role='group' aria-label={localize('Operating mode')}>
-                        <button
-                            type='button'
-                            className={`tt-mode__button ${mode === 'prepare' ? 'is-active' : ''}`}
-                            aria-pressed={mode === 'prepare'}
-                            onClick={() => setMode('prepare')}
-                            disabled={is_locked}
-                        >
-                            {localize('Preparation')}
-                        </button>
-                        <button
-                            type='button'
-                            className={`tt-mode__button ${mode === 'execute' ? 'is-active' : ''}`}
-                            aria-pressed={mode === 'execute'}
-                            onClick={() => setMode('execute')}
-                            disabled={is_locked}
-                        >
-                            {localize('Execution')}
-                        </button>
-                    </div>
-                </header>
+            <div className='bt-layout'>
+                <div className='bt-main'>
+                    <section className='bt-card bt-config' aria-label='Bulk trade configuration'>
+                        <header className='bt-card__head'>
+                            <div>
+                                <h3>Trade setup</h3>
+                                <p>Only contracts that the selected Deriv market really offers are shown.</p>
+                            </div>
+                            <span className='bt-badge'>{offered_contracts.length || '—'} contracts available</span>
+                        </header>
 
-                <dl className='tt-tiles'>
-                    <div>
-                        <dt>{localize('Trades configured')}</dt>
-                        <dd>{summary.count}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Ready')}</dt>
-                        <dd>{summary.ready_count}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Total intended stake')}</dt>
-                        <dd>{formatMoney(summary.total_stake, currency)}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Estimated maximum exposure')}</dt>
-                        <dd>{formatMoney(summary.max_exposure, currency)}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Account balance')}</dt>
-                        <dd>{is_logged_in ? formatMoney(balance, currency) : '—'}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Balance after all stakes')}</dt>
-                        <dd>{is_logged_in && summary.total_stake ? formatMoney(balance - summary.total_stake, currency) : '—'}</dd>
-                    </div>
-                </dl>
-
-                <p className='tt-note'>
-                    {localize(
-                        'Every entry is a fixed-stake option trade, so the most that can be lost is the total stake. This is an estimate, not a Deriv quote.'
-                    )}
-                </p>
-
-                {validation_errors.length > 0 && (
-                    <Alert tone='error' title={localize('These details need a fix')}>
-                        <ul className='tt-list'>
-                            {validation_errors.map(error => (
-                                <li key={error}>{error}</li>
-                            ))}
-                        </ul>
-                    </Alert>
-                )}
-                {action_error && (
-                    <Alert tone='error' title={localize('The batch stopped')}>
-                        {action_error}
-                    </Alert>
-                )}
-            </section>
-
-            <section className='tt-card tt-batch' aria-label={localize('Batch configuration')}>
-                <header className='tt-card__head'>
-                    <h3>
-                        {localize('Batch configuration')} ({trades.length}{' '}
-                        {trades.length === 1 ? localize('trade') : localize('trades')})
-                    </h3>
-                    <StatusPill tone='muted'>{localize('One setup for every trade')}</StatusPill>
-                </header>
-                <p className='tt-note'>
-                    {localize(
-                        'Choose one market, one contract type, one prediction and one stake. Every trade in this batch uses this same configuration. Open "Customise each trade" only if you want to change a single trade.'
-                    )}
-                </p>
-                {shared && (
-                    <div className='tt-form tt-form--bulk'>
-                        <Field label={localize('Market')} htmlFor='bulk-shared-market'>
-                            <MarketSelect
-                                id='bulk-shared-market'
-                                markets={markets}
-                                value={shared.symbol}
-                                disabled={is_locked}
-                                onChange={symbol => applyToAll({ symbol })}
-                            />
-                        </Field>
-                        <Field label={localize('Contract type')} htmlFor='bulk-shared-contract'>
-                            <ContractSelect
-                                id='bulk-shared-contract'
-                                value={shared.contract_type}
-                                disabled={is_locked}
-                                onChange={changeSharedContractType}
-                            />
-                        </Field>
-                        <Field label={localize('Stake')} htmlFor='bulk-shared-stake'>
-                            <StakeInput
-                                id='bulk-shared-stake'
-                                value={shared.stake}
-                                currency={currency}
-                                disabled={is_locked}
-                                onChange={stake => applyToAll({ stake })}
-                            />
-                        </Field>
-                        <Field label={localize('Duration')} htmlFor='bulk-shared-duration'>
-                            <DurationInput
-                                id='bulk-shared-duration'
-                                contract_type={shared.contract_type}
-                                duration={shared.duration}
-                                unit={shared.duration_unit}
-                                disabled={is_locked}
-                                onDurationChange={duration => applyToAll({ duration })}
-                                onUnitChange={duration_unit => applyToAll({ duration_unit })}
-                            />
-                        </Field>
-                        {needsPrediction(shared.contract_type) ? (
-                            <Field label={localize('Last digit')} htmlFor='bulk-shared-prediction'>
-                                <PredictionInput
-                                    id='bulk-shared-prediction'
-                                    value={shared.prediction}
-                                    disabled={is_locked}
-                                    onChange={prediction => applyToAll({ prediction })}
-                                />
-                            </Field>
-                        ) : (
-                            <div className='tt-bulk__spacer' aria-hidden='true' />
-                        )}
-                    </div>
-                )}
-                <p className='tt-note'>
-                    {localize('Total intended stake')}: {formatMoney(summary.total_stake, currency)} ·{' '}
-                    {localize('Trades')}: {trades.length}
-                </p>
-            </section>
-
-            <section className='tt-card' aria-label={localize('Trade configurations')}>
-                <header className='tt-card__head'>
-                    <h3>
-                        {localize('Trade configurations')} ({trades.length}/{MAX_BULK_TRADES})
-                    </h3>
-                    <div className='tt-actions tt-actions--inline'>
-                        <label className='tt-count' htmlFor='bulk-trade-count'>
-                            <span>{localize('Number of trades')}</span>
-                            <input
-                                id='bulk-trade-count'
-                                className='tt-input tt-count__input'
-                                type='number'
-                                min={1}
-                                max={MAX_BULK_TRADES}
-                                step={1}
-                                value={trades.length}
-                                disabled={is_locked}
-                                onChange={event => changeTradeCount(event.target.value)}
-                            />
-                        </label>
-                        {trades.length > 1 && (
-                            <button
-                                type='button'
-                                className='tt-button'
-                                aria-pressed={show_rows}
-                                onClick={() => setShowRows(value => !value)}
-                            >
-                                {show_rows ? localize('Hide per-trade edits') : localize('Customise each trade')}
-                            </button>
-                        )}
-                        <button type='button' className='tt-button' onClick={addTrade} disabled={is_locked || trades.length >= MAX_BULK_TRADES}>
-                            {localize('Add trade')}
-                        </button>
-                    </div>
-                </header>
-
-                {!trades.length && (
-                    <EmptyToolsState title={localize('No trade configurations')}>
-                        {localize('Add a trade to start.')}
-                    </EmptyToolsState>
-                )}
-
-                <div className='tt-bulk'>
-                    {trades.map((trade, index) => {
-                        const item = items[trade.id];
-                        const errors = trade_errors[trade.id] ?? [];
-                        const status = item?.status ?? 'draft';
-                        const purchase = item?.purchase;
-                        const status_update = purchase ? statuses[purchase.contract_id] : undefined;
-                        const contract_label = getContractType(trade.contract_type)?.label ?? trade.contract_type;
-
-                        return (
-                            <article className='tt-bulk__row' key={trade.id}>
-                                <div className='tt-bulk__head'>
-                                    <span className='tt-bulk__index'>#{index + 1}</span>
-                                    <span className='tt-bulk__title'>
-                                        {trade.symbol || localize('No market')} · {contract_label}
-                                    </span>
-                                    <StatusPill tone={ITEM_TONES[status]}>{ITEM_LABELS[status]}</StatusPill>
+                        <div className='bt-form'>
+                            <label className='bt-field bt-field--wide'>
+                                <span>Market</span>
+                                <div className='bt-market'>
+                                    <MarketSelect
+                                        id='bt-market'
+                                        markets={markets}
+                                        value={symbol}
+                                        disabled={is_locked}
+                                        onChange={next => {
+                                            if (!is_locked) setSymbol(next);
+                                        }}
+                                    />
                                 </div>
+                                <small>
+                                    {selected_market
+                                        ? `${selected_market.symbol} · ${selected_market.market_label} · ${selected_market.is_open ? 'Open' : 'Closed'}`
+                                        : 'Search the live Deriv market list.'}
+                                </small>
+                            </label>
 
-                                {show_rows && (
-                                <div className='tt-form tt-form--bulk'>
-                                    <Field label={localize('Market')} htmlFor={`bulk-market-${trade.id}`}>
-                                        <MarketSelect
-                                            id={`bulk-market-${trade.id}`}
-                                            markets={markets}
-                                            value={trade.symbol}
+                            <label className='bt-field'>
+                                <span>Trade type</span>
+                                <select
+                                    id='bt-contract'
+                                    className='bt-select'
+                                    value={contract_type}
+                                    disabled={is_locked || offers_loading || !offered_contracts.length}
+                                    onChange={event => chooseContract(event.target.value)}
+                                    data-testid='bt-contract'
+                                >
+                                    {!offered_contracts.length && (
+                                        <option value=''>
+                                            {offers_loading ? 'Loading contracts…' : 'No tick contracts available'}
+                                        </option>
+                                    )}
+                                    {(['Digits', 'Up/Down'] as const).map(group => {
+                                        const group_items = offered_contracts.filter(item => item.group === group);
+                                        if (!group_items.length) return null;
+                                        return (
+                                            <optgroup key={group} label={group}>
+                                                {group_items.map(item => (
+                                                    <option key={item.value} value={item.value}>
+                                                        {item.label}
+                                                    </option>
+                                                ))}
+                                            </optgroup>
+                                        );
+                                    })}
+                                </select>
+                                <small>{contract_meta?.description ?? 'Choose a market to load its contracts.'}</small>
+                            </label>
+
+                            {contract_meta && contract_meta.prediction !== 'none' && (
+                                <label className='bt-field'>
+                                    <span>{predictionLabel(contract_type)}</span>
+                                    {contract_meta.prediction === 'barrier' ? (
+                                        <input
+                                            id='bt-barrier'
+                                            className='bt-input'
+                                            type='text'
+                                            inputMode='decimal'
+                                            value={barrier}
                                             disabled={is_locked}
-                                            onChange={symbol => editTrade(trade.id, { symbol })}
+                                            onChange={event => setBarrier(event.target.value)}
+                                            placeholder='+0.10'
+                                            data-testid='bt-barrier'
                                         />
-                                    </Field>
-                                    <Field label={localize('Contract type')} htmlFor={`bulk-contract-${trade.id}`}>
-                                        <ContractSelect
-                                            id={`bulk-contract-${trade.id}`}
-                                            value={trade.contract_type}
-                                            disabled={is_locked}
-                                            onChange={value => changeContractType(trade.id, value)}
-                                        />
-                                    </Field>
-                                    <Field label={localize('Stake')} htmlFor={`bulk-stake-${trade.id}`}>
-                                        <StakeInput
-                                            id={`bulk-stake-${trade.id}`}
-                                            value={trade.stake}
-                                            currency={currency}
-                                            disabled={is_locked}
-                                            onChange={stake => editTrade(trade.id, { stake })}
-                                        />
-                                    </Field>
-                                    <Field label={localize('Duration')} htmlFor={`bulk-duration-${trade.id}`}>
-                                        <DurationInput
-                                            id={`bulk-duration-${trade.id}`}
-                                            contract_type={trade.contract_type}
-                                            duration={trade.duration}
-                                            unit={trade.duration_unit}
-                                            disabled={is_locked}
-                                            onDurationChange={duration => editTrade(trade.id, { duration })}
-                                            onUnitChange={duration_unit => editTrade(trade.id, { duration_unit })}
-                                        />
-                                    </Field>
-                                    {needsPrediction(trade.contract_type) ? (
-                                        <Field label={localize('Last digit')} htmlFor={`bulk-prediction-${trade.id}`}>
-                                            <PredictionInput
-                                                id={`bulk-prediction-${trade.id}`}
-                                                value={trade.prediction}
-                                                disabled={is_locked}
-                                                onChange={prediction => editTrade(trade.id, { prediction })}
-                                            />
-                                        </Field>
                                     ) : (
-                                        <div className='tt-bulk__spacer' aria-hidden='true' />
+                                        <select
+                                            id='bt-prediction'
+                                            className='bt-select'
+                                            value={normalisePrediction(contract_type, prediction)}
+                                            disabled={is_locked}
+                                            onChange={event =>
+                                                setPrediction(normalisePrediction(contract_type, event.target.value))
+                                            }
+                                            data-testid='bt-prediction'
+                                        >
+                                            {Array.from(
+                                                {
+                                                    length:
+                                                        contract_meta.prediction === 'over'
+                                                            ? 9
+                                                            : contract_meta.prediction === 'under'
+                                                              ? 9
+                                                              : 10,
+                                                },
+                                                (_, i) => (contract_meta.prediction === 'under' ? i + 1 : i)
+                                            ).map(value => (
+                                                <option key={value} value={value}>
+                                                    {contract_meta.prediction === 'digit' ? `Digit ${value}` : value}
+                                                </option>
+                                            ))}
+                                        </select>
                                     )}
-                                </div>
-
-                                )}
-
-                                <div className='tt-bulk__meta'>
-                                    <span>
-                                        {localize('Quote')}:{' '}
-                                        {item?.proposal
-                                            ? `${formatMoney(item.proposal.ask_price, currency)} → ${formatMoney(item.proposal.payout, currency)}`
-                                            : '—'}
-                                    </span>
-                                    <span>
-                                        {localize('Duration')}: {trade.duration} {durationUnitLabel(trade.duration_unit).toLowerCase()}
-                                    </span>
-                                    {purchase && (
-                                        <span>
-                                            {localize('Contract')}: {purchase.contract_id} ·{' '}
-                                            {status_update ? contractStatusLabel(status_update) : localize('Waiting for Deriv')}
-                                            {status_update ? ` · ${formatMoney(status_update.profit, currency)}` : ''}
-                                        </span>
-                                    )}
-                                </div>
-
-                                {item?.error && <p className='tt-bulk__error'>{item.error}</p>}
-                                {errors.length > 0 && (
-                                    <ul className='tt-list tt-list--error'>
-                                        {errors.map(error => (
-                                            <li key={error}>{error}</li>
-                                        ))}
-                                    </ul>
-                                )}
-
-                                <div className='tt-bulk__actions'>
-                                    <button
-                                        type='button'
-                                        className='tt-button tt-button--small'
-                                        onClick={() => copyTrade(trade.id)}
-                                        disabled={is_locked || trades.length >= MAX_BULK_TRADES}
-                                    >
-                                        {localize('Duplicate')}
-                                    </button>
-                                    <button
-                                        type='button'
-                                        className='tt-button tt-button--small tt-button--danger'
-                                        onClick={() => dropTrade(trade.id)}
-                                        disabled={is_locked || trades.length <= 1}
-                                    >
-                                        {localize('Remove')}
-                                    </button>
-                                </div>
-                            </article>
-                        );
-                    })}
-                </div>
-            </section>
-
-            <section className='tt-card' aria-label={localize('Run controls')}>
-                <header className='tt-card__head'>
-                    <h3>{mode === 'prepare' ? localize('Preparation mode') : localize('Execution mode')}</h3>
-                    <StatusPill tone={is_busy ? 'pending' : phase === 'done' ? 'success' : 'muted'}>
-                        {is_busy
-                            ? localize('Working...')
-                            : phase === 'done'
-                              ? localize('Finished')
-                              : phase === 'reviewed'
-                                ? localize('Ready for confirmation')
-                                : localize('Not started')}
-                    </StatusPill>
-                </header>
-
-                {mode === 'prepare' ? (
-                    <>
-                        <p className='tt-note'>
-                            {localize(
-                                'Preparation mode checks the details and the balance. It never sends a trade to Deriv.'
+                                    <small>Prediction is checked against the selected contract before any quote.</small>
+                                </label>
                             )}
-                        </p>
-                        <div className='tt-actions'>
-                            <button type='button' className='tt-button tt-button--primary' onClick={validateOnly} disabled={is_locked}>
-                                {localize('Validate configuration')}
-                            </button>
+
+                            <label className='bt-field'>
+                                <span>Number of ticks</span>
+                                <input
+                                    id='bt-ticks'
+                                    className='bt-input'
+                                    type='number'
+                                    min={1}
+                                    max={10}
+                                    step={1}
+                                    value={ticks}
+                                    disabled={is_locked}
+                                    onChange={event => setTicks(event.target.value)}
+                                    data-testid='bt-ticks'
+                                />
+                                <small>Contract duration in ticks (1–10).</small>
+                            </label>
+
+                            <label className='bt-field'>
+                                <span>
+                                    Stake ({display_currency}) {DISPLAY_CURRENCY_FLAGS[display_currency]}
+                                </span>
+                                <div className='bt-input-wrap'>
+                                    <input
+                                        id='bt-stake'
+                                        className='bt-input'
+                                        type='number'
+                                        inputMode='decimal'
+                                        min={0}
+                                        step='0.01'
+                                        value={stake_display}
+                                        disabled={is_locked}
+                                        onChange={event => setStakeDisplay(event.target.value)}
+                                        data-testid='bt-stake'
+                                    />
+                                    <b>{display_currency}</b>
+                                </div>
+                                <small data-testid='bt-stake-native'>
+                                    {native_stake === null
+                                        ? 'Waiting for a live exchange rate. No quote can be sent yet.'
+                                        : same_currency
+                                          ? `Deriv account stake: ${native_stake.toFixed(2)} ${native_currency}`
+                                          : `Deriv will receive ${native_stake.toFixed(2)} ${native_currency} (converted from ${stake_number.toFixed(2)} ${display_currency}).`}
+                                </small>
+                            </label>
+
+                            <div className='bt-field bt-field--wide'>
+                                <span>Number of trades</span>
+                                <div className='bt-presets' role='group' aria-label='Number of trades'>
+                                    {BULK_TRADE_PRESETS.map(value => (
+                                        <button
+                                            key={value}
+                                            type='button'
+                                            className={classNames('bt-preset', { 'is-active': trade_count === value })}
+                                            aria-pressed={trade_count === value}
+                                            disabled={is_locked}
+                                            onClick={() => choosePreset(value)}
+                                            data-testid={`bt-count-${value}`}
+                                        >
+                                            {value} {value === 1 ? 'trade' : 'trades'}
+                                        </button>
+                                    ))}
+                                    <label className='bt-custom-count'>
+                                        <span>Custom</span>
+                                        <input
+                                            type='number'
+                                            min={1}
+                                            max={BULK_MAX_TRADES}
+                                            step={1}
+                                            value={custom_count}
+                                            disabled={is_locked}
+                                            onChange={event => {
+                                                setCustomCount(event.target.value);
+                                                const parsed = Number(event.target.value);
+                                                if (
+                                                    Number.isInteger(parsed) &&
+                                                    parsed >= 1 &&
+                                                    parsed <= BULK_MAX_TRADES
+                                                ) {
+                                                    setTradeCount(parsed);
+                                                }
+                                            }}
+                                            onBlur={() => {
+                                                const parsed = Math.max(
+                                                    1,
+                                                    Math.min(BULK_MAX_TRADES, Math.trunc(Number(custom_count) || 1))
+                                                );
+                                                setCustomCount(String(parsed));
+                                                setTradeCount(parsed);
+                                            }}
+                                            aria-label='Custom number of trades'
+                                            data-testid='bt-count-custom'
+                                        />
+                                    </label>
+                                </div>
+                                <small>
+                                    From 1 to {BULK_MAX_TRADES} contracts. Each contract is bought separately.
+                                </small>
+                            </div>
                         </div>
-                    </>
-                ) : (
-                    <>
-                        <p className='tt-note'>
-                            {localize(
-                                'Execution mode asks Deriv for a quote on every trade. Nothing is bought until you confirm the full list.'
-                            )}
-                        </p>
-                        <div className='tt-actions'>
-                            <button
-                                type='button'
-                                className='tt-button tt-button--primary'
-                                onClick={reviewAndQuote}
-                                disabled={is_busy || (phase !== 'prepare' && phase !== 'reviewed' && phase !== 'done')}
-                            >
-                                {is_busy && phase === 'reviewing'
-                                    ? localize('Getting quotes...')
-                                    : quoted_items.length
-                                      ? localize('Get fresh quotes')
-                                      : localize('Review and quote all trades')}
-                            </button>
-                            {(phase === 'reviewing' || phase === 'executing') && (
-                                <button type='button' className='tt-button tt-button--danger' onClick={stopBeforeSubmit} disabled={is_stopping}>
-                                    {is_stopping ? localize('Stopping...') : localize('Stop before the next trade')}
-                                </button>
-                            )}
+
+                        <div className='bt-exposure'>
+                            <div>
+                                <span>Stake per trade</span>
+                                {renderMoney(native_stake)}
+                            </div>
+                            <div>
+                                <span>Total exposure ({trade_count} ×)</span>
+                                {renderMoney(total_exposure)}
+                            </div>
+                            <div>
+                                <span>Balance after all stakes</span>
+                                {renderMoney(is_logged_in ? balance_after : null)}
+                            </div>
                         </div>
-                        <p className='tt-note'>
-                            {localize(
-                                'Stop cancels trades that are not sent yet. A contract that Deriv already bought cannot be cancelled here.'
-                            )}
-                        </p>
-                        {(phase === 'done' || quoted_items.length > 0) && (
-                            <div className='tt-run-summary'>
-                                <span>{localize('Bought')}: {bought_count}</span>
-                                <span>{localize('Failed')}: {failed_count}</span>
-                                <span>{localize('Quoted total')}: {formatMoney(quoted_total, currency)}</span>
-                                <span>{localize('Quoted payout total')}: {formatMoney(quoted_payout, currency)}</span>
+
+                        {offers_error && <div className='bt-alert bt-alert--warn'>{offers_error}</div>}
+                        {last_error && (
+                            <div className='bt-alert bt-alert--error' role='alert' data-testid='bt-validation'>
+                                <strong>Check the setup.</strong>
+                                <ul>
+                                    {form_errors.map(error => (
+                                        <li key={error}>{error}</li>
+                                    ))}
+                                </ul>
                             </div>
                         )}
-                    </>
-                )}
-            </section>
 
-            <ConfirmDialog
-                is_open={review_open}
-                title={localize('Confirm every trade in this batch')}
-                confirm_label={localize('Confirm and send all')}
-                is_busy={is_busy}
-                on_cancel={() => setReviewOpen(false)}
-                on_confirm={execute}
-            >
-                <div className='tt-review'>
-                    {quoted_items.map((entry, index) => (
-                        <div className='tt-review__row' key={entry.trade.id}>
-                            <span className='tt-review__index'>#{index + 1}</span>
-                            <span className='tt-review__name'>
-                                {entry.trade.symbol} · {getContractType(entry.trade.contract_type)?.label}
-                            </span>
-                            <span>{entry.trade.duration} {durationUnitLabel(entry.trade.duration_unit).toLowerCase()}</span>
-                            <span>{formatMoney(entry.item?.proposal?.ask_price, currency)}</span>
-                            <span>{formatMoney(entry.item?.proposal?.payout, currency)}</span>
+                        <div className='bt-controls' role='group' aria-label='Bulk execution controls'>
+                            {!is_running ? (
+                                <button
+                                    type='button'
+                                    className='bt-button bt-button--start'
+                                    onClick={start}
+                                    disabled={offers_loading || !contract_type}
+                                    data-testid='bt-start'
+                                >
+                                    <i aria-hidden='true' /> START BULK TRADING
+                                </button>
+                            ) : phase === 'paused' ? (
+                                <button
+                                    type='button'
+                                    className='bt-button bt-button--resume'
+                                    onClick={resume}
+                                    data-testid='bt-resume'
+                                >
+                                    ▶ RESUME
+                                </button>
+                            ) : (
+                                <button
+                                    type='button'
+                                    className='bt-button bt-button--pause'
+                                    onClick={pause}
+                                    disabled={phase !== 'running'}
+                                    data-testid='bt-pause'
+                                >
+                                    ❚❚ PAUSE
+                                </button>
+                            )}
+                            <button
+                                type='button'
+                                className='bt-button bt-button--stop'
+                                onClick={stop}
+                                disabled={!is_running}
+                                data-testid='bt-stop'
+                            >
+                                ■ STOP
+                            </button>
+                            <button
+                                type='button'
+                                className='bt-button bt-button--ghost'
+                                onClick={reset_statistics}
+                                disabled={is_running}
+                                data-testid='bt-reset'
+                            >
+                                ↺ RESET STATISTICS
+                            </button>
                         </div>
-                    ))}
-                    {quoted_items.length !== trades.length && (
-                        <p className='tt-note'>
-                            {trades.length - quoted_items.length}{' '}
-                            {localize('trade has no quote and will not be sent. Check its error first.')}
-                        </p>
-                    )}
+
+                        {phase !== 'idle' && (
+                            <div className='bt-progress' aria-live='polite'>
+                                <div className='bt-progress__head'>
+                                    <strong data-testid='bt-phase'>
+                                        {phase === 'running'
+                                            ? 'BULK RUNNING'
+                                            : phase === 'paused'
+                                              ? 'PAUSED'
+                                              : phase === 'stopping'
+                                                ? 'STOPPING SAFELY'
+                                                : 'BATCH FINISHED'}
+                                    </strong>
+                                    <span>
+                                        {totals.bought}/{totals.requested} bought · {totals.failed} failed ·{' '}
+                                        {totals.pending} pending · {totals.settled} settled
+                                    </span>
+                                </div>
+                                <div className='bt-progress__track'>
+                                    <span style={{ width: `${live_progress}%` }} />
+                                </div>
+                                <p data-testid='bt-run-message'>
+                                    {run_stop_reason || `Started ${started_at ? timeLabel(started_at) : ''}`}
+                                </p>
+                            </div>
+                        )}
+                    </section>
+
+                    <section className='bt-card bt-digits' aria-label='Live digit statistics'>
+                        <header className='bt-card__head'>
+                            <div>
+                                <h3>Live digit statistics</h3>
+                                <p>
+                                    Computed only from real ticks received for{' '}
+                                    {selected_market?.name ?? 'the selected market'}.
+                                </p>
+                            </div>
+                            <span className={`bt-live is-${tick_feed.connection_status}`} data-testid='bt-feed-status'>
+                                <i aria-hidden='true' /> {feed_label}
+                            </span>
+                        </header>
+
+                        {!symbol && <p className='bt-empty'>Select a market to load live digit statistics.</p>}
+                        {symbol && tick_feed.error && !digit_stats && (
+                            <p className='bt-empty bt-empty--error'>{tick_feed.error}</p>
+                        )}
+                        {symbol && !digit_stats && !tick_feed.error && (
+                            <p className='bt-empty'>Waiting for real ticks from Deriv…</p>
+                        )}
+
+                        {digit_stats && (
+                            <>
+                                <div className='bt-ticker'>
+                                    <div>
+                                        <span>Market price</span>
+                                        <strong data-testid='bt-last-price'>{last_price ?? '—'}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Last digit</span>
+                                        <strong className='bt-ticker__digit' data-testid='bt-last-digit'>
+                                            {digit_stats.last_digit ?? '—'}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span>Sample</span>
+                                        <strong>{digit_stats.sample_size} ticks</strong>
+                                    </div>
+                                    <div>
+                                        <span>Even / Odd</span>
+                                        <strong>
+                                            {even_pct?.toFixed(1)}% / {odd_pct?.toFixed(1)}%
+                                        </strong>
+                                    </div>
+                                </div>
+
+                                <div className='bt-circles' role='list' aria-label='Digit frequency over recent ticks'>
+                                    {digit_stats.counts.map((count, digit) => {
+                                        const pct = digit_stats.percentages[digit];
+                                        const is_last = digit_stats.last_digit === digit;
+                                        return (
+                                            <div
+                                                key={digit}
+                                                role='listitem'
+                                                className={classNames('bt-circle', {
+                                                    'is-last': is_last,
+                                                    'is-top': count === Math.max(...digit_stats.counts) && count > 0,
+                                                })}
+                                                aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks${is_last ? ', last digit' : ''}`}
+                                            >
+                                                <div
+                                                    className='bt-circle__ring'
+                                                    style={
+                                                        { '--pct': `${Math.min(100, pct * 4)}%` } as React.CSSProperties
+                                                    }
+                                                >
+                                                    <span>{digit}</span>
+                                                </div>
+                                                <strong>{pct.toFixed(1)}%</strong>
+                                                <small>{count} ticks</small>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+
+                                <div className='bt-stats-row'>
+                                    {relevant_stats.map(item => (
+                                        <div key={item.label} className='bt-stat-chip'>
+                                            <span>{item.label}</span>
+                                            <strong>{item.value}</strong>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <div className='bt-recent'>
+                                    <span>Recent outcomes</span>
+                                    <div>
+                                        {recent_digits.map((item, index) => (
+                                            <i key={`${index}-${item.digit}`} className={`is-${item.parity}`}>
+                                                {item.digit}
+                                            </i>
+                                        ))}
+                                    </div>
+                                    <small>
+                                        Past digits do not predict the next digit. These are descriptive counts only.
+                                    </small>
+                                </div>
+                            </>
+                        )}
+                    </section>
                 </div>
 
-                <dl className='tt-facts tt-facts--compact'>
-                    <div>
-                        <dt>{localize('Trades to send')}</dt>
-                        <dd>{quoted_items.length}</dd>
+                <aside className='bt-side' aria-label='Transactions and performance'>
+                    <div className='bt-side__tabs' role='tablist'>
+                        {(['summary', 'transactions', 'journal'] as TPanelTab[]).map(tab => (
+                            <button
+                                key={tab}
+                                type='button'
+                                role='tab'
+                                aria-selected={panel_tab === tab}
+                                className={panel_tab === tab ? 'is-active' : ''}
+                                onClick={() => setPanelTab(tab)}
+                                data-testid={`bt-tab-${tab}`}
+                            >
+                                {tab === 'summary' ? 'Summary' : tab === 'transactions' ? 'Transactions' : 'Journal'}
+                            </button>
+                        ))}
                     </div>
-                    <div>
-                        <dt>{localize('Total intended stake')}</dt>
-                        <dd>{formatMoney(summary.total_stake, currency)}</dd>
+
+                    <div className='bt-side__body'>
+                        {panel_tab === 'summary' && (
+                            <div className='bt-summary' data-testid='bt-summary'>
+                                <div className='bt-summary__grid'>
+                                    <div>
+                                        <span>Requested</span>
+                                        <strong>{totals.requested}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Bought</span>
+                                        <strong className='is-up'>{totals.bought}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Failed</span>
+                                        <strong className={totals.failed ? 'is-down' : ''}>{totals.failed}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Pending</span>
+                                        <strong>{totals.pending}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Settled</span>
+                                        <strong>{totals.settled}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Open</span>
+                                        <strong>{totals.open}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Number of runs</span>
+                                        <strong>{totals.bought}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Contracts won</span>
+                                        <strong className='is-up'>{totals.won}</strong>
+                                    </div>
+                                    <div>
+                                        <span>Contracts lost</span>
+                                        <strong className={totals.lost ? 'is-down' : ''}>{totals.lost}</strong>
+                                    </div>
+                                </div>
+                                <div className='bt-summary__money'>
+                                    <div>
+                                        <span>Total stake (confirmed purchases)</span>
+                                        {renderMoney(totals.total_stake)}
+                                    </div>
+                                    <div>
+                                        <span>Total payout (settled contracts)</span>
+                                        {renderMoney(totals.total_payout)}
+                                    </div>
+                                    <div>
+                                        <span>Total profit / loss (settled)</span>
+                                        {renderMoney(
+                                            totals.total_profit,
+                                            totals.total_profit > 0 ? 'is-up' : totals.total_profit < 0 ? 'is-down' : ''
+                                        )}
+                                    </div>
+                                </div>
+                                <p className='bt-side__note'>
+                                    Totals use confirmed Deriv purchases and settled contract updates only. Open
+                                    contracts are not counted as wins or losses.
+                                </p>
+                            </div>
+                        )}
+
+                        {panel_tab === 'transactions' && (
+                            <div className='bt-transactions' data-testid='bt-transactions'>
+                                {!items.length && (
+                                    <p className='bt-empty'>No trades yet. Start a batch to see every contract here.</p>
+                                )}
+                                {items.map(item => {
+                                    const status = item.purchase ? statuses[item.purchase.contract_id] : undefined;
+                                    const label =
+                                        item.status === 'bought'
+                                            ? status
+                                                ? contractStatusLabel(status)
+                                                : 'Open'
+                                            : item.status === 'quoting'
+                                              ? 'Quoting'
+                                              : item.status === 'pending'
+                                                ? 'Pending'
+                                                : item.status === 'failed'
+                                                  ? 'Failed'
+                                                  : item.status === 'cancelled'
+                                                    ? 'Cancelled'
+                                                    : item.status;
+                                    const tone =
+                                        item.status === 'failed'
+                                            ? 'is-down'
+                                            : item.status === 'bought'
+                                              ? status?.is_sold
+                                                  ? status.status === 'won'
+                                                      ? 'is-up'
+                                                      : 'is-down'
+                                                  : 'is-open'
+                                              : '';
+                                    return (
+                                        <article key={item.index} className='bt-tx' data-testid={`bt-tx-${item.index}`}>
+                                            <header>
+                                                <span>#{item.index + 1}</span>
+                                                <strong>
+                                                    {getBulkContract(contract_type)?.label ?? contract_type}{' '}
+                                                    {contract_meta?.prediction !== 'none' &&
+                                                    contract_meta?.prediction !== 'barrier'
+                                                        ? prediction
+                                                        : contract_meta?.prediction === 'barrier'
+                                                          ? barrier
+                                                          : ''}
+                                                </strong>
+                                                <em className={tone}>{label}</em>
+                                            </header>
+                                            {item.proposal && (
+                                                <dl>
+                                                    <div>
+                                                        <dt>Entry spot</dt>
+                                                        <dd>{status?.entry_spot ?? item.proposal.spot ?? '—'}</dd>
+                                                    </div>
+                                                    <div>
+                                                        <dt>Exit spot</dt>
+                                                        <dd>
+                                                            {status?.is_sold
+                                                                ? (status.exit_tick ?? '—')
+                                                                : (status?.current_spot ?? 'Open')}
+                                                        </dd>
+                                                    </div>
+                                                    <div>
+                                                        <dt>Purchase price</dt>
+                                                        <dd>
+                                                            {renderMoney(
+                                                                item.purchase?.buy_price ?? item.proposal.ask_price
+                                                            )}
+                                                        </dd>
+                                                    </div>
+                                                    <div>
+                                                        <dt>Payout</dt>
+                                                        <dd>
+                                                            {renderMoney(
+                                                                status?.is_sold ? status.payout : item.proposal.payout
+                                                            )}
+                                                        </dd>
+                                                    </div>
+                                                    {status?.is_sold && (
+                                                        <div>
+                                                            <dt>Result</dt>
+                                                            <dd className={status.profit >= 0 ? 'is-up' : 'is-down'}>
+                                                                {renderMoney(status.profit)}
+                                                            </dd>
+                                                        </div>
+                                                    )}
+                                                    <div>
+                                                        <dt>Contract</dt>
+                                                        <dd>{item.purchase?.contract_id ?? 'Not bought'}</dd>
+                                                    </div>
+                                                    <div>
+                                                        <dt>Timing</dt>
+                                                        <dd>
+                                                            {item.quote_ms !== undefined
+                                                                ? `quote ${ms(item.quote_ms)}`
+                                                                : '—'}
+                                                            {item.buy_ms !== undefined
+                                                                ? ` · buy ${ms(item.buy_ms)}`
+                                                                : ''}
+                                                        </dd>
+                                                    </div>
+                                                </dl>
+                                            )}
+                                            {item.error && <p className='bt-tx__error'>{item.error}</p>}
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {panel_tab === 'journal' && (
+                            <div className='bt-journal' data-testid='bt-journal'>
+                                {!journal.length && <p className='bt-empty'>No journal entries yet.</p>}
+                                {journal.map((entry, index) => (
+                                    <div key={`${entry.at}-${index}`} className={`bt-journal__row is-${entry.tone}`}>
+                                        <time>{timeLabel(entry.at)}</time>
+                                        <span>{entry.message}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
                     </div>
-                    <div>
-                        <dt>{localize('Total ask price')}</dt>
-                        <dd>{formatMoney(quoted_total, currency)}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Total payout')}</dt>
-                        <dd>{formatMoney(quoted_payout, currency)}</dd>
-                    </div>
-                    <div>
-                        <dt>{localize('Balance after the batch')}</dt>
-                        <dd>{formatMoney(balance - quoted_total, currency)}</dd>
-                    </div>
-                </dl>
-                <p className='tt-note'>
-                    {localize(
-                        'These are real Deriv quotes. The price can change before each purchase. Each trade is sent once, one after another.'
+                    {ended_at && started_at && (
+                        <footer className='bt-side__foot'>
+                            Session duration: {((ended_at - started_at) / 1000).toFixed(1)} s · {native_currency}{' '}
+                            account
+                        </footer>
                     )}
-                </p>
-            </ConfirmDialog>
+                </aside>
+            </div>
         </div>
     );
 };

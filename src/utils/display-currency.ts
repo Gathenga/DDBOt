@@ -343,7 +343,7 @@ export const fetchRates = async (options?: { api?: TApiLike | null; fetchImpl?: 
 export const convertAmount = (
     amount: number,
     from: string,
-    to: TDisplayCurrency,
+    to: string,
     per_usd: Record<string, number> | null
 ): number | null => {
     if (!Number.isFinite(amount)) return null;
@@ -355,6 +355,23 @@ export const convertAmount = (
     const to_rate = to === 'USD' ? 1 : per_usd[to];
     if (!from_rate || !to_rate || !Number.isFinite(from_rate) || !Number.isFinite(to_rate)) return null;
     return (amount / from_rate) * to_rate;
+};
+
+export const roundCurrencyAmount = (value: number): number =>
+    Number.isFinite(value) ? Math.round((value + Number.EPSILON) * 100) / 100 : 0;
+
+/** Convert a stake entered in the display currency into the account currency. */
+export const convertDisplayToNativeAmount = (
+    amount: number,
+    display_currency: TDisplayCurrency,
+    native_currency: string,
+    per_usd: Record<string, number> | null
+): number | null => {
+    const native = String(native_currency || '').toUpperCase();
+    if (!native) return null;
+    if (display_currency === native) return Number.isFinite(amount) ? roundCurrencyAmount(amount) : null;
+    const converted = convertAmount(amount, display_currency, native, per_usd);
+    return converted === null ? null : roundCurrencyAmount(converted);
 };
 
 export const formatDisplayAmount = (amount: number, currency: TDisplayCurrency): string => {
@@ -406,8 +423,17 @@ export const useDisplayMoney = () => {
         rates,
         loading,
         error,
+        per_usd,
+        rates_are_cached: rates?.cached === true || /^cached/i.test(rates?.source ?? ''),
+        rates_source: rates?.source ?? '',
         convert: (amount: number, from_currency: string) =>
             convertAmount(amount, from_currency, display_currency, per_usd),
+        convertToNative: (amount: number, native_currency: string) =>
+            convertDisplayToNativeAmount(amount, display_currency, native_currency, per_usd),
+        formatDisplay: (amount: number | null | undefined) =>
+            amount === null || amount === undefined ? '—' : formatDisplayAmount(amount, display_currency),
+        formatNative: (amount: number | null | undefined, native_currency: string) =>
+            amount === null || amount === undefined ? '—' : formatNativeAmount(amount, native_currency),
     };
 };
 

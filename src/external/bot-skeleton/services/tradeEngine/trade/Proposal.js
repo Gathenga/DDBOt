@@ -1,3 +1,4 @@
+import { markExecutionStage } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { api_base } from '../../api/api-base';
 import { doUntilDone, tradeOptionToProposal } from '../utils/helpers';
@@ -74,6 +75,7 @@ export default Engine =>
             // Since there are two proposals (in most cases), an error may be logged twice, to avoid this
             // flip this boolean on error.
             let has_informed_error = false;
+            markExecutionStage('proposal_requested');
 
             Promise.all(
                 this.proposal_templates.map(proposal => {
@@ -134,6 +136,7 @@ export default Engine =>
                 });
 
                 if (has_equal_proposals) {
+                    markExecutionStage('proposal_received');
                     this.startPromise.then(() => this.store.dispatch(proposalsReady()));
                 }
             }

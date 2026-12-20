@@ -1,12 +1,19 @@
 import React from 'react';
 import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
+import DisplayAmount from '@/components/display-amount/display-amount';
 import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
-import { fetchSupportedContractTypesOrNull, fetchTicks, type TTickData,useLiveTickFeed } from './analysis-api';
-import { appendTickToSeries, buildDigitBotXml, digitsFromPrices, formatPercent, freshnessLabel } from './analysis-utils';
+import { fetchSupportedContractTypesOrNull, fetchTicks, type TTickData, useLiveTickFeed } from './analysis-api';
+import {
+    appendTickToSeries,
+    buildDigitBotXml,
+    digitsFromPrices,
+    formatPercent,
+    freshnessLabel,
+} from './analysis-utils';
 import {
     evaluateMarket,
     getScannerStrategy,
@@ -64,7 +71,9 @@ const isEligibleMarket = (market: TChartMarket): boolean => {
     if (!market.is_open || market.is_suspended || !market.symbol) return false;
     return (
         market.market === 'synthetic_index' ||
-        /synthetic|volatility|crash|boom|step|jump|range|drift|skew/i.test(`${market.market} ${market.market_label} ${market.name}`)
+        /synthetic|volatility|crash|boom|step|jump|range|drift|skew/i.test(
+            `${market.market} ${market.market_label} ${market.name}`
+        )
     );
 };
 
@@ -100,8 +109,7 @@ const statusLabel = (evaluation: TScannerEvaluation): string => {
     return 'INSUFFICIENT DATA';
 };
 
-const limitedEvidence = (evaluation: TScannerEvaluation): boolean =>
-    evaluation.sample_size < SCANNER_LIMITED_SAMPLE;
+const limitedEvidence = (evaluation: TScannerEvaluation): boolean => evaluation.sample_size < SCANNER_LIMITED_SAMPLE;
 
 const DigitDistribution = ({ evaluation }: { evaluation: TScannerEvaluation }) => {
     const max = Math.max(1, ...evaluation.digit_counts);
@@ -134,11 +142,17 @@ const ScannerMonitor = () => {
     const config = trade.config;
     const settled = trade.wins + trade.losses;
     const win_rate = settled ? (trade.wins / settled) * 100 : 0;
-    const tp_progress = config && config.take_profit > 0 ? Math.min(100, Math.max(0, (trade.profit / config.take_profit) * 100)) : 0;
-    const sl_progress = config && config.stop_loss > 0 ? Math.min(100, Math.max(0, (-trade.profit / config.stop_loss) * 100)) : 0;
+    const tp_progress =
+        config && config.take_profit > 0 ? Math.min(100, Math.max(0, (trade.profit / config.take_profit) * 100)) : 0;
+    const sl_progress =
+        config && config.stop_loss > 0 ? Math.min(100, Math.max(0, (-trade.profit / config.stop_loss) * 100)) : 0;
     const remaining_recovery = config ? Math.max(0, config.max_recovery_steps - trade.step) : 0;
     const d = trade.diagnostics;
-    const time_text = (value: number | null) => (value ? new Date(value).toLocaleTimeString(undefined, { hour12: false }) + `.${String(value % 1000).padStart(3, '0')}` : '—');
+    const time_text = (value: number | null) =>
+        value
+            ? new Date(value).toLocaleTimeString(undefined, { hour12: false }) +
+              `.${String(value % 1000).padStart(3, '0')}`
+            : '—';
 
     if (trade.phase === 'idle' && !trade.config) return null;
 
@@ -147,11 +161,19 @@ const ScannerMonitor = () => {
             <div className='ds-monitor__head'>
                 <div>
                     <span className={`ds-pill ${trade.running ? 'is-live' : trade.error ? 'is-error' : 'is-idle'}`}>
-                        <i aria-hidden='true' /> {trade.running ? (trade.paused ? 'PAUSED' : 'RUNNING') : trade.error ? 'STOPPED WITH ERROR' : 'STOPPED'}
+                        <i aria-hidden='true' />{' '}
+                        {trade.running
+                            ? trade.paused
+                                ? 'PAUSED'
+                                : 'RUNNING'
+                            : trade.error
+                              ? 'STOPPED WITH ERROR'
+                              : 'STOPPED'}
                     </span>
                     <h3>{trade.running ? 'Live trading monitor' : 'Trading session ended'}</h3>
                     <p className='ds-muted'>
-                        {trade.market_name} ({trade.symbol}) · {trade.is_demo ? 'DEMO' : 'REAL'} account {trade.account} · currency {trade.currency}
+                        {trade.market_name} ({trade.symbol}) · {trade.is_demo ? 'DEMO' : 'REAL'} account {trade.account}{' '}
+                        · currency {trade.currency}
                     </p>
                 </div>
                 <div className='ds-monitor__controls'>
@@ -190,34 +212,104 @@ const ScannerMonitor = () => {
                     {trade.error}
                 </p>
             )}
-            {trade.status_text && <p className='ds-status-text' role='status'>{trade.status_text}</p>}
-            {trade.stop_reason && !trade.running && <p className='ds-alert ds-alert--info'>Stop reason: {trade.stop_reason}</p>}
+            {trade.status_text && (
+                <p className='ds-status-text' role='status'>
+                    {trade.status_text}
+                </p>
+            )}
+            {trade.stop_reason && !trade.running && (
+                <p className='ds-alert ds-alert--info'>Stop reason: {trade.stop_reason}</p>
+            )}
 
             <div className='ds-stats'>
-                <div><span>Current market</span><strong>{trade.market_name}</strong></div>
-                <div><span>Current strategy</span><strong>{ruleLabel(trade.current_rule)}</strong></div>
-                <div><span>Current stake</span><strong>{trade.current_stake.toFixed(2)} {trade.currency}</strong></div>
-                <div><span>Current contract</span><strong>{trade.active_contract_id ?? '—'}</strong></div>
-                <div><span>Trades</span><strong>{trade.trades}</strong></div>
-                <div><span>Winning trades</span><strong>{trade.wins}</strong></div>
-                <div><span>Losing trades</span><strong>{trade.losses}</strong></div>
-                <div><span>Win rate</span><strong>{win_rate.toFixed(1)}%</strong></div>
-                <div><span>Total stake</span><strong>{trade.total_stake.toFixed(2)} {trade.currency}</strong></div>
-                <div><span>Total payout</span><strong>{trade.total_payout.toFixed(2)} {trade.currency}</strong></div>
-                <div><span>Current profit / loss</span><strong className={trade.profit >= 0 ? 'is-up' : 'is-down'}>{trade.profit.toFixed(2)} {trade.currency}</strong></div>
-                <div><span>Martingale level</span><strong>{trade.step}</strong></div>
-                <div><span>Remaining recovery attempts</span><strong>{remaining_recovery}</strong></div>
-                <div><span>Connection</span><strong>{trade.connection_status.toUpperCase()}</strong></div>
+                <div>
+                    <span>Current market</span>
+                    <strong>{trade.market_name}</strong>
+                </div>
+                <div>
+                    <span>Current strategy</span>
+                    <strong>{ruleLabel(trade.current_rule)}</strong>
+                </div>
+                <div>
+                    <span>Current stake</span>
+                    <strong>
+                        {trade.current_stake.toFixed(2)} {trade.currency}
+                        <DisplayAmount amount={trade.current_stake} currency={trade.currency} />
+                    </strong>
+                </div>
+                <div>
+                    <span>Current contract</span>
+                    <strong>{trade.active_contract_id ?? '—'}</strong>
+                </div>
+                <div>
+                    <span>Trades</span>
+                    <strong>{trade.trades}</strong>
+                </div>
+                <div>
+                    <span>Winning trades</span>
+                    <strong>{trade.wins}</strong>
+                </div>
+                <div>
+                    <span>Losing trades</span>
+                    <strong>{trade.losses}</strong>
+                </div>
+                <div>
+                    <span>Win rate</span>
+                    <strong>{win_rate.toFixed(1)}%</strong>
+                </div>
+                <div>
+                    <span>Total stake</span>
+                    <strong>
+                        {trade.total_stake.toFixed(2)} {trade.currency}
+                        <DisplayAmount amount={trade.total_stake} currency={trade.currency} />
+                    </strong>
+                </div>
+                <div>
+                    <span>Total payout</span>
+                    <strong>
+                        {trade.total_payout.toFixed(2)} {trade.currency}
+                        <DisplayAmount amount={trade.total_payout} currency={trade.currency} />
+                    </strong>
+                </div>
+                <div>
+                    <span>Current profit / loss</span>
+                    <strong className={trade.profit >= 0 ? 'is-up' : 'is-down'}>
+                        {trade.profit.toFixed(2)} {trade.currency}
+                        <DisplayAmount amount={trade.profit} currency={trade.currency} />
+                    </strong>
+                </div>
+                <div>
+                    <span>Martingale level</span>
+                    <strong>{trade.step}</strong>
+                </div>
+                <div>
+                    <span>Remaining recovery attempts</span>
+                    <strong>{remaining_recovery}</strong>
+                </div>
+                <div>
+                    <span>Connection</span>
+                    <strong>{trade.connection_status.toUpperCase()}</strong>
+                </div>
             </div>
 
             <div className='ds-progress-grid'>
                 <div>
-                    <span>Take-profit progress {config?.take_profit ? `(${config.take_profit.toFixed(2)} ${trade.currency})` : ''}</span>
-                    <div className='ds-progress'><i style={{ width: `${tp_progress}%` }} className='is-tp' /></div>
+                    <span>
+                        Take-profit progress{' '}
+                        {config?.take_profit ? `(${config.take_profit.toFixed(2)} ${trade.currency})` : ''}
+                    </span>
+                    <div className='ds-progress'>
+                        <i style={{ width: `${tp_progress}%` }} className='is-tp' />
+                    </div>
                 </div>
                 <div>
-                    <span>Stop-loss progress {config?.stop_loss ? `(${config.stop_loss.toFixed(2)} ${trade.currency})` : ''}</span>
-                    <div className='ds-progress'><i style={{ width: `${sl_progress}%` }} className='is-sl' /></div>
+                    <span>
+                        Stop-loss progress{' '}
+                        {config?.stop_loss ? `(${config.stop_loss.toFixed(2)} ${trade.currency})` : ''}
+                    </span>
+                    <div className='ds-progress'>
+                        <i style={{ width: `${sl_progress}%` }} className='is-sl' />
+                    </div>
                 </div>
             </div>
 
@@ -225,20 +317,36 @@ const ScannerMonitor = () => {
                 <summary>Execution diagnostics (latest trade)</summary>
                 {d ? (
                     <div className='ds-diag__grid'>
-                        <span>Signal detected <strong>{time_text(d.signal_detected_at)}</strong></span>
-                        <span>Proposal requested <strong>{time_text(d.proposal_requested_at)}</strong></span>
-                        <span>Proposal received <strong>{time_text(d.proposal_received_at)}</strong></span>
-                        <span>Purchase requested <strong>{time_text(d.purchase_requested_at)}</strong></span>
-                        <span>Purchase confirmed <strong>{time_text(d.purchase_confirmed_at)}</strong></span>
-                        <span>Total execution latency <strong>{d.total_latency_ms !== null ? `${d.total_latency_ms} ms` : '—'}</strong></span>
-                        <span>Execution mode <strong>{d.mode.toUpperCase()}</strong></span>
+                        <span>
+                            Signal detected <strong>{time_text(d.signal_detected_at)}</strong>
+                        </span>
+                        <span>
+                            Proposal requested <strong>{time_text(d.proposal_requested_at)}</strong>
+                        </span>
+                        <span>
+                            Proposal received <strong>{time_text(d.proposal_received_at)}</strong>
+                        </span>
+                        <span>
+                            Purchase requested <strong>{time_text(d.purchase_requested_at)}</strong>
+                        </span>
+                        <span>
+                            Purchase confirmed <strong>{time_text(d.purchase_confirmed_at)}</strong>
+                        </span>
+                        <span>
+                            Total execution latency{' '}
+                            <strong>{d.total_latency_ms !== null ? `${d.total_latency_ms} ms` : '—'}</strong>
+                        </span>
+                        <span>
+                            Execution mode <strong>{d.mode.toUpperCase()}</strong>
+                        </span>
                     </div>
                 ) : (
                     <p className='ds-muted'>No contract has been quoted or purchased yet.</p>
                 )}
                 <p className='ds-muted'>
-                    Latency is measured from the entry tick to Deriv&apos;s purchase confirmation. It depends on network and Deriv API response time.
-                    FAST never bypasses account, currency, stake, risk or confirmation checks.
+                    Latency is measured from the entry tick to Deriv&apos;s purchase confirmation. It depends on network
+                    and Deriv API response time. FAST never bypasses account, currency, stake, risk or confirmation
+                    checks.
                 </p>
             </details>
 
@@ -261,10 +369,18 @@ const ScannerMonitor = () => {
                                 <tr key={item.contract_id}>
                                     <td>{item.contract_id}</td>
                                     <td>{item.rule_label}</td>
-                                    <td>{item.stake.toFixed(2)} {trade.currency}</td>
+                                    <td>
+                                        {item.stake.toFixed(2)} {trade.currency}
+                                        <DisplayAmount amount={item.stake} currency={trade.currency} />
+                                    </td>
                                     <td>{item.step}</td>
                                     <td>{item.outcome.toUpperCase()}</td>
-                                    <td>{item.profit === null ? '—' : `${item.profit.toFixed(2)} ${trade.currency}`}</td>
+                                    <td>
+                                        {item.profit === null ? '—' : `${item.profit.toFixed(2)} ${trade.currency}`}
+                                        {item.profit !== null && (
+                                            <DisplayAmount amount={item.profit} currency={trade.currency} />
+                                        )}
+                                    </td>
                                 </tr>
                             ))}
                         </tbody>
@@ -354,15 +470,19 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
     const best = recommendation.best;
     const top_ranked = recommendation.ranked.slice(0, 10);
 
-    const { live_count, status: feed_status } = useLiveTickFeed(live_symbols, has_scanned && live_symbols.length > 0, tick => {
-        setSeries(current => {
-            const entry = current[tick.symbol];
-            if (!entry) return current;
-            const next_data = appendTickToSeries(entry.data, tick.price, tick.time, SCAN_WINDOW);
-            if (next_data === entry.data) return current;
-            return { ...current, [tick.symbol]: { ...entry, data: next_data } };
-        });
-    });
+    const { live_count, status: feed_status } = useLiveTickFeed(
+        live_symbols,
+        has_scanned && live_symbols.length > 0,
+        tick => {
+            setSeries(current => {
+                const entry = current[tick.symbol];
+                if (!entry) return current;
+                const next_data = appendTickToSeries(entry.data, tick.price, tick.time, SCAN_WINDOW);
+                if (next_data === entry.data) return current;
+                return { ...current, [tick.symbol]: { ...entry, data: next_data } };
+            });
+        }
+    );
 
     const scan = async () => {
         if (trade.running) return;
@@ -406,7 +526,12 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         unsupported += 1;
                         return;
                     }
-                    next[market.symbol] = { name: market.name, market: market.market, submarket: market.submarket, data };
+                    next[market.symbol] = {
+                        name: market.name,
+                        market: market.market,
+                        submarket: market.submarket,
+                        data,
+                    };
                 } catch {
                     // A market without real tick data is skipped. Nothing is invented.
                 } finally {
@@ -435,7 +560,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                 )
             );
             setLiveSymbols(initial.ranked.slice(0, 6).map(item => item.symbol));
-            if (!Object.keys(next).length) setError('Deriv returned no tick data for the eligible markets. No result was created.');
+            if (!Object.keys(next).length)
+                setError('Deriv returned no tick data for the eligible markets. No result was created.');
         } finally {
             setLoading(false);
             setProgress('');
@@ -479,7 +605,10 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
             }
             dashboard?.setActiveTab(1);
             if (window.location.hash !== '#bot_builder') window.location.hash = '#bot_builder';
-            botNotification(`Loaded "${name}" in the Bot Builder. It has not started.`, undefined, { type: 'success', autoClose: 4000 });
+            botNotification(`Loaded "${name}" in the Bot Builder. It has not started.`, undefined, {
+                type: 'success',
+                autoClose: 4000,
+            });
             onClose();
         } finally {
             setBusyBuilder(false);
@@ -491,7 +620,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
         [config, balance, currency]
     );
 
-    const update_config = (patch: Partial<TScannerTraderConfig>) => setConfig(current => (current ? { ...current, ...patch } : current));
+    const update_config = (patch: Partial<TScannerTraderConfig>) =>
+        setConfig(current => (current ? { ...current, ...patch } : current));
 
     const startTrade = async () => {
         if (!config || !config_validation?.ok) return;
@@ -519,7 +649,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                 <div>
                     <h4>{evaluation.name}</h4>
                     <span className='ds-muted'>
-                        {evaluation.symbol} · {evaluation.strategy_label} · {evaluation.volatility_level} volatility · data {freshnessLabel(evaluation.last_time)}
+                        {evaluation.symbol} · {evaluation.strategy_label} · {evaluation.volatility_level} volatility ·
+                        data {freshnessLabel(evaluation.last_time)}
                     </span>
                 </div>
                 <span className={`ds-badge is-${evaluation.quality}`}>{statusLabel(evaluation)}</span>
@@ -528,34 +659,58 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                 <div className='ds-score ds-score--main'>
                     <span>Conservative confidence</span>
                     <strong>{evaluation.confidence}%</strong>
-                    <div className='ds-meter'><i style={{ width: `${evaluation.confidence}%` }} /></div>
+                    <div className='ds-meter'>
+                        <i style={{ width: `${evaluation.confidence}%` }} />
+                    </div>
                 </div>
-                <div className='ds-score'><span>Empirical win rate (validation)</span><strong>{formatPercent(evaluation.out_of_sample_rate)}</strong></div>
-                <div className='ds-score'><span>Estimated probability</span><strong>{formatPercent(evaluation.estimated_probability)}</strong></div>
-                <div className='ds-score'><span>Signal strength</span><strong>{evaluation.signal_strength}/100</strong></div>
-                <div className='ds-score'><span>Validation sample</span><strong>{evaluation.validation_size} / {evaluation.sample_size}</strong></div>
-                <div className='ds-score'><span>Even-chance rate</span><strong>{formatPercent(evaluation.expected_rate)}</strong></div>
+                <div className='ds-score'>
+                    <span>Empirical win rate (validation)</span>
+                    <strong>{formatPercent(evaluation.out_of_sample_rate)}</strong>
+                </div>
+                <div className='ds-score'>
+                    <span>Estimated probability</span>
+                    <strong>{formatPercent(evaluation.estimated_probability)}</strong>
+                </div>
+                <div className='ds-score'>
+                    <span>Signal strength</span>
+                    <strong>{evaluation.signal_strength}/100</strong>
+                </div>
+                <div className='ds-score'>
+                    <span>Validation sample</span>
+                    <strong>
+                        {evaluation.validation_size} / {evaluation.sample_size}
+                    </strong>
+                </div>
+                <div className='ds-score'>
+                    <span>Even-chance rate</span>
+                    <strong>{formatPercent(evaluation.expected_rate)}</strong>
+                </div>
             </div>
             <p className='ds-market__reason'>{evaluation.reason}</p>
             <details className='ds-market__details'>
                 <summary>Inspect supporting analysis</summary>
                 <DigitDistribution evaluation={evaluation} />
                 <p className='ds-muted'>
-                    Training window: {evaluation.train_size} ticks, win rate {formatPercent(evaluation.train_rate)}. Validation window: {evaluation.validation_size} ticks, win rate{' '}
-                    {formatPercent(evaluation.out_of_sample_rate)}. 95% confidence interval {formatPercent(evaluation.confidence_interval_lower)} –{' '}
-                    {formatPercent(evaluation.confidence_interval_upper)}. Estimated probability is shrunk toward the even-chance rate; a confidence
-                    score is not a guarantee of the next tick.
+                    Training window: {evaluation.train_size} ticks, win rate {formatPercent(evaluation.train_rate)}.
+                    Validation window: {evaluation.validation_size} ticks, win rate{' '}
+                    {formatPercent(evaluation.out_of_sample_rate)}. 95% confidence interval{' '}
+                    {formatPercent(evaluation.confidence_interval_lower)} –{' '}
+                    {formatPercent(evaluation.confidence_interval_upper)}. Estimated probability is shrunk toward the
+                    even-chance rate; a confidence score is not a guarantee of the next tick.
                 </p>
             </details>
             <div className='ds-market__actions'>
                 {evaluation.suitable ? (
-                    <button type='button' className='ds-btn ds-btn--primary' onClick={() => openConfig(evaluation)} data-testid='ds-set-load'>
+                    <button
+                        type='button'
+                        className='ds-btn ds-btn--primary'
+                        onClick={() => openConfig(evaluation)}
+                        data-testid='ds-set-load'
+                    >
                         SET AND LOAD BOT
                     </button>
                 ) : (
-                    <span className='ds-muted'>
-                        No statistically supported edge in this scan. Not recommended.
-                    </span>
+                    <span className='ds-muted'>No statistically supported edge in this scan. Not recommended.</span>
                 )}
             </div>
         </article>
@@ -563,21 +718,42 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
 
     return (
         <div className='ds-overlay' onMouseDown={event => event.target === event.currentTarget && close()}>
-            <section className='ds-shell' role='dialog' aria-modal='true' aria-labelledby='digit-scanner-title' data-testid='scanner-pro'>
+            <section
+                className='ds-shell'
+                role='dialog'
+                aria-modal='true'
+                aria-labelledby='digit-scanner-title'
+                data-testid='scanner-pro'
+            >
                 <header className='ds-head'>
                     <div>
                         <span className='ds-kicker'>DAVIES AI DIGIT SCANNER · LIVE DERIV TICK ANALYTICS</span>
                         <h2 id='digit-scanner-title'>Find the strongest OVER / UNDER market</h2>
                         <p>
-                            Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and a separate signal-strength score.
-                            The strongest statistically supported market is shown even below 90% confidence. No guaranteed wins. Loading never starts a trade.
+                            Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and
+                            a separate signal-strength score. The strongest statistically supported market is shown even
+                            below 90% confidence. No guaranteed wins. Loading never starts a trade.
                         </p>
                     </div>
                     <div className='ds-head__right'>
                         <span className={`ds-live ${has_scanned && live_count > 0 ? 'is-live' : ''}`}>
-                            <i aria-hidden='true' /> {has_scanned ? (loading ? 'ANALYSING' : live_count > 0 ? `LIVE · ${live_count} streams` : feed_status.toUpperCase()) : 'READY'}
+                            <i aria-hidden='true' />{' '}
+                            {has_scanned
+                                ? loading
+                                    ? 'ANALYSING'
+                                    : live_count > 0
+                                      ? `LIVE · ${live_count} streams`
+                                      : feed_status.toUpperCase()
+                                : 'READY'}
                         </span>
-                        <button ref={close_ref} type='button' className='ds-close' onClick={close} aria-label='Close scanner' disabled={locked}>
+                        <button
+                            ref={close_ref}
+                            type='button'
+                            className='ds-close'
+                            onClick={close}
+                            aria-label='Close scanner'
+                            disabled={locked}
+                        >
                             ×
                         </button>
                     </div>
@@ -604,7 +780,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                         ))}
                                     </div>
                                     <p className='ds-muted'>
-                                        Evaluating <strong>{strategy.label}</strong> · even-chance rate {formatPercent(strategy.expected_rate)} · contract {strategy.contract_type}
+                                        Evaluating <strong>{strategy.label}</strong> · even-chance rate{' '}
+                                        {formatPercent(strategy.expected_rate)} · contract {strategy.contract_type}
                                     </p>
                                 </div>
                                 <div className='ds-scan-row'>
@@ -616,17 +793,24 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                         data-testid='ds-scan'
                                     >
                                         <span className='ds-scan-btn__radar' aria-hidden='true' />
-                                        {loading ? 'SCANNING MARKETS…' : has_scanned ? 'SCAN FOR BEST MARKETS AGAIN' : 'SCAN FOR BEST MARKETS'}
+                                        {loading
+                                            ? 'SCANNING MARKETS…'
+                                            : has_scanned
+                                              ? 'SCAN FOR BEST MARKETS AGAIN'
+                                              : 'SCAN FOR BEST MARKETS'}
                                     </button>
                                     {loading && (
                                         <div className='ds-progress-line'>
                                             <span>{progress}</span>
-                                            <div className='ds-progress'><i className='is-scan' /></div>
+                                            <div className='ds-progress'>
+                                                <i className='is-scan' />
+                                            </div>
                                         </div>
                                     )}
                                     {scanned_at && !loading && (
                                         <span className='ds-muted'>
-                                            Last scan: {new Date(scanned_at).toLocaleTimeString()} · markets analysed: {Object.keys(series).length}
+                                            Last scan: {new Date(scanned_at).toLocaleTimeString()} · markets analysed:{' '}
+                                            {Object.keys(series).length}
                                             {unsupported_count > 0
                                                 ? ` · ${unsupported_count} market(s) skipped because Deriv does not offer ${strategy.contract_type} there`
                                                 : ''}
@@ -635,7 +819,11 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                 </div>
                             </div>
 
-                            {error && <p className='ds-alert ds-alert--error' role='alert'>{error}</p>}
+                            {error && (
+                                <p className='ds-alert ds-alert--error' role='alert'>
+                                    {error}
+                                </p>
+                            )}
 
                             {has_scanned && !loading && (
                                 <>
@@ -647,20 +835,45 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                                 <div>
                                                     <h3>{best.name}</h3>
                                                     <p className='ds-best__sub'>
-                                                        Strategy: <strong>{strategy.label}</strong> ({best.contract_type} · {best.barrier})
+                                                        Strategy: <strong>{strategy.label}</strong> (
+                                                        {best.contract_type} · {best.barrier})
                                                     </p>
                                                     <p className='ds-best__reason'>{best.reason}</p>
                                                     <div className='ds-best__meta'>
-                                                        <span>Conservative confidence: <strong>{best.confidence}%</strong></span>
-                                                        <span>Signal strength: <strong>{best.signal_strength}/100</strong></span>
-                                                        <span>Historical sample: <strong>{best.sample_size} ticks ({best.validation_size} out-of-sample)</strong></span>
-                                                        <span>Empirical win rate: <strong>{formatPercent(best.out_of_sample_rate)}</strong></span>
-                                                        <span>Estimated probability: <strong>{formatPercent(best.estimated_probability)}</strong></span>
-                                                        <span>Confidence level: <strong>{best.high_confidence ? 'High (90% or above)' : 'Below 90% — not high confidence'}</strong></span>
+                                                        <span>
+                                                            Conservative confidence: <strong>{best.confidence}%</strong>
+                                                        </span>
+                                                        <span>
+                                                            Signal strength: <strong>{best.signal_strength}/100</strong>
+                                                        </span>
+                                                        <span>
+                                                            Historical sample:{' '}
+                                                            <strong>
+                                                                {best.sample_size} ticks ({best.validation_size}{' '}
+                                                                out-of-sample)
+                                                            </strong>
+                                                        </span>
+                                                        <span>
+                                                            Empirical win rate:{' '}
+                                                            <strong>{formatPercent(best.out_of_sample_rate)}</strong>
+                                                        </span>
+                                                        <span>
+                                                            Estimated probability:{' '}
+                                                            <strong>{formatPercent(best.estimated_probability)}</strong>
+                                                        </span>
+                                                        <span>
+                                                            Confidence level:{' '}
+                                                            <strong>
+                                                                {best.high_confidence
+                                                                    ? 'High (90% or above)'
+                                                                    : 'Below 90% — not high confidence'}
+                                                            </strong>
+                                                        </span>
                                                     </div>
                                                     {!best.high_confidence && (
                                                         <p className='ds-warn' data-testid='ds-below-90-note'>
-                                                            This is the strongest available opportunity, but its conservative confidence is below 90%.
+                                                            This is the strongest available opportunity, but its
+                                                            conservative confidence is below 90%.
                                                             {limitedEvidence(best)
                                                                 ? ` The sample is small (${best.sample_size} ticks), so the evidence is limited.`
                                                                 : ' Treat it with caution. It is not a guarantee.'}
@@ -668,30 +881,41 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                                     )}
                                                     {best.high_confidence && limitedEvidence(best) && (
                                                         <p className='ds-warn'>
-                                                            The confidence is high, but the sample is small ({best.sample_size} ticks). The evidence is limited.
+                                                            The confidence is high, but the sample is small (
+                                                            {best.sample_size} ticks). The evidence is limited.
                                                         </p>
                                                     )}
-                                                    <button type='button' className='ds-btn ds-btn--primary ds-btn--big' onClick={() => openConfig(best)} data-testid='ds-set-load-best'>
+                                                    <button
+                                                        type='button'
+                                                        className='ds-btn ds-btn--primary ds-btn--big'
+                                                        onClick={() => openConfig(best)}
+                                                        data-testid='ds-set-load-best'
+                                                    >
                                                         SET AND LOAD BOT
                                                     </button>
                                                 </div>
                                                 <div>
                                                     <DigitDistribution evaluation={best} />
                                                     <p className='ds-muted ds-center'>
-                                                        Last digits in the sample. Green digits win for {strategy.label}. Past frequency does not guarantee the next tick.
+                                                        Last digits in the sample. Green digits win for {strategy.label}
+                                                        . Past frequency does not guarantee the next tick.
                                                     </p>
                                                 </div>
                                             </div>
                                         </section>
                                     ) : (
                                         <section className='ds-nohigh' data-testid='ds-no-high'>
-                                            <span className='ds-nohigh__icon' aria-hidden='true'>◎</span>
+                                            <span className='ds-nohigh__icon' aria-hidden='true'>
+                                                ◎
+                                            </span>
                                             <div>
                                                 <h3>{SCANNER_NO_OPPORTUNITY_TEXT}</h3>
                                                 <p>
-                                                    No eligible market showed a statistically supported edge for {strategy.label} in this scan.
-                                                    Markets with too little live tick data, stale ticks, or no Deriv {strategy.contract_type} support are excluded.
-                                                    The ranked candidates are shown below for inspection only. The scanner did not force a recommendation.
+                                                    No eligible market showed a statistically supported edge for{' '}
+                                                    {strategy.label} in this scan. Markets with too little live tick
+                                                    data, stale ticks, or no Deriv {strategy.contract_type} support are
+                                                    excluded. The ranked candidates are shown below for inspection only.
+                                                    The scanner did not force a recommendation.
                                                 </p>
                                             </div>
                                         </section>
@@ -700,17 +924,32 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {top_ranked.length > 0 && (
                                         <section className='ds-ranked'>
                                             <div className='ds-section-head'>
-                                                <h3>{best ? 'Market ranking (strongest first)' : 'Ranked candidates (not recommended)'}</h3>
-                                                <span className='ds-muted'>Ranked by conservative confidence, then signal strength and sample size. Inspect any market below.</span>
+                                                <h3>
+                                                    {best
+                                                        ? 'Market ranking (strongest first)'
+                                                        : 'Ranked candidates (not recommended)'}
+                                                </h3>
+                                                <span className='ds-muted'>
+                                                    Ranked by conservative confidence, then signal strength and sample
+                                                    size. Inspect any market below.
+                                                </span>
                                             </div>
                                             <div className='ds-market-grid'>
-                                                {top_ranked.map((evaluation, index) => renderEvaluationCard(evaluation, index, best?.symbol === evaluation.symbol))}
+                                                {top_ranked.map((evaluation, index) =>
+                                                    renderEvaluationCard(
+                                                        evaluation,
+                                                        index,
+                                                        best?.symbol === evaluation.symbol
+                                                    )
+                                                )}
                                             </div>
                                         </section>
                                     )}
 
                                     {evaluations.length === 0 && !error && (
-                                        <p className='ds-alert ds-alert--info'>No market returned usable real tick data. Try again in a moment.</p>
+                                        <p className='ds-alert ds-alert--info'>
+                                            No market returned usable real tick data. Try again in a moment.
+                                        </p>
                                     )}
                                 </>
                             )}
@@ -720,14 +959,16 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     <div className='ds-empty__orb' aria-hidden='true' />
                                     <h3>Ready to scan</h3>
                                     <p>
-                                        Choose a strategy above, then scan the eligible Deriv synthetic and derived markets. The scanner downloads real tick
-                                        history for each market, validates on a separate out-of-sample window and ranks the markets. It shows the strongest
-                                        statistically supported opportunity even below 90% confidence. If none exists, it shows{' '}
-                                        <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
+                                        Choose a strategy above, then scan the eligible Deriv synthetic and derived
+                                        markets. The scanner downloads real tick history for each market, validates on a
+                                        separate out-of-sample window and ranks the markets. It shows the strongest
+                                        statistically supported opportunity even below 90% confidence. If none exists,
+                                        it shows <strong>{SCANNER_NO_OPPORTUNITY_TEXT}</strong>
                                     </p>
                                     <p className='ds-warn'>
-                                        A statistical confidence score is not a guarantee. Trading digit contracts carries risk of loss. Martingale recovery can
-                                        lose your balance quickly. Test on a demo account first.
+                                        A statistical confidence score is not a guarantee. Trading digit contracts
+                                        carries risk of loss. Martingale recovery can lose your balance quickly. Test on
+                                        a demo account first.
                                     </p>
                                 </div>
                             )}
@@ -737,28 +978,39 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                     {view === 'config' && selected && config && (
                         <>
                             <div className='ds-panel ds-panel--head'>
-                                <button type='button' className='ds-btn' onClick={() => setView('scan')} disabled={locked}>
+                                <button
+                                    type='button'
+                                    className='ds-btn'
+                                    onClick={() => setView('scan')}
+                                    disabled={locked}
+                                >
                                     ← Back to scan
                                 </button>
                                 <div>
                                     <span className='ds-kicker'>SET AND LOAD BOT</span>
-                                    <h3>{selected.name} · {selected.strategy_label}</h3>
+                                    <h3>
+                                        {selected.name} · {selected.strategy_label}
+                                    </h3>
                                     <p className='ds-muted'>
-                                        The selected market and strategy are already filled in. Every value uses the active account currency{' '}
-                                        <strong>{currency}</strong>.
+                                        The selected market and strategy are already filled in. Every value uses the
+                                        active account currency <strong>{currency}</strong>. Converted amounts are shown
+                                        in your selected display currency.
                                     </p>
                                 </div>
                             </div>
 
                             <div className='ds-panel'>
                                 <div className='ds-account'>
-                                    <span className={`ds-pill ${!is_authenticated ? 'is-idle' : is_demo ? 'is-live' : 'is-error'}`}>
+                                    <span
+                                        className={`ds-pill ${!is_authenticated ? 'is-idle' : is_demo ? 'is-live' : 'is-error'}`}
+                                    >
                                         {!is_authenticated ? 'NO ACCOUNT' : is_demo ? 'DEMO ACCOUNT' : 'REAL ACCOUNT'}
                                     </span>
                                     <span className='ds-muted'>
                                         {is_authenticated
                                             ? `${loginid} · balance ${balance.toFixed(2)} ${currency} · ${session.is_connected ? 'Deriv connected' : 'Deriv disconnected'}`
                                             : 'Sign in with Deriv to start automated trading.'}
+                                        {is_authenticated && <DisplayAmount amount={balance} currency={currency} />}
                                     </span>
                                 </div>
 
@@ -769,18 +1021,31 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     </label>
                                     <label>
                                         Initial strategy
-                                        <input value={ruleLabel(config.initial)} readOnly data-testid='ds-config-initial' />
+                                        <input
+                                            value={ruleLabel(config.initial)}
+                                            readOnly
+                                            data-testid='ds-config-initial'
+                                        />
                                     </label>
                                     <label>
                                         Recovery strategy
                                         <select
-                                            value={config.recovery ? `${config.recovery.side}-${config.recovery.barrier}` : 'none'}
+                                            value={
+                                                config.recovery
+                                                    ? `${config.recovery.side}-${config.recovery.barrier}`
+                                                    : 'none'
+                                            }
                                             onChange={event => {
                                                 const value = event.target.value;
                                                 if (value === 'none') update_config({ recovery: null });
                                                 else {
                                                     const [side, barrier] = value.split('-');
-                                                    update_config({ recovery: { side: side as TScannerRule['side'], barrier: Number(barrier) } });
+                                                    update_config({
+                                                        recovery: {
+                                                            side: side as TScannerRule['side'],
+                                                            barrier: Number(barrier),
+                                                        },
+                                                    });
                                                 }
                                             }}
                                             data-testid='ds-config-recovery'
@@ -796,79 +1061,205 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     </label>
                                     <label>
                                         Initial stake ({currency})
-                                        <input type='number' min='0.01' step='0.01' value={config.stake} onChange={event => update_config({ stake: Number(event.target.value) })} data-testid='ds-config-stake' />
+                                        <input
+                                            type='number'
+                                            min='0.01'
+                                            step='0.01'
+                                            value={config.stake}
+                                            onChange={event => update_config({ stake: Number(event.target.value) })}
+                                            data-testid='ds-config-stake'
+                                        />
                                     </label>
                                     <label>
                                         Take profit ({currency})
-                                        <input type='number' min='0' step='0.01' value={config.take_profit} onChange={event => update_config({ take_profit: Number(event.target.value) })} data-testid='ds-config-tp' />
+                                        <input
+                                            type='number'
+                                            min='0'
+                                            step='0.01'
+                                            value={config.take_profit}
+                                            onChange={event =>
+                                                update_config({ take_profit: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-tp'
+                                        />
                                     </label>
                                     <label>
                                         Stop loss ({currency})
-                                        <input type='number' min='0' step='0.01' value={config.stop_loss} onChange={event => update_config({ stop_loss: Number(event.target.value) })} data-testid='ds-config-sl' />
+                                        <input
+                                            type='number'
+                                            min='0'
+                                            step='0.01'
+                                            value={config.stop_loss}
+                                            onChange={event => update_config({ stop_loss: Number(event.target.value) })}
+                                            data-testid='ds-config-sl'
+                                        />
                                     </label>
                                     <label>
                                         Martingale multiplier
-                                        <input type='number' min='1.01' max='3' step='0.01' value={config.martingale_multiplier} onChange={event => update_config({ martingale_multiplier: Number(event.target.value) })} data-testid='ds-config-multiplier' />
+                                        <input
+                                            type='number'
+                                            min='1.01'
+                                            max='3'
+                                            step='0.01'
+                                            value={config.martingale_multiplier}
+                                            onChange={event =>
+                                                update_config({ martingale_multiplier: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-multiplier'
+                                        />
                                     </label>
                                     <label>
                                         Maximum recovery steps
-                                        <input type='number' min='1' max='10' step='1' value={config.max_recovery_steps} onChange={event => update_config({ max_recovery_steps: Number(event.target.value) })} data-testid='ds-config-recovery-steps' />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='10'
+                                            step='1'
+                                            value={config.max_recovery_steps}
+                                            onChange={event =>
+                                                update_config({ max_recovery_steps: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-recovery-steps'
+                                        />
                                     </label>
                                     <label>
                                         Recovery starts after N losses
-                                        <input type='number' min='1' max='20' step='1' value={config.recovery_after_losses} onChange={event => update_config({ recovery_after_losses: Number(event.target.value) })} />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='20'
+                                            step='1'
+                                            value={config.recovery_after_losses}
+                                            onChange={event =>
+                                                update_config({ recovery_after_losses: Number(event.target.value) })
+                                            }
+                                        />
                                     </label>
                                     <label>
                                         Maximum consecutive losses
-                                        <input type='number' min='1' max='50' step='1' value={config.max_consecutive_losses} onChange={event => update_config({ max_consecutive_losses: Number(event.target.value) })} data-testid='ds-config-max-losses' />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='50'
+                                            step='1'
+                                            value={config.max_consecutive_losses}
+                                            onChange={event =>
+                                                update_config({ max_consecutive_losses: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-max-losses'
+                                        />
                                     </label>
                                     <label>
                                         Contract duration (ticks)
-                                        <input type='number' min='1' max='10' step='1' value={config.duration_ticks} onChange={event => update_config({ duration_ticks: Number(event.target.value) })} data-testid='ds-config-duration' />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='10'
+                                            step='1'
+                                            value={config.duration_ticks}
+                                            onChange={event =>
+                                                update_config({ duration_ticks: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-duration'
+                                        />
                                     </label>
                                     <label>
                                         Execution speed
-                                        <select value={config.execution_speed} onChange={event => update_config({ execution_speed: event.target.value as TScannerSpeed })} data-testid='ds-config-speed'>
+                                        <select
+                                            value={config.execution_speed}
+                                            onChange={event =>
+                                                update_config({ execution_speed: event.target.value as TScannerSpeed })
+                                            }
+                                            data-testid='ds-config-speed'
+                                        >
                                             <option value='fast'>FAST — earliest valid purchase after a tick</option>
                                             <option value='balanced'>BALANCED — validation and reliability</option>
-                                            <option value='conservative'>CONSERVATIVE — extra validation before purchase</option>
+                                            <option value='conservative'>
+                                                CONSERVATIVE — extra validation before purchase
+                                            </option>
                                         </select>
                                     </label>
                                     <label>
                                         Maximum stake ({currency})
-                                        <input type='number' min='0.01' step='0.01' value={config.max_stake} onChange={event => update_config({ max_stake: Number(event.target.value) })} data-testid='ds-config-max-stake' />
+                                        <input
+                                            type='number'
+                                            min='0.01'
+                                            step='0.01'
+                                            value={config.max_stake}
+                                            onChange={event => update_config({ max_stake: Number(event.target.value) })}
+                                            data-testid='ds-config-max-stake'
+                                        />
                                     </label>
                                     <label>
                                         Maximum total exposure ({currency})
-                                        <input type='number' min='0.01' step='0.01' value={config.max_total_exposure} onChange={event => update_config({ max_total_exposure: Number(event.target.value) })} data-testid='ds-config-exposure' />
+                                        <input
+                                            type='number'
+                                            min='0.01'
+                                            step='0.01'
+                                            value={config.max_total_exposure}
+                                            onChange={event =>
+                                                update_config({ max_total_exposure: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-exposure'
+                                        />
                                     </label>
                                     <label>
                                         Trading session limit (minutes)
-                                        <input type='number' min='1' max='1440' step='1' value={config.session_minutes} onChange={event => update_config({ session_minutes: Number(event.target.value) })} />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='1440'
+                                            step='1'
+                                            value={config.session_minutes}
+                                            onChange={event =>
+                                                update_config({ session_minutes: Number(event.target.value) })
+                                            }
+                                        />
                                     </label>
                                     <label>
                                         Maximum trades in the session
-                                        <input type='number' min='1' max='200' step='1' value={config.max_trades} onChange={event => update_config({ max_trades: Number(event.target.value) })} />
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='200'
+                                            step='1'
+                                            value={config.max_trades}
+                                            onChange={event =>
+                                                update_config({ max_trades: Number(event.target.value) })
+                                            }
+                                        />
                                     </label>
                                 </div>
 
                                 <p className='ds-warn'>
-                                    WARNING: Martingale recovery raises the stake after a loss. A long losing streak can lose your balance quickly. No bot can
-                                    promise profits or winning trades. The bot stops at your take profit, stop loss, maximum consecutive losses, recovery limit,
+                                    WARNING: Martingale recovery raises the stake after a loss. A long losing streak can
+                                    lose your balance quickly. No bot can promise profits or winning trades. The bot
+                                    stops at your take profit, stop loss, maximum consecutive losses, recovery limit,
                                     exposure limit, session limit or when you press STOP TRADE.
                                 </p>
 
                                 {is_authenticated && !is_demo && (
                                     <label className='ds-real-confirm'>
-                                        <input type='checkbox' checked={real_authorized} onChange={event => setRealAuthorized(loginid, event.target.checked)} />
-                                        <span>Step 1: authorize REAL-money trading on {loginid} for this browser session.</span>
+                                        <input
+                                            type='checkbox'
+                                            checked={real_authorized}
+                                            onChange={event => setRealAuthorized(loginid, event.target.checked)}
+                                        />
+                                        <span>
+                                            Step 1: authorize REAL-money trading on {loginid} for this browser session.
+                                        </span>
                                     </label>
                                 )}
                                 {is_authenticated && !is_demo && (
                                     <label className='ds-real-confirm is-danger'>
-                                        <input type='checkbox' checked={real_confirm} onChange={event => setRealConfirm(event.target.checked)} />
+                                        <input
+                                            type='checkbox'
+                                            checked={real_confirm}
+                                            onChange={event => setRealConfirm(event.target.checked)}
+                                        />
                                         <span>
-                                            Step 2: I confirm I want automated REAL-account trading with {currency} stakes. I understand real losses are possible.
+                                            Step 2: I confirm I want automated REAL-account trading with {currency}{' '}
+                                            stakes. I understand real losses are possible.
                                         </span>
                                     </label>
                                 )}
@@ -883,7 +1274,11 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                         </ul>
                                     </div>
                                 )}
-                                {error && <p className='ds-alert ds-alert--error' role='alert'>{error}</p>}
+                                {error && (
+                                    <p className='ds-alert ds-alert--error' role='alert'>
+                                        {error}
+                                    </p>
+                                )}
                                 {builder_message && <p className='ds-alert ds-alert--error'>{builder_message}</p>}
 
                                 <div className='ds-actions'>
@@ -891,19 +1286,33 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                         type='button'
                                         className='ds-btn ds-btn--primary ds-btn--big'
                                         onClick={startTrade}
-                                        disabled={trade.running || !is_authenticated || !config_validation?.ok || (!is_demo && (!real_authorized || !real_confirm))}
+                                        disabled={
+                                            trade.running ||
+                                            !is_authenticated ||
+                                            !config_validation?.ok ||
+                                            (!is_demo && (!real_authorized || !real_confirm))
+                                        }
                                         data-testid='ds-start-trade'
                                     >
                                         {trade.running ? 'TRADE SESSION RUNNING' : 'START TRADE'}
                                     </button>
-                                    <button type='button' className='ds-btn' onClick={loadIntoBuilder} disabled={busy_builder || trade.running} data-testid='ds-load-builder'>
+                                    <button
+                                        type='button'
+                                        className='ds-btn'
+                                        onClick={loadIntoBuilder}
+                                        disabled={busy_builder || trade.running}
+                                        data-testid='ds-load-builder'
+                                    >
                                         {busy_builder ? 'Loading…' : 'Load initial bot in Bot Builder instead'}
                                     </button>
-                                    {!is_authenticated && <span className='ds-muted'>Sign in with Deriv to enable START TRADE.</span>}
+                                    {!is_authenticated && (
+                                        <span className='ds-muted'>Sign in with Deriv to enable START TRADE.</span>
+                                    )}
                                 </div>
                                 <p className='ds-muted'>
-                                    The trader enters on the next real tick from the live market subscription. After the configured number of losses it
-                                    switches to the recovery rule and increases the stake. Loading into Bot Builder uses the initial rule only.
+                                    The trader enters on the next real tick from the live market subscription. After the
+                                    configured number of losses it switches to the recovery rule and increases the
+                                    stake. Loading into Bot Builder uses the initial rule only.
                                 </p>
                             </div>
 
@@ -929,7 +1338,8 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
 
                 <footer className='ds-foot'>
                     <span className='ds-muted'>
-                        Real Deriv market data · Statistical analysis only · Not financial advice · Demo testing recommended first
+                        Real Deriv market data · Statistical analysis only · Not financial advice · Demo testing
+                        recommended first
                     </span>
                     <button type='button' className='ds-btn' onClick={close} disabled={locked}>
                         Close

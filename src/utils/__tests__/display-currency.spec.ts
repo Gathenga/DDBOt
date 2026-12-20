@@ -1,5 +1,6 @@
 import {
     convertAmount,
+    convertDisplayToNativeAmount,
     DISPLAY_CURRENCIES,
     DISPLAY_CURRENCY_FLAGS,
     DISPLAY_CURRENCY_KEY,
@@ -87,6 +88,15 @@ describe('conversion', () => {
     it('converts from other account-native currencies into the supported currencies', () => {
         expect(convertAmount(100, 'ZAR', 'KES', { USD: 1, ZAR: 18, KES: 130 })).toBeCloseTo((100 / 18) * 130);
         expect(convertAmount(100, 'NGN', 'GBP', { USD: 1, NGN: 1500, GBP: 0.78 })).toBeCloseTo((100 / 1500) * 0.78);
+    });
+
+    it('converts a display stake into the account currency and never converts twice', () => {
+        // KES 1,300 displayed on a USD account becomes a USD 10 stake.
+        expect(convertDisplayToNativeAmount(1300, 'KES', 'USD', rates)).toBeCloseTo(10);
+        expect(convertDisplayToNativeAmount(10, 'USD', 'USD', rates)).toBe(10);
+        expect(convertDisplayToNativeAmount(100, 'KES', 'USD', null)).toBeNull();
+        // A USD amount already in the account currency is unchanged.
+        expect(convertDisplayToNativeAmount(25.555, 'USD', 'USD', rates)).toBe(25.56);
     });
 
     it('formats the display amount with the right symbol', () => {

@@ -1,5 +1,6 @@
 import { applyMiddleware, createStore } from 'redux';
 import { thunk } from 'redux-thunk';
+import { beginExecutionTiming } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { createError } from '../../../utils/error';
 import { observer as globalObserver } from '../../../utils/observer';
@@ -94,6 +95,8 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
         }
 
         globalObserver.emit('bot.running');
+        // Start one timing record for this signal-to-purchase cycle.
+        beginExecutionTiming();
 
         const validated_trade_options = this.validateTradeOptions(tradeOptions);
 

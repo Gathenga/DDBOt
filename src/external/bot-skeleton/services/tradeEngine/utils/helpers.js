@@ -1,5 +1,6 @@
 import { findValueByKeyRecursively, formatTime, getRoundedNumber, isEmptyObject } from '@/components/shared';
 import { config } from '@/external/bot-skeleton/constants';
+import { getRetryDelayMs } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
 import { observer as globalObserver } from '../../../utils/observer';
 import { error as logError } from './broadcast';
@@ -135,7 +136,10 @@ export const getLastDigitForList = (tick, pip_size = 0) => {
 const getBackoffDelayInMs = (error_obj, delay_index) => {
     const base_delay = 2.5;
     const max_delay = 15;
-    const next_delay_in_seconds = Math.min(base_delay * delay_index, max_delay);
+    // FAST mode retries an API error sooner. The retry still waits, so it
+    // respects Deriv rate limits and never bypasses a check.
+    const next_delay_in_seconds =
+        getRetryDelayMs(delay_index + 1) / 1000 || Math.min(base_delay * delay_index, max_delay);
 
     const { error = {}, msg_type = '', echo_req = {} } = error_obj;
     const { code = '', message = '' } = error;
@@ -310,8 +314,16 @@ export const createDetails = contract => {
     const result = profit < 0 ? 'loss' : 'win';
     // Deriv sends tick fields for tick contracts and spot fields for other
     // contracts. Read both so entry/exit values are never missing.
-    const entryValue = contract.entry_tick ?? contract.entry_spot ?? contract.entry_tick_display_value ?? contract.entry_spot_display_value;
-    const exitValue = contract.exit_tick ?? contract.exit_spot ?? contract.exit_tick_display_value ?? contract.exit_spot_display_value;
+    const entryValue =
+        contract.entry_tick ??
+        contract.entry_spot ??
+        contract.entry_tick_display_value ??
+        contract.entry_spot_display_value;
+    const exitValue =
+        contract.exit_tick ??
+        contract.exit_spot ??
+        contract.exit_tick_display_value ??
+        contract.exit_spot_display_value;
     const entryTime = contract.entry_tick_time ?? contract.entry_spot_time ?? contract.purchase_time;
     const exitTime = contract.exit_tick_time ?? contract.exit_spot_time ?? contract.sell_time;
     const formatSpotTime = value => {

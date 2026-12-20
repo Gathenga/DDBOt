@@ -200,6 +200,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
     useEffect(() => {
         let cancelled = false;
         let cleanup: (() => void) | null = null;
+        let has_tick = false;
 
         setData(null);
         setError('');
@@ -219,6 +220,7 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
         cleanup = subscribeToLiveTicks([symbol], {
             onTick: (tick: TLiveTick) => {
                 if (cancelled) return;
+                has_tick = true;
                 setError('');
                 setSubscriptionError('');
                 setLive(true);
@@ -235,15 +237,22 @@ export const useLiveTicks = (symbol: string, window_size = 500, enabled = true):
             },
             onSubscribed: () => {
                 if (!cancelled) {
-                    setLive(true);
-                    setConnectionStatus('live');
+                    // The subscription exists, but LIVE needs a valid tick for
+                    // this market. Until then the status stays CONNECTING.
                     setSubscriptionError('');
+                    if (!has_tick) setConnectionStatus('connecting');
                 }
             },
             onStatus: (_symbol, status) => {
                 if (cancelled) return;
+                // Show LIVE only after valid new data arrived for this market.
+                if (status === 'live' && !has_tick) {
+                    setConnectionStatus('connecting');
+                    setLive(false);
+                    return;
+                }
                 setConnectionStatus(status);
-                setLive(status === 'live');
+                setLive(status === 'live' && has_tick);
                 if (status === 'live') setSubscriptionError('');
             },
         });

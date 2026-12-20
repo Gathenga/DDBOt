@@ -30,16 +30,40 @@ export type TContractType = {
  * tools yet. A user who needs them can use the Bot Builder.
  */
 export const CONTRACT_TYPES: TContractType[] = [
-    { value: 'CALL', label: 'Rise', category: 'Up/Down', duration_units: ['t', 's', 'm', 'h', 'd'], needs_prediction: false },
-    { value: 'PUT', label: 'Fall', category: 'Up/Down', duration_units: ['t', 's', 'm', 'h', 'd'], needs_prediction: false },
+    {
+        value: 'CALL',
+        label: 'Rise',
+        category: 'Up/Down',
+        duration_units: ['t', 's', 'm', 'h', 'd'],
+        needs_prediction: false,
+    },
+    {
+        value: 'PUT',
+        label: 'Fall',
+        category: 'Up/Down',
+        duration_units: ['t', 's', 'm', 'h', 'd'],
+        needs_prediction: false,
+    },
     { value: 'DIGITEVEN', label: 'Even', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: false },
     { value: 'DIGITODD', label: 'Odd', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: false },
     { value: 'DIGITOVER', label: 'Over', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: true },
     { value: 'DIGITUNDER', label: 'Under', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: true },
     { value: 'DIGITMATCH', label: 'Matches', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: true },
     { value: 'DIGITDIFF', label: 'Differs', category: 'Digits', duration_units: ['t', 'm'], needs_prediction: true },
-    { value: 'ASIANU', label: 'Asian Up', category: 'Asians', duration_units: ['m', 'h', 'd'], needs_prediction: false },
-    { value: 'ASIAND', label: 'Asian Down', category: 'Asians', duration_units: ['m', 'h', 'd'], needs_prediction: false },
+    {
+        value: 'ASIANU',
+        label: 'Asian Up',
+        category: 'Asians',
+        duration_units: ['m', 'h', 'd'],
+        needs_prediction: false,
+    },
+    {
+        value: 'ASIAND',
+        label: 'Asian Down',
+        category: 'Asians',
+        duration_units: ['m', 'h', 'd'],
+        needs_prediction: false,
+    },
 ];
 
 export const getContractType = (value: string): TContractType | undefined =>
@@ -67,7 +91,9 @@ export const roundAmount = (value: number): number => Math.round((value + Number
 export const formatMoney = (value: number | null | undefined, currency = 'USD'): string => {
     if (value === null || value === undefined || !Number.isFinite(value)) return '—';
     try {
-        return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value);
+        return new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: 2 }).format(
+            value
+        );
     } catch {
         return `${roundAmount(value).toFixed(2)} ${currency}`;
     }
@@ -85,6 +111,8 @@ export type TInstrument = {
     duration: string;
     duration_unit: TDurationUnit;
     prediction: string;
+    /** Optional barrier for Higher/Lower contracts, for example +0.10. */
+    barrier?: string;
 };
 
 export type TValidationOptions = {
@@ -136,10 +164,7 @@ export const validateInstrument = (instrument: TInstrument, options: TValidation
     return errors;
 };
 
-export const buildProposalRequest = (
-    instrument: TInstrument,
-    currency: string
-): Record<string, string | number> => {
+export const buildProposalRequest = (instrument: TInstrument, currency: string): Record<string, string | number> => {
     const request: Record<string, string | number> = {
         proposal: 1,
         amount: roundAmount(parseAmount(instrument.stake)),
@@ -152,6 +177,8 @@ export const buildProposalRequest = (
     };
     if (needsPrediction(instrument.contract_type)) {
         request.barrier = String(Math.trunc(parseAmount(instrument.prediction)));
+    } else if (instrument.barrier !== undefined && String(instrument.barrier).trim() !== '') {
+        request.barrier = String(instrument.barrier).trim();
     }
     return request;
 };
@@ -305,7 +332,8 @@ export const formatApiError = (error: unknown): string => {
             code?: unknown;
             error?: { message?: unknown; code?: unknown };
         };
-        if (record.error && typeof record.error.message === 'string' && record.error.message) return record.error.message;
+        if (record.error && typeof record.error.message === 'string' && record.error.message)
+            return record.error.message;
         if (typeof record.message === 'string' && record.message) return record.message;
         if (record.error && typeof record.error.code === 'string' && record.error.code) return record.error.code;
         if (typeof record.code === 'string' && record.code) return record.code;
@@ -408,7 +436,8 @@ export const calculateRisk = (input: TRiskInput): TRiskResult => {
     const risk_percentage = parseAmount(input.risk_percentage);
     const desired_stake = parseAmount(input.desired_stake);
     const payout = input.payout === undefined || input.payout === '' ? NaN : parseAmount(input.payout);
-    const take_profit = input.take_profit === undefined || input.take_profit === '' ? NaN : parseAmount(input.take_profit);
+    const take_profit =
+        input.take_profit === undefined || input.take_profit === '' ? NaN : parseAmount(input.take_profit);
     const max_loss = input.max_loss === undefined || input.max_loss === '' ? NaN : parseAmount(input.max_loss);
 
     if (!Number.isFinite(balance) || balance <= 0) errors.push('Enter an account balance greater than 0.');
@@ -492,7 +521,12 @@ export const calculateRisk = (input: TRiskInput): TRiskResult => {
     if (has_payout_quote && (potential_profit ?? 0) <= 0) {
         warnings.push('The payout is not more than the stake. There is no profit at this price.');
     }
-    if (Number.isFinite(take_profit) && take_profit > 0 && potential_profit !== null && potential_profit < take_profit) {
+    if (
+        Number.isFinite(take_profit) &&
+        take_profit > 0 &&
+        potential_profit !== null &&
+        potential_profit < take_profit
+    ) {
         warnings.push('One win does not reach the take-profit target.');
     }
 
@@ -506,7 +540,9 @@ export const calculateRisk = (input: TRiskInput): TRiskResult => {
         potential_profit,
         potential_loss: suggested_stake,
         risk_reward:
-            has_payout_quote && (potential_profit ?? 0) > 0 ? roundAmount((potential_profit as number) / suggested_stake) : null,
+            has_payout_quote && (potential_profit ?? 0) > 0
+                ? roundAmount((potential_profit as number) / suggested_stake)
+                : null,
         losses_tolerated,
         account_exposure: roundAmount((suggested_stake / balance) * 100),
         has_payout_quote,

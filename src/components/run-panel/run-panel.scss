@@ -454,3 +454,23 @@
         }
     }
 }
+
+.run-panel__money {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1.2;
+
+    strong {
+        font-size: inherit;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    small {
+        color: var(--text-less-prominent);
+        font-size: 0.92rem;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+}

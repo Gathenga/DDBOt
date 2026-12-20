@@ -11,9 +11,9 @@ import {
     loadFavourites,
     normaliseMarkets,
     saveFavourites,
+    TChartMarket,
     timeframeLabel,
     toggleFavourite,
-    TChartMarket,
 } from '../chart-utils';
 
 const markets: TChartMarket[] = [
@@ -153,6 +153,7 @@ describe('chart market helpers', () => {
         expect(getDataStateText({ connected: false, symbol: 'R_10' })).toMatch(/unavailable offline/);
         expect(getDataStateText({ connected: true, symbol: 'R_10' })).toBe('Waiting for the first tick.');
         expect(getDataStateText({ connected: true, symbol: 'R_10', has_tick: true })).toMatch(/Live ticks/);
+        expect(getDataStateText({ connected: true, symbol: 'R_10', has_tick: true, stale: true })).toMatch(/stale/);
         expect(getDataStateText({ connected: true, symbol: 'R_10', market_open: false })).toMatch(/closed/);
         expect(getDataStateText({ connected: true })).toMatch(/No market selected/);
     });
