@@ -8,7 +8,7 @@ import { loadXmlIntoBotBuilder } from '../bot-builder/load-xml-bot';
 import { formatFileSize, MAX_XML_FILE_SIZE } from '../bot-builder/xml-import/xml-validator';
 import OnboardTourHandler from '../tutorials/dbot-tours/onboarding-tour';
 import DashboardBotList from './bot-list/dashboard-bot-list';
-import WcbsRadioHero from './wcbs-radio';
+import KhabibFxHero from './khabib-fx-hero';
 
 type TImportStatus = {
     kind: 'success' | 'error';
@@ -93,7 +93,7 @@ const DashboardComponent = observer(({ handleTabChange }: TDashboardProps) => {
                 })}
             >
                 <div className='davies-landing'>
-                    <WcbsRadioHero />
+                    <KhabibFxHero />
 
                     <section className='davies-landing__workspace' aria-label='Bot workspace'>
                         <div

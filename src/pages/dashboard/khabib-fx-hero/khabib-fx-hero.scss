@@ -1,0 +1,516 @@
+/* Khabib FX Trading Hub hero: isolated fintech glass banner. */
+.kfh {
+    --kfh-cyan: #67e8f9;
+    --kfh-blue: #60a5fa;
+    --kfh-violet: #a78bfa;
+    --kfh-purple: #7c3aed;
+    --kfh-gold: #f6d365;
+    --kfh-text: #f6f8ff;
+    --kfh-muted: #b9c5e6;
+    --kfh-line: rgb(165 180 252 / 18%);
+
+    position: relative;
+    isolation: isolate;
+    width: 100%;
+    overflow: hidden;
+    padding: 3.6rem 3.8rem 3.4rem;
+    border: 1px solid rgb(165 180 252 / 22%);
+    border-radius: 2.4rem;
+    background:
+        radial-gradient(56rem 34rem at 4% 0%, rgb(37 99 235 / 26%), transparent 62%),
+        radial-gradient(52rem 32rem at 96% 4%, rgb(124 58 237 / 28%), transparent 62%),
+        radial-gradient(42rem 26rem at 72% 112%, rgb(246 211 101 / 11%), transparent 66%),
+        linear-gradient(135deg, #050817 0%, #0a102c 44%, #160b34 100%);
+    box-shadow:
+        0 2.8rem 7rem rgb(2 6 23 / 46%),
+        inset 0 1px 0 rgb(255 255 255 / 16%),
+        inset 0 -1px 0 rgb(147 197 253 / 12%);
+    color: var(--kfh-text);
+    font-family: 'Manrope', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    *,
+    *::before,
+    *::after {
+        box-sizing: border-box;
+    }
+
+    &__background {
+        position: absolute;
+        z-index: 0;
+        inset: 0;
+        overflow: hidden;
+        pointer-events: none;
+    }
+
+    &__orb {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(4px);
+        opacity: 0.65;
+        animation: kfh-orb-drift 20s ease-in-out infinite alternate;
+        will-change: transform;
+
+        &--blue {
+            top: -12rem;
+            left: -8rem;
+            width: 34rem;
+            height: 34rem;
+            background: radial-gradient(circle, rgb(37 99 235 / 52%), rgb(37 99 235 / 0%) 68%);
+        }
+
+        &--violet {
+            top: -13rem;
+            right: -6rem;
+            width: 38rem;
+            height: 38rem;
+            background: radial-gradient(circle, rgb(139 92 246 / 52%), rgb(139 92 246 / 0%) 68%);
+            animation-delay: -7s;
+        }
+
+        &--gold {
+            right: 18%;
+            bottom: -20rem;
+            width: 30rem;
+            height: 30rem;
+            background: radial-gradient(circle, rgb(246 211 101 / 26%), rgb(246 211 101 / 0%) 68%);
+            animation-delay: -13s;
+            animation-duration: 24s;
+        }
+    }
+
+    &__grid {
+        position: absolute;
+        inset: 0;
+        background-image:
+            linear-gradient(rgb(165 180 252 / 5%) 1px, transparent 1px),
+            linear-gradient(90deg, rgb(165 180 252 / 5%) 1px, transparent 1px);
+        background-size: 44px 44px;
+        mask-image: linear-gradient(to bottom, rgb(0 0 0 / 70%), transparent 78%);
+        opacity: 0.8;
+    }
+
+    &__candles {
+        position: absolute;
+        width: 34rem;
+        opacity: 0.34;
+        filter: drop-shadow(0 0 1.2rem rgb(96 165 250 / 32%));
+        animation: kfh-candle-drift 22s ease-in-out infinite alternate;
+        will-change: transform;
+
+        svg {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+
+        &--one {
+            top: 10%;
+            right: 2%;
+        }
+
+        &--two {
+            bottom: 6%;
+            left: 4%;
+            width: 29rem;
+            opacity: 0.22;
+            animation-duration: 28s;
+            animation-direction: alternate-reverse;
+        }
+    }
+
+    &__trends {
+        position: absolute;
+        right: -4%;
+        bottom: -4%;
+        width: 88%;
+        opacity: 0.72;
+        pointer-events: none;
+
+        svg {
+            display: block;
+            width: 100%;
+            height: auto;
+        }
+    }
+
+    &__trend-line {
+        animation: kfh-dash-flow 18s linear infinite;
+        will-change: stroke-dashoffset;
+
+        &--soft {
+            animation-duration: 26s;
+            animation-direction: reverse;
+        }
+    }
+
+    &__shape {
+        position: absolute;
+        display: block;
+        opacity: 0.48;
+        animation: kfh-shape-float 16s ease-in-out infinite alternate;
+        will-change: transform;
+
+        &--ring {
+            top: 14%;
+            left: 38%;
+            width: 5.6rem;
+            height: 5.6rem;
+            border: 1px solid rgb(147 197 253 / 48%);
+            border-radius: 50%;
+            box-shadow:
+                0 0 2rem rgb(96 165 250 / 26%),
+                inset 0 0 1.4rem rgb(96 165 250 / 18%);
+        }
+
+        &--diamond {
+            top: 12%;
+            right: 12%;
+            width: 3.8rem;
+            height: 3.8rem;
+            border: 1px solid rgb(246 211 101 / 54%);
+            border-radius: 0.8rem;
+            box-shadow: 0 0 1.8rem rgb(246 211 101 / 20%);
+            transform: rotate(45deg);
+            animation-name: kfh-diamond-float;
+            animation-duration: 19s;
+        }
+
+        &--triangle {
+            bottom: 16%;
+            left: 11%;
+            width: 4.4rem;
+            height: 4.4rem;
+            border-top: 1px solid rgb(167 139 250 / 58%);
+            border-left: 1px solid rgb(167 139 250 / 58%);
+            clip-path: polygon(50% 0, 100% 100%, 0 100%);
+            background: linear-gradient(145deg, rgb(167 139 250 / 22%), rgb(96 165 250 / 4%));
+            animation-delay: -6s;
+            animation-duration: 21s;
+        }
+
+        &--hex {
+            right: 26%;
+            bottom: 13%;
+            width: 5rem;
+            height: 5.4rem;
+            background: linear-gradient(145deg, rgb(147 197 253 / 16%), rgb(246 211 101 / 7%));
+            clip-path: polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%);
+            animation-delay: -10s;
+            animation-duration: 18s;
+        }
+    }
+
+    &__particle {
+        position: absolute;
+        top: var(--kfh-top);
+        left: var(--kfh-left);
+        width: var(--kfh-size);
+        height: var(--kfh-size);
+        border-radius: 50%;
+        background: #e0f2fe;
+        box-shadow:
+            0 0 0.8rem 0.2rem rgb(147 197 253 / 52%),
+            0 0 1.8rem rgb(167 139 250 / 38%);
+        opacity: 0.58;
+        animation: kfh-particle-float var(--kfh-duration) ease-in-out var(--kfh-delay) infinite alternate;
+        will-change: transform, opacity;
+
+        &:nth-child(3n) {
+            background: #fde68a;
+            box-shadow:
+                0 0 0.8rem 0.2rem rgb(246 211 101 / 48%),
+                0 0 1.8rem rgb(246 211 101 / 26%);
+        }
+
+        &:nth-child(4n) {
+            background: #c4b5fd;
+            box-shadow:
+                0 0 0.8rem 0.2rem rgb(167 139 250 / 52%),
+                0 0 1.8rem rgb(124 58 237 / 36%);
+        }
+    }
+
+    &__reflection {
+        position: absolute;
+        inset: -35% -20%;
+        background: linear-gradient(
+            116deg,
+            transparent 34%,
+            rgb(255 255 255 / 9%) 43%,
+            rgb(147 197 253 / 6%) 48%,
+            transparent 58%
+        );
+        transform: translateX(-18%);
+        animation: kfh-glass-sweep 17s ease-in-out infinite;
+        will-change: transform;
+    }
+
+    &__content {
+        position: relative;
+        z-index: 2;
+        display: flex;
+        align-items: center;
+        gap: 2.6rem;
+        min-width: 0;
+    }
+
+    &__emblem-wrap {
+        flex: 0 0 auto;
+        width: 11.6rem;
+        height: 11.6rem;
+        filter: drop-shadow(0 0 2.4rem rgb(96 165 250 / 34%)) drop-shadow(0 0 1.4rem rgb(246 211 101 / 16%));
+        animation: kfh-emblem-float 7s ease-in-out infinite;
+        will-change: transform;
+    }
+
+    .kfh-emblem {
+        display: block;
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+
+    &__headline {
+        display: flex;
+        flex-direction: column;
+        gap: 0.75rem;
+        min-width: 0;
+    }
+
+    &__eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.65rem;
+        width: fit-content;
+        color: #fde68a;
+        font-size: 1.04rem;
+        font-weight: 800;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+
+        i {
+            width: 2.6rem;
+            height: 1px;
+            background: linear-gradient(90deg, transparent, #f6d365);
+            box-shadow: 0 0 1rem rgb(246 211 101 / 55%);
+        }
+    }
+
+    h2 {
+        margin: 0;
+        font-family: 'Sora', 'Manrope', system-ui, sans-serif;
+        font-size: clamp(3.35rem, 5.5vw, 5.8rem);
+        font-weight: 600;
+        line-height: 1.02;
+        letter-spacing: -0.045em;
+        color: #f8fbff;
+        filter:
+            drop-shadow(0 0 2.2rem rgb(96 165 250 / 28%))
+            drop-shadow(0 0 1.4rem rgb(246 211 101 / 12%));
+
+        span {
+            background: linear-gradient(96deg, #93c5fd 0%, #a78bfa 46%, #f6d365 100%);
+            background-clip: text;
+            color: transparent;
+        }
+    }
+
+    p {
+        margin: 0;
+        max-width: 64rem;
+        color: var(--kfh-muted);
+        font-size: 1.36rem;
+        line-height: 1.55;
+    }
+}
+
+@keyframes kfh-orb-drift {
+    0% {
+        transform: translate3d(-2%, -2%, 0) scale(1);
+    }
+    100% {
+        transform: translate3d(7%, 6%, 0) scale(1.12);
+    }
+}
+
+@keyframes kfh-candle-drift {
+    0% {
+        transform: translate3d(-3%, 2%, 0);
+    }
+    100% {
+        transform: translate3d(3%, -2%, 0);
+    }
+}
+
+@keyframes kfh-dash-flow {
+    0% {
+        stroke-dashoffset: 0;
+    }
+    100% {
+        stroke-dashoffset: -230;
+    }
+}
+
+@keyframes kfh-shape-float {
+    0% {
+        transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+    100% {
+        transform: translate3d(1rem, -1.6rem, 0) rotate(14deg);
+    }
+}
+
+@keyframes kfh-diamond-float {
+    0% {
+        transform: translate3d(0, 0, 0) rotate(45deg);
+    }
+    100% {
+        transform: translate3d(0.8rem, -1.8rem, 0) rotate(72deg);
+    }
+}
+
+@keyframes kfh-particle-float {
+    0% {
+        opacity: 0.16;
+        transform: translate3d(0, 0, 0) scale(0.7);
+    }
+    100% {
+        opacity: 0.7;
+        transform: translate3d(0.8rem, -2.2rem, 0) scale(1.15);
+    }
+}
+
+@keyframes kfh-glass-sweep {
+    0%,
+    58% {
+        transform: translateX(-22%);
+    }
+    84%,
+    100% {
+        transform: translateX(24%);
+    }
+}
+
+@keyframes kfh-emblem-float {
+    0%,
+    100% {
+        transform: translateY(0) rotate(0deg);
+    }
+    50% {
+        transform: translateY(-0.45rem) rotate(-1deg);
+    }
+}
+
+@media (width <= 900px) {
+    .kfh {
+        padding: 2.8rem 2.2rem 2.6rem;
+
+        &__content {
+            gap: 2rem;
+        }
+
+        &__emblem-wrap {
+            width: 9.4rem;
+            height: 9.4rem;
+        }
+
+        &__candles--one {
+            width: 27rem;
+            opacity: 0.24;
+        }
+
+        &__candles--two {
+            width: 24rem;
+        }
+    }
+}
+
+@media (width <= 600px) {
+    .kfh {
+        padding: 2.2rem 1.5rem 2rem;
+        border-radius: 1.8rem;
+
+        &__content {
+            align-items: flex-start;
+            flex-direction: column;
+            gap: 1.4rem;
+        }
+
+        &__emblem-wrap {
+            width: 7.8rem;
+            height: 7.8rem;
+        }
+
+        &__eyebrow {
+            font-size: 0.93rem;
+        }
+
+        h2 {
+            font-size: 3.15rem;
+        }
+
+        p {
+            font-size: 1.18rem;
+        }
+
+        &__candles--one {
+            top: 6%;
+            right: -18%;
+            width: 24rem;
+            opacity: 0.16;
+        }
+
+        &__candles--two {
+            width: 22rem;
+            opacity: 0.13;
+        }
+
+        &__shape--ring,
+        &__shape--triangle {
+            display: none;
+        }
+
+        &__shape--diamond {
+            top: 7%;
+            right: 8%;
+            width: 2.8rem;
+            height: 2.8rem;
+        }
+
+        &__shape--hex {
+            right: 14%;
+            bottom: 9%;
+            width: 3.6rem;
+            height: 3.9rem;
+        }
+
+        &__trends {
+            width: 150%;
+            right: -25%;
+            bottom: 0;
+        }
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .kfh {
+        &__orb,
+        &__candles,
+        &__trend-line,
+        &__shape,
+        &__particle,
+        &__reflection,
+        &__emblem-wrap {
+            animation: none !important;
+        }
+
+        &__reflection {
+            opacity: 0.4;
+            transform: none;
+        }
+
+        &__shape--diamond {
+            transform: rotate(45deg);
+        }
+    }
+}
