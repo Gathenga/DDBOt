@@ -20,16 +20,67 @@ export class DerivApiError extends Error {
     }
 }
 
+const isWorkersRuntime = () =>
+    typeof globalThis.WebSocketPair !== 'undefined' || (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers');
+
+const workerSocketUpgrade = async url => {
+    // Cloudflare Workers open an outbound WebSocket with fetch() on the https://
+    // form of the URL and the Upgrade header. The response carries webSocket.
+    const hosts = [url];
+    try {
+        const parsed = new URL(url);
+        if (parsed.hostname === 'ws.derivws.com') {
+            parsed.hostname = 'ws.binaryws.com';
+            hosts.push(parsed.toString());
+        }
+    } catch {
+        // Keep the original URL only.
+    }
+    let last_status = 0;
+    let last_error = null;
+    for (const target of hosts) {
+        const https_url = target.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+        try {
+            const response = await fetch(https_url, { headers: { Upgrade: 'websocket', Connection: 'Upgrade' } });
+            const socket = response.webSocket;
+            if (!socket) {
+                last_status = response.status;
+                continue;
+            }
+            let accepted = false;
+            try {
+                socket.__astra_workers_accepted = true;
+            } catch {
+                // Accept in the caller when the socket is not extensible.
+            }
+            if (typeof socket.accept === 'function') {
+                socket.accept();
+                accepted = true;
+            }
+            if (!accepted) continue;
+            return socket;
+        } catch (error) {
+            last_error = error;
+        }
+    }
+    throw new DerivApiError(
+        last_status ? `Deriv WebSocket upgrade failed with status ${last_status}.` : last_error?.message || 'Could not open a WebSocket to Deriv.',
+        'DERIV_SOCKET_FAILED'
+    );
+};
+
 const defaultSocketFactory = async url => {
+    if (isWorkersRuntime()) return workerSocketUpgrade(url);
     if (typeof globalThis.WebSocket === 'function') {
         return new globalThis.WebSocket(url);
     }
-    // Cloudflare Workers outbound WebSocket.
-    const response = await fetch(url, { headers: { Upgrade: 'websocket' } });
-    const socket = response.webSocket;
-    if (!socket) throw new DerivApiError('Could not open a WebSocket to Deriv.', 'DERIV_SOCKET_FAILED');
-    socket.accept();
-    return socket;
+    return workerSocketUpgrade(url);
+};
+
+const sendWhenOpen = (ws, send) => {
+    if (typeof ws.readyState === 'number' && ws.readyState === 1) send();
+    else if (ws.__astra_workers_accepted) send();
+    else ws.addEventListener('open', send);
 };
 
 let request_sequence = 0;
@@ -103,8 +154,7 @@ export const derivRequest = (payload, options = {}) =>
                     ws.addEventListener('close', () => {
                         if (!settled) finish(reject, new DerivApiError('Deriv closed the connection before answering.', 'DERIV_CONNECTION_CLOSED'));
                     });
-                    if (typeof ws.readyState === 'number' && ws.readyState === 1) send();
-                    else ws.addEventListener('open', send);
+                    sendWhenOpen(ws, send);
                 } else if (typeof ws.on === 'function') {
                     ws.on('message', on_message);
                     ws.on('error', () => finish(reject, new DerivApiError('The Deriv connection failed.', 'DERIV_SOCKET_ERROR')));
