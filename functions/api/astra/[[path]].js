@@ -17,7 +17,6 @@ import {
     fetchContractsFor,
     fetchPayoutMultiplier,
     fetchTicksHistory,
-    findSymbol,
     isDemoDerivAccount,
     pickDerivAccount,
     verifyDerivToken,
@@ -252,6 +251,40 @@ async function readJson(request) {
     }
 }
 
+const SYMBOLS_CACHE_MS = 15 * 60 * 1000;
+
+/** Cache the real Deriv symbols list in D1 so public status checks do not hit rate limits. */
+async function fetchSymbolsCached(context, options) {
+    const db = getAstraDb(context.env);
+    const now = Date.now();
+    if (db) {
+        await ensureAstraSchema(db);
+        try {
+            const row = await db.prepare("SELECT value, updated_at FROM astra_cache WHERE key = 'active_symbols'").first();
+            if (row && now - Number(row.updated_at) < SYMBOLS_CACHE_MS) {
+                const cached = JSON.parse(row.value || '[]');
+                if (Array.isArray(cached) && cached.length) return cached;
+            }
+        } catch {
+            // The cache is optional. Use the live Deriv request below.
+        }
+    }
+    const symbols = await fetchActiveSymbols({ ...derivOptions(context), ...(options || {}), force: true });
+    if (db && symbols.length) {
+        try {
+            await db
+                .prepare("INSERT INTO astra_cache (key, value, updated_at) VALUES ('active_symbols', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+                .bind(JSON.stringify(symbols), now)
+                .run();
+        } catch {
+            // Cache write failure must not break market data.
+        }
+    }
+    return symbols;
+}
+
+const findSymbolCached = async (context, symbol) => (await fetchSymbolsCached(context)).find(item => item.symbol === symbol) || null;
+
 const derivOptions = context => ({
     socket_factory: context.deriv_socket_factory,
     app_id: context.env?.DERIV_WS_APP_ID || DERIV_PUBLIC_APP_ID,
@@ -422,7 +455,7 @@ async function logRiskEvent(db, loginid, kind, detail = {}) {
 }
 
 const getTicksForSymbol = async (context, symbol, count) => {
-    const info = await findSymbol(symbol, derivOptions(context));
+    const info = await findSymbolCached(context, symbol);
     if (!info) throw new Error(`Deriv does not list the symbol ${symbol}.`);
     if (!info.exchange_is_open || info.is_trading_suspended) throw new Error(`${symbol} is closed or suspended on Deriv right now.`);
     const ticks = await fetchTicksHistory({ symbol, count, options: derivOptions(context) });
@@ -711,7 +744,7 @@ async function executeTool(name, raw_args, context, user) {
     try {
         switch (name) {
             case 'get_deriv_symbols': {
-                const symbols = await fetchActiveSymbols(derivOptions(context));
+                const symbols = await fetchSymbolsCached(context);
                 const query = cleanText(args.query, 60).toLowerCase();
                 const limit = Math.min(200, Math.max(1, Math.round(Number(args.limit) || 80)));
                 const filtered = query
@@ -722,7 +755,7 @@ async function executeTool(name, raw_args, context, user) {
             case 'get_contracts_for': {
                 const symbol = cleanText(args.symbol, 24).toUpperCase();
                 if (!symbol) return { ok: false, error: 'A symbol is required.' };
-                const info = await findSymbol(symbol, derivOptions(context));
+                const info = await findSymbolCached(context, symbol);
                 if (!info) return { ok: false, error: `Deriv does not list ${symbol}.` };
                 const contracts = await fetchContractsFor(symbol, derivOptions(context));
                 return { ok: true, symbol, display_name: info.display_name, open: info.exchange_is_open, contracts };
@@ -1044,7 +1077,7 @@ async function handleStatus(context) {
 
     let market_data = { status: 'UNKNOWN', error: null, symbol_count: 0 };
     try {
-        const symbols = await fetchActiveSymbols(derivOptions(context));
+        const symbols = await fetchSymbolsCached(context);
         market_data = { status: symbols.length ? 'CONNECTED' : 'ERROR', error: symbols.length ? null : 'Deriv returned no active symbols.', symbol_count: symbols.length };
     } catch (error) {
         market_data = { status: 'ERROR', error: error instanceof Error ? error.message : 'Market data is unavailable.', symbol_count: 0 };
@@ -1156,7 +1189,7 @@ async function handleAuthorize(context, user) {
 
     let symbol_info;
     try {
-        symbol_info = await findSymbol(symbol, derivOptions(context));
+        symbol_info = await findSymbolCached(context, symbol);
     } catch (symbol_error) {
         return deny('MARKET_DATA', symbol_error instanceof Error ? symbol_error.message : 'Deriv market data is unavailable.');
     }
@@ -1382,7 +1415,7 @@ async function handle(context, path, method) {
 
     if (segments[0] === 'symbols' && segments.length === 1 && method === 'GET') {
         try {
-            const symbols = await fetchActiveSymbols(derivOptions(context));
+            const symbols = await fetchSymbolsCached(context);
             const query = String(new URL(request.url).searchParams.get('query') || '').trim().toLowerCase();
             const filtered = query
                 ? symbols.filter(item => `${item.symbol} ${item.display_name} ${item.market} ${item.submarket}`.toLowerCase().includes(query))

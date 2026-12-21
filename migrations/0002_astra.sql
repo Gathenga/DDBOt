@@ -168,3 +168,9 @@ CREATE TABLE IF NOT EXISTS astra_audit_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_astra_audit_user ON astra_audit_logs(loginid, created_at);
+
+CREATE TABLE IF NOT EXISTS astra_cache (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
