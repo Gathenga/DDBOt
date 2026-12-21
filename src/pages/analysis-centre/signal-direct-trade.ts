@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { botNotification } from '@/components/bot-notification/bot-notification';
+import { notifyContractSettled } from '@/components/trade-celebration';
 import { api_base } from '@/external/bot-skeleton';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { buyProposal, requestProposal } from '@/pages/trading-tools/trading-api';
@@ -523,6 +524,18 @@ export const startSignalExecution = async (signal: TSignal, ctx: TDirectTradeCon
                 ),
             });
             recordSignalOutcome(contract_id, result.outcome, result.profit);
+            if (result.outcome === 'won' || result.outcome === 'lost') {
+                notifyContractSettled({
+                    contract_id,
+                    outcome: result.outcome,
+                    profit: result.profit ?? 0,
+                    currency: ctx.currency,
+                    market_name: signal.market_name,
+                    symbol: signal.symbol,
+                    rule_label: signal.contract_type,
+                    source: 'signal-scanner',
+                });
+            }
 
             if (result.outcome === 'won') {
                 wins += 1;

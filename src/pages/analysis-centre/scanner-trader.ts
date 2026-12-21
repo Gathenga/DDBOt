@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { notifyContractSettled } from '@/components/trade-celebration';
 import { api_base } from '@/external/bot-skeleton';
 import { buyProposal, requestProposal } from '@/pages/trading-tools/trading-api';
 import { subscribeToLiveTicks } from '@/utils/live-ticks';
@@ -775,7 +776,21 @@ export const startScannerTrading = async (
                 losses += 1;
                 consecutive_losses += 1;
                 step += 1;
-            } else {
+            }
+            if (result.outcome === 'won' || result.outcome === 'lost') {
+                // Celebrate only after Deriv confirms the real, settled result.
+                notifyContractSettled({
+                    contract_id,
+                    outcome: result.outcome,
+                    profit: result.profit ?? 0,
+                    currency,
+                    market_name: plan.market_name,
+                    symbol: plan.symbol,
+                    rule_label: record.rule_label,
+                    source: 'digit-scanner',
+                });
+            }
+            if (result.outcome !== 'won' && result.outcome !== 'lost') {
                 stop_reason = `Contract ${contract_id} closed with status "${result.status}". That is not a win or a loss, so trading stopped safely.`;
                 update({
                     active_contract_id: null,

@@ -1,5 +1,6 @@
 import React from 'react';
 import classNames from 'classnames';
+import { CelebrationSoundSettings, notifyBulkSummary, notifyContractSettled } from '@/components/trade-celebration';
 import { useLiveTicks } from '@/pages/analysis-centre/analysis-api';
 import { calculateDigitStats, digitsFromPrices, recentParity } from '@/pages/analysis-centre/analysis-utils';
 import { DISPLAY_CURRENCY_FLAGS,useDisplayMoney } from '@/utils/display-currency';
@@ -369,6 +370,62 @@ const BulkTrader = () => {
     // Totals come only from confirmed purchases and settled contract updates.
     const totals = React.useMemo(() => summariseBulkBatch(items, statuses), [items, statuses]);
     const confirmation_span_ms = React.useMemo(() => bulkConfirmationSpanMs(items), [items]);
+
+    // Confirm each contract settlement once and celebrate it on its own. The
+    // batch summary appears only after every purchased contract has settled.
+    const celebration_ref = React.useRef<{
+        batch_id: string;
+        settled: Record<number, { outcome: string; profit: number }>;
+        summarized: boolean;
+    }>({ batch_id: '', settled: {}, summarized: false });
+
+    React.useEffect(() => {
+        if (!batch_id) return;
+        const tracker = celebration_ref.current;
+        if (tracker.batch_id !== batch_id) {
+            tracker.batch_id = batch_id;
+            tracker.settled = {};
+            tracker.summarized = false;
+        }
+        items.forEach(item => {
+            if (item.status !== 'bought' || !item.purchase) return;
+            const contract_id = item.purchase.contract_id;
+            const status = statuses[contract_id];
+            // Only a settled won or lost contract triggers a celebration. An
+            // open or unknown contract is never counted as a win or a loss.
+            if (!status || !status.is_sold) return;
+            if (status.status !== 'won' && status.status !== 'lost') return;
+            if (tracker.settled[contract_id]) return;
+            const profit = Number(status.profit) || 0;
+            tracker.settled[contract_id] = { outcome: status.status, profit };
+            notifyContractSettled({
+                contract_id,
+                outcome: status.status,
+                profit,
+                currency: native_currency,
+                market_name: selected_market?.name ?? symbol,
+                symbol,
+                rule_label: `${contract_type} ${prediction}`.trim(),
+                source: 'bulk-trader',
+            });
+        });
+        const bought = items.filter(item => item.status === 'bought' && item.purchase);
+        const all_settled =
+            bought.length > 0 && bought.every(item => Boolean(tracker.settled[item.purchase!.contract_id]));
+        if (all_settled && !tracker.summarized) {
+            tracker.summarized = true;
+            const entries = Object.values(tracker.settled);
+            const net = Math.round((entries.reduce((sum, entry) => sum + entry.profit, 0) + Number.EPSILON) * 100) / 100;
+            notifyBulkSummary({
+                batch_id,
+                won: entries.filter(entry => entry.outcome === 'won').length,
+                lost: entries.filter(entry => entry.outcome === 'lost').length,
+                settled: entries.length,
+                total_profit: net,
+                currency: native_currency,
+            });
+        }
+    }, [items, statuses, batch_id, native_currency, selected_market, symbol, contract_type, prediction]);
 
     const showDisplay = (amount: number | null | undefined) => {
         if (amount === null || amount === undefined || !Number.isFinite(amount)) return { primary: '—', secondary: '' };
@@ -936,6 +993,11 @@ const BulkTrader = () => {
                             </>
                         )}
                     </section>
+
+                    <details className='bt-sound'>
+                        <summary>Win and loss notification sound settings</summary>
+                        <CelebrationSoundSettings />
+                    </details>
                 </div>
 
                 <aside className='bt-side' aria-label='Transactions and performance'>

@@ -1505,3 +1505,23 @@
         }
     }
 }
+
+/* Win and loss notification sound settings on the Bulk Trader. */
+.bt .bt-sound {
+    margin-top: 1rem;
+    border: 1px solid var(--border-normal, rgba(125, 211, 252, 0.2));
+    border-radius: 1rem;
+    background: var(--general-section-1, rgba(8, 17, 32, 0.7));
+
+    summary {
+        cursor: pointer;
+        padding: 0.8rem 1rem;
+        font-size: 1.05rem;
+        font-weight: 600;
+        color: var(--text-prominent, #e6f2ff);
+    }
+
+    .tcel-settings {
+        margin: 0 0.8rem 0.8rem;
+    }
+}

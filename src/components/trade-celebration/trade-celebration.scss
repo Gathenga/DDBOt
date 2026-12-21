@@ -1,0 +1,554 @@
+/* Premium trade-result celebration overlay + sound settings. */
+
+.tcel-host {
+    position: fixed;
+    inset: 0;
+    z-index: 14000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.6rem;
+    pointer-events: none;
+}
+
+.tcel__card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    width: min(38rem, 100%);
+    padding: 2.4rem 2.2rem 2rem;
+    overflow: hidden;
+    border-radius: 2rem;
+    border: 1px solid rgba(125, 211, 252, 0.28);
+    background: linear-gradient(160deg, rgba(9, 20, 40, 0.97), rgba(4, 9, 20, 0.98));
+    color: #eaf4ff;
+    text-align: center;
+    cursor: pointer;
+    pointer-events: auto;
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.04),
+        0 2.4rem 6rem rgba(0, 0, 0, 0.6),
+        0 0 5rem rgba(56, 189, 248, 0.16);
+    animation: tcel-in 0.34s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+
+    &.is-leaving {
+        animation: tcel-out 0.28s ease both;
+    }
+}
+
+.tcel__card--win {
+    border-color: rgba(74, 222, 128, 0.55);
+    background:
+        radial-gradient(80% 70% at 50% 0%, rgba(74, 222, 128, 0.22), transparent 65%),
+        radial-gradient(70% 60% at 100% 100%, rgba(251, 191, 36, 0.16), transparent 60%),
+        linear-gradient(160deg, rgba(6, 28, 24, 0.97), rgba(3, 12, 20, 0.98));
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.05),
+        0 2.4rem 6rem rgba(0, 0, 0, 0.6),
+        0 0 6rem rgba(74, 222, 128, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.tcel__card--loss {
+    border-color: rgba(248, 113, 113, 0.5);
+    background:
+        radial-gradient(80% 70% at 50% 0%, rgba(249, 115, 22, 0.16), transparent 65%),
+        linear-gradient(160deg, rgba(34, 14, 14, 0.97), rgba(10, 7, 14, 0.98));
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.04),
+        0 2.4rem 6rem rgba(0, 0, 0, 0.6),
+        0 0 5rem rgba(239, 68, 68, 0.2);
+}
+
+.tcel__card--summary {
+    width: min(42rem, 100%);
+    border-color: rgba(251, 191, 36, 0.45);
+    background:
+        radial-gradient(80% 70% at 50% 0%, rgba(251, 191, 36, 0.16), transparent 65%),
+        linear-gradient(160deg, rgba(9, 20, 40, 0.97), rgba(4, 9, 20, 0.98));
+}
+
+.tcel__aura {
+    position: absolute;
+    inset: -45%;
+    background: conic-gradient(
+        from 0deg,
+        transparent,
+        rgba(125, 211, 252, 0.1),
+        transparent 28%,
+        rgba(168, 85, 247, 0.1),
+        transparent 55%
+    );
+    animation: tcel-spin 12s linear infinite;
+    pointer-events: none;
+}
+
+.tcel__card--win .tcel__aura {
+    background: conic-gradient(
+        from 0deg,
+        transparent,
+        rgba(251, 191, 36, 0.18),
+        transparent 28%,
+        rgba(74, 222, 128, 0.16),
+        transparent 55%
+    );
+}
+
+.tcel__card--loss .tcel__aura {
+    animation-duration: 20s;
+    background: conic-gradient(
+        from 0deg,
+        transparent,
+        rgba(249, 115, 22, 0.1),
+        transparent 35%,
+        rgba(239, 68, 68, 0.08),
+        transparent 60%
+    );
+}
+
+.tcel__emblem {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 7.4rem;
+    height: 7.4rem;
+    margin-bottom: 0.3rem;
+
+    svg {
+        width: 100%;
+        height: 100%;
+        overflow: visible;
+    }
+}
+
+.tcel__emblem--trophy {
+    animation: tcel-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    filter: drop-shadow(0 0 1.6rem rgba(251, 191, 36, 0.55));
+
+    svg {
+        animation: tcel-bob 2.4s ease-in-out 0.55s infinite;
+    }
+}
+
+.tcel__emblem--loss {
+    width: 5.6rem;
+    height: 5.6rem;
+    animation: tcel-settle 0.5s ease both;
+    filter: drop-shadow(0 0 1.2rem rgba(248, 113, 113, 0.4));
+}
+
+.tcel__headline {
+    position: relative;
+    z-index: 1;
+    font-size: 3.2rem;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    line-height: 1;
+}
+
+.tcel__card--win .tcel__headline {
+    color: #86efac;
+    text-shadow:
+        0 0 1.6rem rgba(74, 222, 128, 0.65),
+        0 0 4rem rgba(74, 222, 128, 0.35);
+}
+
+.tcel__card--loss .tcel__headline {
+    color: #fca5a5;
+    text-shadow: 0 0 1.4rem rgba(248, 113, 113, 0.4);
+}
+
+.tcel__amount {
+    position: relative;
+    z-index: 1;
+    font-size: 3.4rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+}
+
+.tcel__card--win .tcel__amount {
+    color: #fefce8;
+    text-shadow:
+        0 0 1.2rem rgba(251, 191, 36, 0.7),
+        0 0 3.2rem rgba(251, 191, 36, 0.35);
+}
+
+.tcel__card--loss .tcel__amount {
+    color: #fee2e2;
+}
+
+.tcel__native {
+    position: relative;
+    z-index: 1;
+    font-size: 1.15rem;
+    color: #9db3cf;
+}
+
+.tcel__outcome {
+    position: relative;
+    z-index: 1;
+    margin-top: 0.35rem;
+    padding: 0.4rem 1.1rem;
+    border-radius: 999px;
+    border: 1px solid rgba(125, 211, 252, 0.22);
+    background: rgba(4, 10, 20, 0.55);
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: #bae6fd;
+}
+
+.tcel__card--win .tcel__outcome {
+    border-color: rgba(74, 222, 128, 0.35);
+    color: #bbf7d0;
+}
+
+.tcel__card--loss .tcel__outcome {
+    border-color: rgba(248, 113, 113, 0.3);
+    color: #fecaca;
+}
+
+.tcel__meta {
+    position: relative;
+    z-index: 1;
+    font-size: 1.1rem;
+    color: #a9bfd9;
+}
+
+.tcel__contract {
+    position: relative;
+    z-index: 1;
+    font-size: 0.95rem;
+    color: #7f97b5;
+    font-variant-numeric: tabular-nums;
+}
+
+.tcel__summary-kicker {
+    position: relative;
+    z-index: 1;
+    font-size: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.18em;
+    color: #fcd34d;
+}
+
+.tcel__summary-net {
+    position: relative;
+    z-index: 1;
+    font-size: 3rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: #fefce8;
+    text-shadow: 0 0 1.6rem rgba(251, 191, 36, 0.45);
+}
+
+.tcel__card--summary.is-negative .tcel__summary-net {
+    color: #fecaca;
+    text-shadow: 0 0 1.4rem rgba(248, 113, 113, 0.4);
+}
+
+.tcel__summary-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem;
+    width: 100%;
+    margin: 0.7rem 0 0.3rem;
+
+    > div {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        padding: 0.65rem 0.5rem;
+        border-radius: 0.9rem;
+        border: 1px solid rgba(125, 211, 252, 0.16);
+        background: rgba(4, 10, 20, 0.55);
+    }
+
+    span {
+        font-size: 0.9rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: #8fa6c2;
+    }
+
+    strong {
+        font-size: 1.5rem;
+        color: #f1f8ff;
+        font-variant-numeric: tabular-nums;
+
+        &.is-win {
+            color: #86efac;
+        }
+
+        &.is-loss {
+            color: #fca5a5;
+        }
+    }
+}
+
+/* Golden particles / confetti */
+.tcel__confetti {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+
+    i {
+        position: absolute;
+        top: -1.6rem;
+        display: block;
+        opacity: 0;
+        animation-name: tcel-fall;
+        animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 1);
+        animation-fill-mode: forwards;
+    }
+}
+
+@keyframes tcel-in {
+    from {
+        opacity: 0;
+        transform: translateY(1.6rem) scale(0.9);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes tcel-out {
+    from {
+        opacity: 1;
+        transform: none;
+    }
+
+    to {
+        opacity: 0;
+        transform: translateY(1.2rem) scale(0.94);
+    }
+}
+
+@keyframes tcel-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+@keyframes tcel-pop {
+    0% {
+        opacity: 0;
+        transform: scale(0.4) rotate(-12deg);
+    }
+
+    70% {
+        opacity: 1;
+        transform: scale(1.12) rotate(4deg);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1) rotate(0);
+    }
+}
+
+@keyframes tcel-bob {
+    0%,
+    100% {
+        transform: translateY(0);
+    }
+
+    50% {
+        transform: translateY(-0.45rem);
+    }
+}
+
+@keyframes tcel-settle {
+    from {
+        opacity: 0;
+        transform: translateY(-0.9rem) scale(0.86);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@keyframes tcel-fall {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 0, 0) rotate(0deg);
+    }
+
+    12% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translate3d(var(--tcel-drift, 0), 34rem, 0) rotate(var(--tcel-rot, 360deg));
+    }
+}
+
+/* Sound settings block shared by the scanner and the bulk trader. */
+.tcel-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 1rem 1.1rem;
+    border-radius: 1.1rem;
+    border: 1px solid rgba(125, 211, 252, 0.18);
+    background: rgba(4, 10, 20, 0.55);
+    color: #dbe9fb;
+}
+
+.tcel-settings__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.tcel-settings__title {
+    display: block;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #f1f8ff;
+}
+
+.tcel-settings__note {
+    display: block;
+    font-size: 0.95rem;
+    color: #8fa6c2;
+    line-height: 1.35;
+}
+
+.tcel-settings__volume {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    font-size: 1.02rem;
+    color: #a9bfd9;
+
+    strong {
+        color: #f1f8ff;
+        font-variant-numeric: tabular-nums;
+    }
+
+    input[type='range'] {
+        width: 100%;
+        accent-color: #38bdf8;
+        cursor: pointer;
+    }
+}
+
+.tcel-settings__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.8rem;
+    font-size: 0.95rem;
+    color: #8fa6c2;
+}
+
+.tcel-settings__test {
+    padding: 0.45rem 0.9rem;
+    border-radius: 0.7rem;
+    border: 1px solid rgba(125, 211, 252, 0.35);
+    background: rgba(14, 165, 233, 0.16);
+    color: #e0f2fe;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+
+    &:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+    }
+}
+
+.tcel-switch {
+    position: relative;
+    flex-shrink: 0;
+    width: 4.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border-radius: 999px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.85);
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease;
+
+    &__knob {
+        position: absolute;
+        top: 0.25rem;
+        left: 0.25rem;
+        width: 1.8rem;
+        height: 1.8rem;
+        border-radius: 50%;
+        background: #94a3b8;
+        transition: transform 0.2s ease, background 0.2s ease;
+    }
+
+    &[data-on='true'] {
+        border-color: rgba(56, 189, 248, 0.75);
+        background: linear-gradient(120deg, #0ea5e9, #6366f1);
+
+        .tcel-switch__knob {
+            transform: translateX(1.95rem);
+            background: #fff;
+            box-shadow: 0 0 0.8rem rgba(125, 211, 252, 0.75);
+        }
+    }
+}
+
+@media (max-width: 480px) {
+    .tcel__card {
+        padding: 2rem 1.4rem 1.6rem;
+    }
+
+    .tcel__headline {
+        font-size: 2.6rem;
+    }
+
+    .tcel__amount {
+        font-size: 2.7rem;
+    }
+
+    .tcel__emblem {
+        width: 6rem;
+        height: 6rem;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tcel__card,
+    .tcel__card.is-leaving,
+    .tcel__emblem,
+    .tcel__emblem svg,
+    .tcel__aura,
+    .tcel__confetti i {
+        animation: none;
+    }
+
+    .tcel__aura {
+        display: none;
+    }
+
+    .tcel__confetti {
+        display: none;
+    }
+
+    .tcel-switch,
+    .tcel-switch__knob {
+        transition: none;
+    }
+}

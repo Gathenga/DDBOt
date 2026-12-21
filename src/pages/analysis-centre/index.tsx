@@ -24,6 +24,7 @@ import SmartScan from './smart-scan';
 import { useDirectSignalTrade } from './use-direct-signal-trade';
 import './analysis-centre.scss';
 import './analysis-additions.scss';
+import './dcircles-neon.scss';
 
 type TTab = 'circles' | 'scan' | 'signal' | 'external';
 
@@ -86,25 +87,29 @@ export const rankDigits = (counts: number[]): Record<number, TDigitRank> => {
 };
 
 const RANK_COLORS: Record<TRankTone, string> = {
-    green: '#22c55e',
-    blue: '#3b82f6',
-    red: '#ef4444',
-    yellow: '#eab308',
+    green: '#2de2c5',
+    blue: '#38bdf8',
     purple: '#a855f7',
-    neutral: 'var(--text-less-prominent)',
+    yellow: '#fbbf24',
+    red: '#ef4444',
+    neutral: '#7c8cf8',
 };
 
-const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
+const CIRCLE_RADIUS = 42;
+const CIRCLE_CIRCUMFERENCE = 2 * Math.PI * CIRCLE_RADIUS;
+
+const DigitCircles = React.memo(({ stats }: { stats: TDigitStats }) => {
     const ranks = React.useMemo(() => rankDigits(stats.counts), [stats.counts]);
 
     return (
         <>
             <div className='ac-circles' role='list' aria-label='Digit frequency circles from recent ticks'>
                 {stats.counts.map((count, digit) => {
-                    const pct = stats.percentages[digit];
-                    const rank = ranks[digit] ?? { tone: 'neutral', label: 'Neutral' };
+                    const pct = Math.max(0, Math.min(100, stats.percentages[digit] ?? 0));
+                    const rank = ranks[digit] ?? { tone: 'neutral' as TRankTone, label: 'Neutral' };
                     const is_last = stats.last_digit === digit;
                     const is_ranked = rank.tone !== 'neutral';
+                    const dash_offset = CIRCLE_CIRCUMFERENCE * (1 - pct / 100);
                     const style = {
                         '--digit-color': RANK_COLORS[rank.tone],
                         '--digit-pct': pct,
@@ -119,6 +124,19 @@ const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
                             style={style}
                         >
                             <div className='ac-circle__ring'>
+                                <svg className='ac-circle__svg' viewBox='0 0 100 100' aria-hidden='true'>
+                                    <circle className='ac-circle__track' cx='50' cy='50' r={CIRCLE_RADIUS} />
+                                    <circle
+                                        className='ac-circle__progress'
+                                        cx='50'
+                                        cy='50'
+                                        r={CIRCLE_RADIUS}
+                                        style={{
+                                            strokeDasharray: CIRCLE_CIRCUMFERENCE,
+                                            strokeDashoffset: dash_offset,
+                                        }}
+                                    />
+                                </svg>
                                 <div className='ac-circle__core'>
                                     <span className='ac-circle__digit'>{digit}</span>
                                     <span className='ac-circle__pct'>{pct.toFixed(1)}%</span>
@@ -155,7 +173,8 @@ const DigitCircles = ({ stats }: { stats: TDigitStats }) => {
             </div>
         </>
     );
-};
+});
+DigitCircles.displayName = 'DigitCircles';
 
 const preferredAnalysisMarket = (markets: ReturnType<typeof useTradingSession>['markets']) =>
     markets.find(item => item.symbol === '1HZ10V' && item.is_open) ??
@@ -194,7 +213,7 @@ const DCircles = ({ markets }: { markets: ReturnType<typeof useTradingSession>['
     const odd_pct = stats && stats.sample_size ? (stats.odd / stats.sample_size) * 100 : 0;
 
     return (
-        <section className='ac-panel'>
+        <section className='ac-panel ac-panel--dcircles'>
             <div className='ac-toolbar'>
                 <label className='ac-field'>
                     <span>Market</span>

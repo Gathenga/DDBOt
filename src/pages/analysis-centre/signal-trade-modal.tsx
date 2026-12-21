@@ -1,5 +1,6 @@
 import React from 'react';
 import { botNotification } from '@/components/bot-notification/bot-notification';
+import { notifyContractSettled } from '@/components/trade-celebration';
 import { api_base } from '@/external/bot-skeleton';
 import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
@@ -310,6 +311,18 @@ const SignalTradeModal = ({ signal, onClose }: TSignalTradeModalProps) => {
                 );
                 recordSignalOutcome(contract_id, result.outcome, result.profit);
                 setActiveContract(null);
+                if (result.outcome === 'won' || result.outcome === 'lost') {
+                    notifyContractSettled({
+                        contract_id,
+                        outcome: result.outcome,
+                        profit: result.profit ?? 0,
+                        currency: native_currency,
+                        market_name: signal.market_name,
+                        symbol: signal.symbol,
+                        rule_label: signal.contract_type,
+                        source: 'signal-scanner',
+                    });
+                }
 
                 if (result.outcome === 'won') {
                     wins += 1;

@@ -42,15 +42,15 @@ const strategy = (side: TScanSide, barrier: number): TBarrierStrategy => ({
 });
 
 export const SCANNER_STRATEGIES: TBarrierStrategy[] = [
-    strategy('over', 2),
-    strategy('under', 7),
     strategy('over', 1),
+    strategy('over', 2),
     strategy('over', 3),
     strategy('over', 4),
-    strategy('under', 8),
-    strategy('under', 6),
-    strategy('under', 5),
     strategy('under', 4),
+    strategy('under', 5),
+    strategy('under', 6),
+    strategy('under', 7),
+    strategy('under', 8),
 ];
 
 export const getScannerStrategy = (id: string): TBarrierStrategy =>

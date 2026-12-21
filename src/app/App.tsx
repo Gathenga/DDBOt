@@ -2,20 +2,21 @@ import { initSurvicate } from '../public-path';
 import { lazy, Suspense } from 'react';
 import React from 'react';
 import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router-dom';
+import AppearanceBackground from '@/appearance/appearance-background';
+import AppearancePanel from '@/appearance/appearance-panel';
 import ChunkLoader from '@/components/loader/chunk-loader';
 import RoutePromptDialog from '@/components/route-prompt-dialog';
 import { crypto_currencies_display_order, fiat_currencies_display_order } from '@/components/shared';
+import { TradeCelebrationHost } from '@/components/trade-celebration';
+import { useInvalidTokenHandler } from '@/hooks/useInvalidTokenHandler';
 import { useOfflineDetection } from '@/hooks/useOfflineDetection';
 import { StoreProvider } from '@/hooks/useStore';
-import AppearanceBackground from '@/appearance/appearance-background';
-import AppearancePanel from '@/appearance/appearance-panel';
 import CallbackPage from '@/pages/callback';
 import Endpoint from '@/pages/endpoint';
 import { initJournalCapture } from '@/pages/trading-journal/journal-capture';
-import { useInvalidTokenHandler } from '@/hooks/useInvalidTokenHandler';
+import { TAuthData } from '@/types/api-types';
 import { getOAuthConfig } from '@/utils/oauth-config';
 import { playUiSound } from '@/utils/trade-sounds';
-import { TAuthData } from '@/types/api-types';
 import { initializeI18n, localize, TranslationProvider } from '@deriv-com/translations';
 import CoreStoreProvider from './CoreStoreProvider';
 import './app-root.scss';
@@ -171,6 +172,7 @@ function App() {
         <>
             <AppearanceBackground />
             <RouterProvider router={router} />
+            <TradeCelebrationHost />
             <AppearancePanel />
         </>
     );

@@ -2,6 +2,7 @@ import React from 'react';
 import { observer } from 'mobx-react-lite';
 import { botNotification } from '@/components/bot-notification/bot-notification';
 import DisplayAmount from '@/components/display-amount/display-amount';
+import { CelebrationSoundSettings } from '@/components/trade-celebration';
 import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
@@ -112,24 +113,37 @@ const statusLabel = (evaluation: TScannerEvaluation): string => {
 const limitedEvidence = (evaluation: TScannerEvaluation): boolean => evaluation.sample_size < SCANNER_LIMITED_SAMPLE;
 
 const DigitDistribution = ({ evaluation }: { evaluation: TScannerEvaluation }) => {
-    const max = Math.max(1, ...evaluation.digit_counts);
+    const counts = evaluation.digit_counts;
+    const max = Math.max(1, ...counts);
+    const min = Math.min(...counts);
+    const total = evaluation.sample_size;
     return (
         <div className='ds-digits' role='list' aria-label={`Last digit frequencies for ${evaluation.name}`}>
-            {evaluation.digit_counts.map((count, digit) => {
+            {counts.map((count, digit) => {
                 const winning = evaluation.side === 'over' ? digit > evaluation.barrier : digit < evaluation.barrier;
-                const pct = evaluation.sample_size ? (count / evaluation.sample_size) * 100 : 0;
+                const pct = total ? (count / total) * 100 : 0;
+                const is_top = total > 0 && count === max;
+                const is_lowest = total > 0 && count === min && max !== min;
                 return (
                     <div
                         key={digit}
-                        className={`ds-digit ${winning ? 'is-win' : 'is-lose'}`}
+                        className={`ds-digit ${winning ? 'is-win' : 'is-lose'}${is_top ? ' is-top' : ''}${is_lowest ? ' is-lowest' : ''}`}
                         role='listitem'
-                        aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks${winning ? ', winning digit' : ''}`}
+                        aria-label={`Digit ${digit}: ${pct.toFixed(1)} percent, ${count} ticks${is_top ? ', most frequent' : ''}${is_lowest ? ', least frequent' : ''}${winning ? ', winning digit' : ''}`}
                     >
-                        <span className='ds-digit__bar'>
-                            <i style={{ height: `${Math.max(6, (count / max) * 100)}%` }} />
+                        <span className='ds-digit__num'>
+                            {is_top && (
+                                <span className='ds-digit__crown' aria-hidden='true'>
+                                    ★
+                                </span>
+                            )}
+                            {digit}
                         </span>
-                        <span className='ds-digit__num'>{digit}</span>
-                        <span className='ds-digit__pct'>{pct.toFixed(0)}%</span>
+                        <span className='ds-digit__pct'>{pct.toFixed(1)}%</span>
+                        <span className='ds-digit__count'>{count} ticks</span>
+                        <span className='ds-digit__bar' aria-hidden='true'>
+                            <i style={{ height: `${Math.max(5, (count / max) * 100)}%` }} />
+                        </span>
                     </div>
                 );
             })}
@@ -641,12 +655,12 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
     const renderEvaluationCard = (evaluation: TScannerEvaluation, index: number, featured = false) => (
         <article
             key={evaluation.symbol}
-            className={`ds-market ${featured ? 'is-featured' : ''} ${evaluation.high_confidence ? 'is-high' : ''}`}
+            className={`ds-market ${featured ? 'is-featured' : ''} ${evaluation.high_confidence ? 'is-high' : ''} ${index === 0 ? 'is-first' : ''}`}
             data-testid={`ds-market-${evaluation.symbol}`}
         >
             <div className='ds-market__head'>
                 <span className='ds-market__rank'>#{index + 1}</span>
-                <div>
+                <div className='ds-market__title'>
                     <h4>{evaluation.name}</h4>
                     <span className='ds-muted'>
                         {evaluation.symbol} · {evaluation.strategy_label} · {evaluation.volatility_level} volatility ·
@@ -654,6 +668,20 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                     </span>
                 </div>
                 <span className={`ds-badge is-${evaluation.quality}`}>{statusLabel(evaluation)}</span>
+            </div>
+            <div className='ds-market__chips'>
+                <span className='ds-chip ds-chip--strategy'>
+                    Strategy <strong>{evaluation.strategy_label}</strong>
+                </span>
+                <span className={`ds-chip ds-chip--vol is-${evaluation.volatility_level.toLowerCase()}`}>
+                    <strong>{evaluation.volatility_level}</strong> volatility
+                </span>
+                <span className='ds-chip ds-chip--conf'>
+                    Confidence <strong>{evaluation.confidence}%</strong>
+                </span>
+                <span className='ds-chip ds-chip--signal'>
+                    Signal <strong>{evaluation.signal_strength}/100</strong>
+                </span>
             </div>
             <div className='ds-market__scores'>
                 <div className='ds-score ds-score--main'>
@@ -729,10 +757,31 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                 aria-labelledby='digit-scanner-title'
                 data-testid='scanner-pro'
             >
+                <div className='ds-bg' aria-hidden='true'>
+                    <span className='ds-bg__grid' />
+                    <span className='ds-bg__orb ds-bg__orb--a' />
+                    <span className='ds-bg__orb ds-bg__orb--b' />
+                    <svg className='ds-bg__chart' viewBox='0 0 1200 320' preserveAspectRatio='none'>
+                        <polyline
+                            className='ds-bg__line ds-bg__line--a'
+                            points='0,250 90,225 170,238 260,180 350,196 440,130 540,158 630,104 730,134 820,84 920,110 1010,62 1110,88 1200,44'
+                        />
+                        <polyline
+                            className='ds-bg__line ds-bg__line--b'
+                            points='0,285 100,262 190,274 280,236 380,254 470,206 560,224 660,176 760,196 860,152 960,172 1060,128 1200,150'
+                        />
+                    </svg>
+                    <span className='ds-bg__candle ds-bg__candle--1' />
+                    <span className='ds-bg__candle ds-bg__candle--2' />
+                    <span className='ds-bg__candle ds-bg__candle--3' />
+                    <span className='ds-bg__candle ds-bg__candle--4' />
+                </div>
                 <header className='ds-head'>
-                    <div>
-                        <span className='ds-kicker'>DAVIES AI DIGIT SCANNER · LIVE DERIV TICK ANALYTICS</span>
-                        <h2 id='digit-scanner-title'>Find the strongest OVER / UNDER market</h2>
+                    <div className='ds-head__title'>
+                        <span className='ds-kicker'>
+                            <i className='ds-kicker__spark' aria-hidden='true' /> LIVE DERIV TICK ANALYTICS
+                        </span>
+                        <h2 id='digit-scanner-title'>KHABIB FX DIGIT SCANNER</h2>
                         <p>
                             Real Deriv tick history only. Out-of-sample validation, a conservative confidence score and
                             a separate signal-strength score. Every market with enough fresh live ticks is ranked and
@@ -741,16 +790,25 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         </p>
                     </div>
                     <div className='ds-head__right'>
-                        <span className={`ds-live ${has_scanned && live_count > 0 ? 'is-live' : ''}`}>
-                            <i aria-hidden='true' />{' '}
-                            {has_scanned
-                                ? loading
-                                    ? 'ANALYSING'
-                                    : live_count > 0
-                                      ? `LIVE · ${live_count} streams`
-                                      : feed_status.toUpperCase()
-                                : 'READY'}
-                        </span>
+                        <div className='ds-head__status'>
+                            <span className={`ds-live ${has_scanned && live_count > 0 ? 'is-live' : ''}`}>
+                                <i aria-hidden='true' />{' '}
+                                {has_scanned
+                                    ? loading
+                                        ? 'ANALYSING'
+                                        : live_count > 0
+                                          ? `LIVE · ${live_count} streams`
+                                          : feed_status.toUpperCase()
+                                    : 'READY'}
+                            </span>
+                            <span
+                                className={`ds-scan-state ${loading ? 'is-scanning' : has_scanned ? 'is-active' : 'is-ready'}`}
+                                data-testid='ds-scan-indicator'
+                            >
+                                <i aria-hidden='true' />{' '}
+                                {loading ? 'SCANNING' : has_scanned ? 'SCANNER ACTIVE' : 'SCANNER READY'}
+                            </span>
+                        </div>
                         <button
                             ref={close_ref}
                             type='button'
@@ -763,6 +821,26 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                         </button>
                     </div>
                 </header>
+                <div className='ds-head__bar' aria-label='Scanner market and strategy information'>
+                    <span>
+                        Strategy <strong>{strategy.label}</strong>
+                    </span>
+                    <span>
+                        Contract <strong>{strategy.contract_type}</strong>
+                    </span>
+                    <span>
+                        Even-chance <strong>{formatPercent(strategy.expected_rate)}</strong>
+                    </span>
+                    <span>
+                        Top market{' '}
+                        <strong>{best ? best.name : has_scanned ? 'None yet' : 'Scan to rank'}</strong>
+                    </span>
+                    {scanned_at && (
+                        <span>
+                            Last scan <strong>{new Date(scanned_at).toLocaleTimeString()}</strong>
+                        </span>
+                    )}
+                </div>
 
                 <div className='ds-body'>
                     {view === 'scan' && (
@@ -788,6 +866,10 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                         Evaluating <strong>{strategy.label}</strong> · even-chance rate{' '}
                                         {formatPercent(strategy.expected_rate)} · contract {strategy.contract_type}
                                     </p>
+                                    <details className='ds-sound'>
+                                        <summary>Sound settings</summary>
+                                        <CelebrationSoundSettings />
+                                    </details>
                                 </div>
                                 <div className='ds-scan-row'>
                                     <button
@@ -835,45 +917,46 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {best ? (
                                         <section className='ds-best' data-testid='ds-best'>
                                             <div className='ds-best__glow' aria-hidden='true' />
-                                            <span className='ds-best__kicker'>TOP RANKED MARKET</span>
+                                            <div className='ds-best__top'>
+                                                <span className='ds-best__kicker'>★ TOP RANKED MARKET</span>
+                                                <span className={`ds-badge is-${best.quality}`}>{statusLabel(best)}</span>
+                                            </div>
                                             <div className='ds-best__grid'>
-                                                <div>
+                                                <div className='ds-best__main'>
                                                     <h3>{best.name}</h3>
                                                     <p className='ds-best__sub'>
-                                                        Strategy: <strong>{strategy.label}</strong> (
-                                                        {best.contract_type} · {best.barrier})
+                                                        Selected strategy: <strong>{strategy.label}</strong> ·{' '}
+                                                        {best.contract_type} · barrier {best.barrier} ·{' '}
+                                                        <span className={`ds-chip--vol is-${best.volatility_level.toLowerCase()}`}>
+                                                            {best.volatility_level} volatility
+                                                        </span>
                                                     </p>
                                                     <p className='ds-best__reason'>{best.reason}</p>
-                                                    <div className='ds-best__meta'>
-                                                        <span>
-                                                            Conservative confidence: <strong>{best.confidence}%</strong>
-                                                        </span>
-                                                        <span>
-                                                            Signal strength: <strong>{best.signal_strength}/100</strong>
-                                                        </span>
-                                                        <span>
-                                                            Historical sample:{' '}
-                                                            <strong>
-                                                                {best.sample_size} ticks ({best.validation_size}{' '}
-                                                                out-of-sample)
-                                                            </strong>
-                                                        </span>
-                                                        <span>
-                                                            Empirical win rate:{' '}
+                                                    <div className='ds-best__metrics'>
+                                                        <div className='ds-best__metric is-hero'>
+                                                            <span>Conservative confidence</span>
+                                                            <strong>{best.confidence}%</strong>
+                                                            <div className='ds-meter'>
+                                                                <i style={{ width: `${best.confidence}%` }} />
+                                                            </div>
+                                                        </div>
+                                                        <div className='ds-best__metric'>
+                                                            <span>Empirical win rate</span>
                                                             <strong>{formatPercent(best.out_of_sample_rate)}</strong>
-                                                        </span>
-                                                        <span>
-                                                            Estimated probability:{' '}
+                                                        </div>
+                                                        <div className='ds-best__metric'>
+                                                            <span>Estimated probability</span>
                                                             <strong>{formatPercent(best.estimated_probability)}</strong>
-                                                        </span>
-                                                        <span>
-                                                            Confidence level:{' '}
-                                                            <strong>
-                                                                {best.high_confidence
-                                                                    ? 'High (90% or above)'
-                                                                    : 'Below 90% — not high confidence'}
-                                                            </strong>
-                                                        </span>
+                                                        </div>
+                                                        <div className='ds-best__metric'>
+                                                            <span>Signal strength</span>
+                                                            <strong>{best.signal_strength}/100</strong>
+                                                        </div>
+                                                        <div className='ds-best__metric'>
+                                                            <span>Historical sample</span>
+                                                            <strong>{best.sample_size} ticks</strong>
+                                                            <em>{best.validation_size} out-of-sample</em>
+                                                        </div>
                                                     </div>
                                                     {!best.high_confidence && (
                                                         <p className='ds-stat-notice' data-testid='ds-below-90-note'>
@@ -893,14 +976,18 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                                     )}
                                                     <button
                                                         type='button'
-                                                        className='ds-btn ds-btn--primary ds-btn--big'
+                                                        className='ds-btn ds-btn--primary ds-btn--big ds-best__cta'
                                                         onClick={() => openConfig(best)}
                                                         data-testid='ds-set-load-best'
                                                     >
                                                         SET AND LOAD BOT
                                                     </button>
                                                 </div>
-                                                <div>
+                                                <div className='ds-best__digits'>
+                                                    <div className='ds-best__digits-head'>
+                                                        <span>Digit distribution</span>
+                                                        <strong>{best.sample_size} ticks sampled</strong>
+                                                    </div>
                                                     <DigitDistribution evaluation={best} />
                                                     <p className='ds-muted ds-center'>
                                                         Last digits in the sample. Green digits win for {strategy.label}
@@ -921,7 +1008,10 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     {ranked_candidates.length > 0 && (
                                         <section className='ds-ranked'>
                                             <div className='ds-section-head'>
-                                                <h3>Market ranking (strongest first)</h3>
+                                                <div>
+                                                    <span className='ds-kicker'>INSTITUTIONAL RANKING</span>
+                                                    <h3>Market ranking (strongest first)</h3>
+                                                </div>
                                                 <span className='ds-muted'>{SCANNER_SELECTION_NOTE}</span>
                                             </div>
                                             <div className='ds-market-grid'>
