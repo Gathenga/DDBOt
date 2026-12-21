@@ -77,7 +77,7 @@ const workerSocketUpgrade = async url => {
     }
     let last_status = 0;
     let last_error = null;
-    for (let attempt = 0; attempt < 3; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
         for (const target of hosts) {
             const https_url = target.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
             try {
@@ -100,7 +100,7 @@ const workerSocketUpgrade = async url => {
                 last_error = error;
             }
         }
-        if (last_status === 429 || last_status >= 500) await sleep(400 * (attempt + 1));
+        if (last_status === 429 || last_status >= 500) await sleep(600 * (attempt + 1));
         else break;
     }
     throw new DerivApiError(
@@ -137,9 +137,10 @@ let request_sequence = 0;
 export const derivRequest = (payload, options = {}) =>
     new Promise((resolve, reject) => {
         const app_id = options.app_id || DERIV_PUBLIC_APP_ID;
-        const url = `${DERIV_WS_URL}?app_id=${encodeURIComponent(app_id)}`;
+        // The public options gateway needs no app id. The legacy endpoint keeps it.
+        const url = DERIV_WS_URL.includes('/trading/v1/options/ws/public') ? DERIV_WS_URL : `${DERIV_WS_URL}?app_id=${encodeURIComponent(app_id)}`;
         const socket_factory = options.socket_factory || defaultSocketFactory;
-        const timeout_ms = options.timeout_ms || 12000;
+        const timeout_ms = options.timeout_ms || 20000;
         request_sequence += 1;
         const req_id = request_sequence;
         let settled = false;
