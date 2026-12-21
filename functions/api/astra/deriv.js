@@ -9,7 +9,7 @@
  */
 
 export const DERIV_PUBLIC_APP_ID = '1089';
-export const DERIV_WS_URL = 'wss://ws.derivws.com/websockets/v3';
+export const DERIV_WS_URL = 'wss://api.derivws.com/trading/v1/options/ws/public';
 export const DERIV_REST_ACCOUNTS = 'https://api.derivws.com/trading/v1/options/accounts';
 
 export class DerivApiError extends Error {
@@ -173,11 +173,11 @@ const SYMBOLS_CACHE_MS = 5 * 60 * 1000;
 export const fetchActiveSymbols = async (options = {}) => {
     const now = Date.now();
     if (!options.force && symbols_cache && now - symbols_cache.at < SYMBOLS_CACHE_MS) return symbols_cache.symbols;
-    const response = await derivRequest({ active_symbols: 'brief', product_type: 'basic' }, options);
+    const response = await derivRequest({ active_symbols: 'brief' }, options);
     const symbols = Array.isArray(response.active_symbols) ? response.active_symbols : [];
     const shaped = symbols.map(item => ({
-        symbol: String(item.symbol ?? ''),
-        display_name: String(item.display_name ?? item.symbol ?? ''),
+        symbol: String(item.symbol ?? item.underlying_symbol ?? ''),
+        display_name: String(item.display_name ?? item.underlying_symbol_name ?? item.symbol ?? item.underlying_symbol ?? ''),
         market: String(item.market ?? ''),
         submarket: String(item.submarket ?? ''),
         market_display_name: String(item.market_display_name ?? ''),
@@ -253,7 +253,7 @@ export const fetchPayoutMultiplier = async ({ symbol, contract_type, barrier, du
         currency,
         duration,
         duration_unit: 't',
-        symbol,
+        underlying_symbol: symbol,
     };
     if (['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIGITDIFF'].includes(contract_type)) {
         request.barrier = String(barrier);

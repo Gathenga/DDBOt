@@ -293,7 +293,7 @@ describe('Deriv server helpers', () => {
         };
         const socket_factory = jest.fn(() => makeSocket(request => ({ req_id: request.req_id, active_symbols: [{ symbol: 'R_100', display_name: 'Volatility 100 Index', pip: 0.01, exchange_is_open: 1 }] })));
         const symbols = await derivRequest({ active_symbols: 'brief' }, { socket_factory, force: true });
-        expect(socket_factory.mock.calls[0][0]).toContain('wss://ws.derivws.com/websockets/v3?app_id=1089');
+        expect(socket_factory.mock.calls[0][0]).toContain('wss://api.derivws.com/trading/v1/options/ws/public?app_id=1089');
         expect(symbols.active_symbols[0].symbol).toBe('R_100');
 
         const error_socket = jest.fn(() => makeSocket(request => ({ req_id: request.req_id, error: { code: 'InvalidSymbol', message: 'Symbol is not valid.' } })));
