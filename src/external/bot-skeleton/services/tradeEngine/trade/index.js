@@ -62,7 +62,11 @@ const watchScope = ({ store, stopScope, passScope, passFlag }) => {
         const queued_signal = takeQueuedSignal();
         if (queued_signal) {
             if (current_state.scope === passScope && current_state[passFlag]) {
-                markExecutionTickProcessed(queued_signal.epoch, Date.now(), queued_signal.received_at);
+                markExecutionTickProcessed(queued_signal.epoch, Date.now(), queued_signal.received_at, {
+                    tick_id: queued_signal.tick_id,
+                    server_epoch: queued_signal.epoch,
+                    received_perf: queued_signal.received_perf,
+                });
                 return Promise.resolve(true);
             }
             // The queued tick arrived earlier, so the store's newTick value does
@@ -78,7 +82,11 @@ const watchScope = ({ store, stopScope, passScope, passFlag }) => {
 
             if (queued_pending) {
                 if (newState.scope === passScope && newState[passFlag]) {
-                    markExecutionTickProcessed(queued_pending.epoch, Date.now(), queued_pending.received_at);
+                    markExecutionTickProcessed(queued_pending.epoch, Date.now(), queued_pending.received_at, {
+                        tick_id: queued_pending.tick_id,
+                        server_epoch: queued_pending.epoch,
+                        received_perf: queued_pending.received_perf,
+                    });
                     unsubscribe();
                     resolve(true);
                 } else if (newState.scope === stopScope) {
@@ -291,7 +299,11 @@ export default class TradeEngine extends Balance(Purchase(Sell(OpenContract(Prop
                     if (getQueuedSignalCount() > 0 && !isPurchasePending()) {
                         const signal = takeQueuedSignal();
                         if (signal) {
-                            markExecutionTickProcessed(signal.epoch, Date.now(), signal.received_at);
+                            markExecutionTickProcessed(signal.epoch, Date.now(), signal.received_at, {
+                                tick_id: signal.tick_id,
+                                server_epoch: signal.epoch,
+                                received_perf: signal.received_perf,
+                            });
                             finish('tick');
                             return;
                         }

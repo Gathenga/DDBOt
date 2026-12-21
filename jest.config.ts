@@ -92,6 +92,7 @@ const config: Config = {
         '^@/stores/(.*)$': '<rootDir>/src/stores/$1',
         '^@/appearance/(.*)$': '<rootDir>/src/appearance/$1',
         '^@/pages/(.*)$': '<rootDir>/src/pages/$1',
+        '^@/astra/(.*)$': '<rootDir>/src/astra/$1',
     },
 
     // An array of regexp pattern strings, matched against all module paths before considered 'visible' to the module loader

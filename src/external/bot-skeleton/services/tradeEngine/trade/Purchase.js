@@ -6,6 +6,7 @@ import {
     markContractOpened,
     markEligibleSignal,
     markExecutionStage,
+    markSignalGenerated,
     recordConcurrencySkip,
     recordPurchaseFailed,
     setPurchasePending,
@@ -57,11 +58,13 @@ export default Engine =>
                 );
             }
 
+            markSignalGenerated();
             markEligibleSignal();
 
             const onSuccess = response => {
                 this.purchase_in_flight = null;
-                markExecutionStage('purchase_confirmed');
+                markExecutionStage('purchase_confirmed', { contract_id: response?.buy?.contract_id });
+                markContractOpened(response.buy.contract_id);
                 // Don't unnecessarily send a forget request for a purchased contract.
                 const { buy } = response;
 
@@ -220,6 +223,7 @@ export default Engine =>
                     `The stake is in ${stake_currency}, but the active Deriv account uses ${active_currency}. Stop the bot and switch the trading currency back.`
                 );
             }
+            markSignalGenerated();
             markEligibleSignal();
             if (this.super_open_contracts.size >= getMaxOpenContracts()) {
                 // The signal was eligible, but the configured concurrency limit
@@ -315,7 +319,6 @@ export default Engine =>
         }
 
         handleSuperPurchaseSuccess(response, contract_type) {
-            markExecutionStage('purchase_confirmed');
             const { buy } = response;
             const now_at = Date.now();
             this.super_open_contracts.set(String(buy.contract_id), {
@@ -324,6 +327,7 @@ export default Engine =>
                 buy,
                 contract: { ...buy, contract_id: buy.contract_id, status: 'open' },
             });
+            markExecutionStage('purchase_confirmed', { contract_id: buy.contract_id });
             markContractOpened(buy.contract_id);
             this.super_purchase_confirmed = true;
 

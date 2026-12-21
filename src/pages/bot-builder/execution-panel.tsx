@@ -66,6 +66,8 @@ const ExecutionPanel = observer(() => {
         timing,
         history,
         stats: exec_stats,
+        metrics,
+        log,
         max_open_contracts,
         setMaxOpenContracts,
     } = useExecutionTiming();
@@ -314,7 +316,85 @@ const ExecutionPanel = observer(() => {
                                 <span>Between purchase confirmations</span>
                                 <strong>{formatMs(timing?.purchase_interval_ms)}</strong>
                             </div>
+                            <div>
+                                <span>Tick to signal</span>
+                                <strong>{formatMs(timing?.tick_to_signal_ms)}</strong>
+                            </div>
+                            <div>
+                                <span>Proposal response</span>
+                                <strong>{formatMs(timing?.proposal_response_ms)}</strong>
+                            </div>
+                            <div>
+                                <span>Buy acknowledgement</span>
+                                <strong>{formatMs(timing?.buy_ack_ms)}</strong>
+                            </div>
+                            <div>
+                                <span>Contract opened</span>
+                                <strong>
+                                    {timing?.contract_opened_at
+                                        ? new Date(timing.contract_opened_at).toLocaleTimeString()
+                                        : '—'}
+                                </strong>
+                            </div>
+                            <div>
+                                <span>Contract settled</span>
+                                <strong>
+                                    {timing?.contract_settled_at
+                                        ? new Date(timing.contract_settled_at).toLocaleTimeString()
+                                        : '—'}
+                                </strong>
+                            </div>
                         </div>
+                        <p className='exec-panel__timing-average' data-testid='dt_execution_latency_summary'>
+                            Tick to purchase — avg {formatMs(metrics.signal_to_purchase.average_ms)} · median{' '}
+                            {formatMs(metrics.signal_to_purchase.median_ms)} · p95{' '}
+                            {formatMs(metrics.signal_to_purchase.p95_ms)} · tick to signal avg{' '}
+                            {formatMs(metrics.tick_to_signal.average_ms)} · quote avg{' '}
+                            {formatMs(metrics.proposal_response.average_ms)} · buy ack avg{' '}
+                            {formatMs(metrics.buy_acknowledgement.average_ms)} · open to settle avg{' '}
+                            {formatMs(metrics.contract_open_to_settle.average_ms)}
+                        </p>
+                        <p className='exec-panel__timing-average' data-testid='dt_execution_quality_counters'>
+                            Rejected purchases {metrics.rejected_purchases} (
+                            {(metrics.purchase_rejection_rate * 100).toFixed(1)}%) · missed signals{' '}
+                            {metrics.missed_signals} ({(metrics.missed_signal_rate * 100).toFixed(1)}%) · skipped
+                            eligible ticks {metrics.skipped_eligible_ticks} · duplicate requests blocked{' '}
+                            {metrics.duplicate_requests_blocked} · prepared quotes reused {metrics.proposals_reused} ·
+                            WebSocket reconnects {metrics.reconnects}
+                        </p>
+                        {log.length > 0 && (
+                            <div className='exec-panel__log' data-testid='dt_execution_log'>
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Mode</th>
+                                            <th>Tick</th>
+                                            <th>Tick → signal</th>
+                                            <th>Quote</th>
+                                            <th>Buy ack</th>
+                                            <th>Tick → buy</th>
+                                            <th>Outcome</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {log.slice(0, 8).map(item => (
+                                            <tr key={item.id}>
+                                                <td>{String(item.mode).toUpperCase()}</td>
+                                                <td>{item.tick_id ?? '—'}</td>
+                                                <td>{formatMs(item.tick_to_signal_ms)}</td>
+                                                <td>{formatMs(item.proposal_response_ms)}</td>
+                                                <td>{formatMs(item.buy_ack_ms)}</td>
+                                                <td>{formatMs(item.signal_to_purchase_ms ?? item.total_latency_ms)}</td>
+                                                <td>
+                                                    {item.outcome}
+                                                    {item.reject_reason ? ` · ${item.reject_reason}` : ''}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
                         <div className='exec-panel__concurrency'>
                             <label htmlFor='dt_max_open_contracts'>
                                 <span>Max open contracts (SUPER)</span>

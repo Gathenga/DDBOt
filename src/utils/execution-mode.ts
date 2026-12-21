@@ -1,7 +1,7 @@
 import React from 'react';
 
 /**
- * Three real bot execution modes.
+ * Three real bot execution modes and the shared execution telemetry store.
  *
  * - SLOW: normal execution. Every unique tick is passed to the strategy, with
  *   the normal retry waits.
@@ -11,7 +11,9 @@ import React from 'react';
  *   or sent twice.
  *
  * No mode skips currency, stake, balance, risk, contract or confirmation checks.
- * The timing helpers are display-only measurements and never change a trade.
+ *
+ * Timing uses Date.now() for wall-clock timestamps (kept for the old fields)
+ * and performance.now() for local elapsed-time measurements.
  */
 export type TExecutionMode = 'slow' | 'fast' | 'super';
 
@@ -24,27 +26,54 @@ export const MAX_CONCURRENCY_EVENT = 'davies:max-open-contracts';
 export const DEFAULT_MAX_OPEN_CONTRACTS = 3;
 export const MAX_OPEN_CONTRACTS_LIMIT = 10;
 export const MAX_SUPER_QUEUE = 50;
+export const EXECUTION_LOG_LIMIT = 100;
+
+export type TExecutionOutcome = 'pending' | 'confirmed' | 'settled' | 'rejected' | 'failed';
 
 export type TExecutionTiming = {
     id: string;
-    mode: TExecutionMode;
+    request_id: string | null;
+    tick_id: string | null;
+    contract_id: number | null;
+    proposal_id: string | null;
+    mode: TExecutionMode | string;
     tick_received_at: number | null;
+    tick_received_perf: number | null;
+    tick_server_epoch: number | null;
     tick_processed_at: number | null;
     signal_detected_at: number | null;
+    signal_generated_at: number | null;
+    signal_generated_perf: number | null;
     proposal_requested_at: number | null;
+    proposal_requested_perf: number | null;
     proposal_received_at: number | null;
+    proposal_received_perf: number | null;
     purchase_requested_at: number | null;
+    purchase_requested_perf: number | null;
     purchase_confirmed_at: number | null;
+    purchase_confirmed_perf: number | null;
+    contract_opened_at: number | null;
+    contract_settled_at: number | null;
     settlement_at: number | null;
     purchase_interval_ms: number | null;
     total_latency_ms: number | null;
+    tick_to_signal_ms: number | null;
+    proposal_response_ms: number | null;
+    buy_ack_ms: number | null;
+    signal_to_purchase_ms: number | null;
+    opened_to_settled_ms: number | null;
     queued: boolean;
+    proposal_reused: boolean;
+    outcome: TExecutionOutcome;
+    reject_reason: string | null;
 };
 
 export type TExecutionTimingHistory = {
-    mode: TExecutionMode;
+    mode: TExecutionMode | string;
     samples: number;
     average_latency_ms: number | null;
+    median_latency_ms: number | null;
+    p95_latency_ms: number | null;
     last_latency_ms: number | null;
 };
 
@@ -53,8 +82,14 @@ export type TExecutionStats = {
     signals_evaluated: number;
     signals_skipped: number;
     eligible_signals: number;
+    eligible_skipped: number;
+    missed_signals: number;
+    rejected_purchases: number;
+    duplicate_requests: number;
+    reconnects: number;
     proposals_requested: number;
     proposals_received: number;
+    proposals_reused: number;
     purchases_requested: number;
     purchases_confirmed: number;
     purchases_failed: number;
@@ -72,7 +107,34 @@ export type TExecutionStats = {
     active: boolean;
 };
 
-type TSignal = { epoch: number; received_at: number };
+export type TLatencySummary = {
+    samples: number;
+    average_ms: number | null;
+    median_ms: number | null;
+    p95_ms: number | null;
+};
+
+export type TExecutionMetrics = {
+    confirmed_purchases: number;
+    rejected_purchases: number;
+    failed_purchases: number;
+    purchase_rejection_rate: number;
+    missed_signals: number;
+    missed_signal_rate: number;
+    skipped_eligible_ticks: number;
+    duplicate_requests_blocked: number;
+    reconnects: number;
+    proposals_reused: number;
+    proposals_requested: number;
+    proposals_received: number;
+    tick_to_signal: TLatencySummary;
+    proposal_response: TLatencySummary;
+    buy_acknowledgement: TLatencySummary;
+    signal_to_purchase: TLatencySummary;
+    contract_open_to_settle: TLatencySummary;
+};
+
+type TSignal = { epoch: number; received_at: number; received_perf?: number; tick_id?: string };
 
 export type TTickDecision = {
     unique: boolean;
@@ -83,7 +145,14 @@ export type TTickDecision = {
 
 const readWindow = (): (Window & typeof globalThis) | null => (typeof window !== 'undefined' ? window : null);
 const now = (): number => Date.now();
-const makeId = (): string => `${now()}-${Math.random().toString(36).slice(2, 8)}`;
+export const perfNow = (): number =>
+    typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : now();
+let id_counter = 0;
+const makeId = (prefix = 'trade'): string => {
+    id_counter += 1;
+    return `${prefix}-${now()}-${id_counter}-${Math.random().toString(36).slice(2, 7)}`;
+};
+export const makeExecutionId = (prefix = 'trade'): string => makeId(prefix);
 
 export const isExecutionMode = (value: unknown): value is TExecutionMode =>
     value === 'fast' || value === 'slow' || value === 'super';
@@ -102,8 +171,14 @@ const freshStats = (): TExecutionStats => ({
     signals_evaluated: 0,
     signals_skipped: 0,
     eligible_signals: 0,
+    eligible_skipped: 0,
+    missed_signals: 0,
+    rejected_purchases: 0,
+    duplicate_requests: 0,
+    reconnects: 0,
     proposals_requested: 0,
     proposals_received: 0,
+    proposals_reused: 0,
     purchases_requested: 0,
     purchases_confirmed: 0,
     purchases_failed: 0,
@@ -122,7 +197,42 @@ const freshStats = (): TExecutionStats => ({
 });
 
 const freshHistory = (): TExecutionTimingHistory[] =>
-    EXECUTION_MODES.map(mode => ({ mode, samples: 0, average_latency_ms: null, last_latency_ms: null }));
+    EXECUTION_MODES.map(mode => ({
+        mode,
+        samples: 0,
+        average_latency_ms: null,
+        median_latency_ms: null,
+        p95_latency_ms: null,
+        last_latency_ms: null,
+    }));
+
+const emptyLatency = (): TLatencySummary => ({ samples: 0, average_ms: null, median_ms: null, p95_ms: null });
+
+export const percentile = (values: number[], p: number): number | null => {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a, b) => a - b);
+    const clamped = Math.max(0, Math.min(1, p));
+    const index = clamped * (sorted.length - 1);
+    const lower = Math.floor(index);
+    const upper = Math.ceil(index);
+    if (lower === upper) return sorted[lower];
+    const weight = index - lower;
+    return sorted[lower] * (1 - weight) + sorted[upper] * weight;
+};
+
+export const summariseLatency = (values: number[]): TLatencySummary => {
+    const valid = values.filter(value => Number.isFinite(value));
+    if (!valid.length) return emptyLatency();
+    const sum = valid.reduce((total, value) => total + value, 0);
+    const median = percentile(valid, 0.5);
+    const p95 = percentile(valid, 0.95);
+    return {
+        samples: valid.length,
+        average_ms: Math.round((sum / valid.length) * 100) / 100,
+        median_ms: median === null ? null : Math.round(median * 100) / 100,
+        p95_ms: p95 === null ? null : Math.round(p95 * 100) / 100,
+    };
+};
 
 let current: TExecutionTiming | null = null;
 let history: TExecutionTimingHistory[] = freshHistory();
@@ -137,6 +247,8 @@ let last_confirmation_at: number | null = null;
 let interval_count = 0;
 let interval_total = 0;
 let open_contract_ids = new Set<string>();
+let log: TExecutionTiming[] = [];
+const latency_samples: Record<string, number[]> = { slow: [], fast: [], super: [] };
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -148,6 +260,78 @@ const emit = (timing: TExecutionTiming | null) => {
     if (timing) {
         readWindow()?.dispatchEvent(new CustomEvent(EXECUTION_TIMING_EVENT, { detail: timing }));
     }
+};
+
+const cloneTiming = (timing: TExecutionTiming): TExecutionTiming => ({ ...timing });
+
+/** Keep the log entry in sync with the current trade without duplicates. */
+const syncLog = (entry: TExecutionTiming | null) => {
+    if (!entry) return;
+    const index = log.findIndex(item => item.id === entry.id);
+    const snapshot = cloneTiming(entry);
+    if (index === -1) {
+        log = [snapshot, ...log].slice(0, EXECUTION_LOG_LIMIT);
+    } else {
+        const next = [...log];
+        next[index] = snapshot;
+        log = next;
+    }
+};
+
+const computeDerived = (entry: TExecutionTiming): TExecutionTiming => {
+    const next = { ...entry };
+    const tick_wall = next.tick_received_at;
+    const tick_perf = next.tick_received_perf;
+    if (next.signal_generated_at !== null && tick_wall !== null) {
+        next.tick_to_signal_ms = Math.max(0, next.signal_generated_at - tick_wall);
+    } else if (next.signal_generated_perf !== null && tick_perf !== null) {
+        next.tick_to_signal_ms = Math.max(0, next.signal_generated_perf - tick_perf);
+    }
+    if (next.proposal_received_at !== null && next.proposal_requested_at !== null) {
+        next.proposal_response_ms = Math.max(0, next.proposal_received_at - next.proposal_requested_at);
+    } else if (next.proposal_received_perf !== null && next.proposal_requested_perf !== null) {
+        next.proposal_response_ms = Math.max(0, next.proposal_received_perf - next.proposal_requested_perf);
+    }
+    if (next.purchase_confirmed_at !== null && next.purchase_requested_at !== null) {
+        next.buy_ack_ms = Math.max(0, next.purchase_confirmed_at - next.purchase_requested_at);
+    } else if (next.purchase_confirmed_perf !== null && next.purchase_requested_perf !== null) {
+        next.buy_ack_ms = Math.max(0, next.purchase_confirmed_perf - next.purchase_requested_perf);
+    }
+    if (next.purchase_confirmed_at !== null && tick_wall !== null) {
+        next.signal_to_purchase_ms = Math.max(0, next.purchase_confirmed_at - tick_wall);
+    } else if (next.purchase_confirmed_perf !== null && tick_perf !== null) {
+        next.signal_to_purchase_ms = Math.max(0, next.purchase_confirmed_perf - tick_perf);
+    }
+    if (next.contract_settled_at !== null && next.contract_opened_at !== null) {
+        next.opened_to_settled_ms = Math.max(0, next.contract_settled_at - next.contract_opened_at);
+    }
+    if (next.total_latency_ms === null && next.signal_to_purchase_ms !== null) {
+        next.total_latency_ms = Math.round(next.signal_to_purchase_ms);
+    }
+    return next;
+};
+
+const pushLatencySample = (mode: string, value: number | null) => {
+    if (value === null || !Number.isFinite(value)) return;
+    const bucket = latency_samples[mode] ?? (latency_samples[mode] = []);
+    bucket.push(value);
+    if (bucket.length > 500) bucket.shift();
+};
+
+const refreshHistoryForMode = (mode: string) => {
+    const bucket = latency_samples[mode] ?? [];
+    if (!bucket.length) return;
+    const summary = summariseLatency(bucket);
+    const existing = history.find(item => item.mode === mode);
+    const next: TExecutionTimingHistory = {
+        mode,
+        samples: summary.samples,
+        average_latency_ms: summary.average_ms === null ? null : Math.round(summary.average_ms),
+        median_latency_ms: summary.median_ms === null ? null : Math.round(summary.median_ms),
+        p95_latency_ms: summary.p95_ms === null ? null : Math.round(summary.p95_ms),
+        last_latency_ms: bucket[bucket.length - 1],
+    };
+    history = existing ? history.map(item => (item.mode === mode ? next : item)) : [...history, next];
 };
 
 /**
@@ -184,9 +368,7 @@ export const clampMaxOpenContracts = (value: unknown): number => {
 export const getMaxOpenContracts = (): number => {
     try {
         const stored = readWindow()?.localStorage.getItem(MAX_CONCURRENCY_KEY);
-        return stored === null || stored === undefined
-            ? DEFAULT_MAX_OPEN_CONTRACTS
-            : clampMaxOpenContracts(stored);
+        return stored === null || stored === undefined ? DEFAULT_MAX_OPEN_CONTRACTS : clampMaxOpenContracts(stored);
     } catch {
         return DEFAULT_MAX_OPEN_CONTRACTS;
     }
@@ -204,9 +386,15 @@ export const setMaxOpenContracts = (value: number): number => {
     return next;
 };
 
-/** Reset execution state when a bot run starts. */
-export const beginExecutionSession = (): void => {
-    session_active = true;
+const resetSessionTelemetry = () => {
+    log = [];
+    latency_samples.slow = [];
+    latency_samples.fast = [];
+    latency_samples.super = [];
+    Object.keys(latency_samples).forEach(key => {
+        if (key !== 'slow' && key !== 'fast' && key !== 'super') delete latency_samples[key];
+    });
+    history = freshHistory();
     purchase_pending = false;
     seen_epoch = null;
     fast_tick_index = 0;
@@ -216,6 +404,12 @@ export const beginExecutionSession = (): void => {
     interval_count = 0;
     interval_total = 0;
     open_contract_ids = new Set<string>();
+};
+
+/** Reset execution state when a bot run starts. */
+export const beginExecutionSession = (): void => {
+    session_active = true;
+    resetSessionTelemetry();
     stats = { ...freshStats(), active: true };
     notify();
 };
@@ -267,7 +461,7 @@ export const processIncomingTick = (epoch: number, received_at = now()): TTickDe
 
     if (mode === 'super' && purchase_pending) {
         if (queue.length < MAX_SUPER_QUEUE) {
-            queue.push({ epoch, received_at });
+            queue.push({ epoch, received_at, received_perf: perfNow(), tick_id: `tick-${epoch}` });
             stats.queued_signals += 1;
             notify();
             return { unique: true, accepted: false, queued: true, skipped: false };
@@ -277,7 +471,7 @@ export const processIncomingTick = (epoch: number, received_at = now()): TTickDe
         return { unique: true, accepted: false, queued: false, skipped: true };
     }
 
-    last_received = { epoch, received_at };
+    last_received = { epoch, received_at, received_perf: perfNow(), tick_id: `tick-${epoch}` };
     notify();
     return { unique: true, accepted: true, queued: false, skipped: false };
 };
@@ -294,6 +488,12 @@ export const takeQueuedSignal = (): TSignal | null => {
 export const getQueuedSignalCount = (): number => queue.length;
 export const getLastAcceptedSignal = (): TSignal | null => last_received;
 
+/** Count one unique live tick received from the WebSocket. */
+export const recordTickReceived = (): void => {
+    stats.signals_received += 1;
+    notify();
+};
+
 /** Count a signal that reached the configured purchase condition. */
 export const markEligibleSignal = (): void => {
     stats.eligible_signals += 1;
@@ -307,12 +507,61 @@ export const recordPurchaseFailed = (): void => {
 
 export const recordConcurrencySkip = (): void => {
     stats.concurrency_skipped += 1;
+    stats.eligible_skipped += 1;
+    stats.missed_signals += 1;
+    notify();
+};
+
+/** Count an eligible tick that could not become a purchase. */
+export const recordMissedSignal = (): void => {
+    stats.missed_signals += 1;
+    notify();
+};
+
+/** Count an eligible tick skipped by the mode itself (for example FAST). */
+export const recordSkippedEligibleTick = (): void => {
+    stats.eligible_skipped += 1;
+    stats.signals_skipped += 1;
+    notify();
+};
+
+/** Count a duplicate request that was blocked before reaching Deriv. */
+export const recordDuplicateRequest = (): void => {
+    stats.duplicate_requests += 1;
+    notify();
+};
+
+/** Count a WebSocket reconnect that affected the live feed. */
+export const recordReconnect = (): void => {
+    stats.reconnects += 1;
+    notify();
+};
+
+/** Count a purchase request that Deriv or the engine rejected. */
+export const recordRejectedPurchase = (): void => {
+    stats.rejected_purchases += 1;
+    notify();
+};
+
+/** Count a prepared (streaming) proposal that was reused for a buy. */
+export const recordProposalReused = (): void => {
+    stats.proposals_reused += 1;
     notify();
 };
 
 export const markContractOpened = (contract_id: string | number): void => {
     open_contract_ids.add(String(contract_id));
     stats.open_contracts = open_contract_ids.size;
+    const opened_at = now();
+    if (current) {
+        current = computeDerived({ ...current, contract_id: Number(contract_id), contract_opened_at: opened_at });
+        emit(current);
+        syncLog(current);
+    }
+    const id_text = String(contract_id);
+    log = log.map(item =>
+        String(item.contract_id) === id_text ? computeDerived({ ...item, contract_opened_at: item.contract_opened_at ?? opened_at }) : item
+    );
     notify();
 };
 
@@ -322,15 +571,28 @@ export const markContractSettled = (contract_id: string | number, at = now()): v
     if (existed) {
         stats.settlements += 1;
         stats.last_settlement_at = at;
-        if (current) {
-            current = { ...current, settlement_at: at };
+        if (current && String(current.contract_id) === String(contract_id)) {
+            current = computeDerived({ ...current, settlement_at: at, contract_settled_at: at });
             emit(current);
+            syncLog(current);
         }
+        const id_text = String(contract_id);
+        log = log.map(item =>
+            String(item.contract_id) === id_text
+                ? computeDerived({
+                      ...item,
+                      settlement_at: at,
+                      contract_settled_at: item.contract_settled_at ?? at,
+                      outcome: 'settled',
+                  })
+                : item
+        );
     }
     notify();
 };
 
 export const getOpenContractCount = (): number => open_contract_ids.size;
+
 export const getExecutionStats = (): TExecutionStats => ({
     ...stats,
     purchase_pending,
@@ -353,81 +615,216 @@ export const subscribeExecutionTiming = (listener: () => void): (() => void) => 
     return () => listeners.delete(listener);
 };
 
+export const getExecutionMetrics = (): TExecutionMetrics => {
+    const confirmed = log.filter(item => item.purchase_confirmed_at !== null);
+    const rejected = log.filter(item => item.outcome === 'rejected');
+    const rejected_count = Math.max(rejected.length, stats.rejected_purchases);
+    const attempted = confirmed.length + rejected_count;
+    const collect = (pick: (item: TExecutionTiming) => number | null) =>
+        summariseLatency(log.map(pick).filter((value): value is number => value !== null && Number.isFinite(value)));
+    const tick_to_signal = collect(item => item.tick_to_signal_ms);
+    const proposal_response = collect(item => item.proposal_response_ms);
+    const buy_acknowledgement = collect(item => item.buy_ack_ms);
+    const signal_to_purchase = collect(item => item.signal_to_purchase_ms ?? item.total_latency_ms);
+    const contract_open_to_settle = collect(item => item.opened_to_settled_ms);
+    const eligible = stats.eligible_signals;
+    return {
+        confirmed_purchases: confirmed.length,
+        rejected_purchases: rejected_count,
+        failed_purchases: stats.purchases_failed,
+        purchase_rejection_rate: attempted > 0 ? rejected_count / attempted : 0,
+        missed_signals: stats.missed_signals,
+        missed_signal_rate: eligible > 0 ? Math.min(1, stats.missed_signals / eligible) : 0,
+        skipped_eligible_ticks: stats.eligible_skipped,
+        duplicate_requests_blocked: stats.duplicate_requests,
+        reconnects: stats.reconnects,
+        proposals_reused: stats.proposals_reused,
+        proposals_requested: stats.proposals_requested,
+        proposals_received: stats.proposals_received,
+        tick_to_signal,
+        proposal_response,
+        buy_acknowledgement,
+        signal_to_purchase,
+        contract_open_to_settle,
+    };
+};
+
+export const getExecutionLog = (): TExecutionTiming[] => log.map(cloneTiming);
+
 export const getExecutionTimingSnapshot = (): {
     current: TExecutionTiming | null;
     history: TExecutionTimingHistory[];
     stats: TExecutionStats;
+    metrics: TExecutionMetrics;
+    log: TExecutionTiming[];
     max_open_contracts: number;
 } => ({
     current,
     history,
     stats: { ...stats, purchase_pending, queue_length: queue.length, active: session_active },
+    metrics: getExecutionMetrics(),
+    log: getExecutionLog(),
     max_open_contracts: getMaxOpenContracts(),
 });
 
 export const resetExecutionTiming = (): void => {
     current = null;
+    log = [];
+    history = freshHistory();
+    latency_samples.slow = [];
+    latency_samples.fast = [];
+    latency_samples.super = [];
     emit(null);
     notify();
 };
 
-export const beginExecutionTiming = (): TExecutionTiming => {
+export const beginExecutionTiming = (mode?: TExecutionMode | string): TExecutionTiming => {
+    const next_mode = isExecutionMode(mode) ? mode : getExecutionMode();
     current = {
-        id: makeId(),
-        mode: getExecutionMode(),
+        id: makeId('exec'),
+        request_id: null,
+        tick_id: null,
+        contract_id: null,
+        proposal_id: null,
+        mode: next_mode,
         tick_received_at: null,
+        tick_received_perf: null,
+        tick_server_epoch: null,
         tick_processed_at: null,
         signal_detected_at: null,
+        signal_generated_at: null,
+        signal_generated_perf: null,
         proposal_requested_at: null,
+        proposal_requested_perf: null,
         proposal_received_at: null,
+        proposal_received_perf: null,
         purchase_requested_at: null,
+        purchase_requested_perf: null,
         purchase_confirmed_at: null,
+        purchase_confirmed_perf: null,
+        contract_opened_at: null,
+        contract_settled_at: null,
         settlement_at: null,
         purchase_interval_ms: null,
         total_latency_ms: null,
+        tick_to_signal_ms: null,
+        proposal_response_ms: null,
+        buy_ack_ms: null,
+        signal_to_purchase_ms: null,
+        opened_to_settled_ms: null,
         queued: false,
+        proposal_reused: false,
+        outcome: 'pending',
+        reject_reason: null,
     };
     emit(current);
     notify();
     return current;
 };
 
+export const getCurrentExecutionTiming = (): TExecutionTiming | null => current;
+
+export type TExecutionTickMeta = {
+    tick_id?: string;
+    server_epoch?: number | null;
+    received_perf?: number | null;
+};
+
 /** Record the real tick event that triggered the decision. */
 export const markExecutionTickProcessed = (
     epoch: number | null,
     processed_at = now(),
-    queued_received_at?: number
+    queued_received_at?: number,
+    meta?: TExecutionTickMeta
 ): TExecutionTiming | null => {
     if (!current) return null;
     const received = last_received && (epoch === null || last_received.epoch === epoch) ? last_received : null;
     const received_at = queued_received_at ?? received?.received_at ?? processed_at;
+    const processed_perf = perfNow();
     current.tick_received_at = received_at;
+    current.tick_received_perf = meta?.received_perf ?? received?.received_perf ?? received_at;
+    current.tick_server_epoch = meta?.server_epoch ?? (Number.isFinite(epoch ?? NaN) ? epoch : null);
+    current.tick_id = meta?.tick_id ?? (Number.isFinite(epoch ?? NaN) ? `tick-${epoch}` : null);
     current.tick_processed_at = processed_at;
     current.signal_detected_at = received_at;
     current.queued = queued_received_at !== undefined;
     stats.signals_evaluated += 1;
-    current = { ...current };
+    current = computeDerived({ ...current });
+    emit(current);
+    notify();
+    void processed_perf;
+    return current;
+};
+
+/** Mark the moment the strategy produced the entry signal. */
+export const markSignalGenerated = (at = now(), perf = perfNow()): TExecutionTiming | null => {
+    if (!current) return null;
+    if (current.signal_generated_at === null) {
+        current.signal_generated_at = at;
+        current.signal_generated_perf = perf;
+    }
+    current = computeDerived({ ...current });
     emit(current);
     notify();
     return current;
 };
 
-export type TExecutionStage = 'proposal_requested' | 'proposal_received' | 'purchase_requested' | 'purchase_confirmed';
+export const setExecutionTickMeta = (meta: {
+    tick_id?: string | null;
+    server_epoch?: number | null;
+    received_perf?: number | null;
+}): void => {
+    if (!current) return;
+    if (meta.tick_id !== undefined) current.tick_id = meta.tick_id;
+    if (meta.server_epoch !== undefined) current.tick_server_epoch = meta.server_epoch;
+    if (meta.received_perf !== undefined) current.tick_received_perf = meta.received_perf;
+};
 
-export const markExecutionStage = (stage: TExecutionStage): TExecutionTiming | null => {
+export const setExecutionRequestId = (request_id: string): void => {
+    if (!current) return;
+    current.request_id = request_id;
+};
+
+export type TExecutionStage =
+    | 'proposal_requested'
+    | 'proposal_received'
+    | 'purchase_requested'
+    | 'purchase_confirmed';
+
+export type TExecutionStageMeta = {
+    proposal_id?: string;
+    proposal_reused?: boolean;
+    contract_id?: number;
+    request_id?: string;
+};
+
+export const markExecutionStage = (stage: TExecutionStage, meta?: TExecutionStageMeta): TExecutionTiming | null => {
     if (!current) return null;
     const at = now();
+    const perf = perfNow();
     const key = `${stage}_at` as const;
+    const perf_key = `${stage}_perf` as const;
     // Keep the first timestamp of a stage so a retry does not hide the real wait.
     if (current[key] === null) {
         current[key] = at;
+        current[perf_key] = perf;
         if (stage === 'proposal_requested') stats.proposals_requested += 1;
         else if (stage === 'proposal_received') stats.proposals_received += 1;
         else if (stage === 'purchase_requested') stats.purchases_requested += 1;
         else if (stage === 'purchase_confirmed') stats.purchases_confirmed += 1;
+    } else if (stage === 'proposal_requested' && meta?.proposal_reused) {
+        // A reused prepared proposal was received before this tick. Record
+        // the request as immediate for this trade.
+        current[key] = at;
+        current[perf_key] = perf;
     }
+    if (meta?.proposal_id) current.proposal_id = meta.proposal_id;
+    if (meta?.proposal_reused) current.proposal_reused = true;
+    if (meta?.request_id) current.request_id = meta.request_id;
     if (stage === 'purchase_confirmed') {
+        if (meta?.contract_id !== undefined) current.contract_id = meta.contract_id;
         current.purchase_confirmed_at = at;
+        current.purchase_confirmed_perf = perf;
         if (last_confirmation_at !== null) {
             const interval = Math.max(0, at - last_confirmation_at);
             current.purchase_interval_ms = interval;
@@ -438,23 +835,45 @@ export const markExecutionStage = (stage: TExecutionStage): TExecutionTiming | n
         last_confirmation_at = at;
         stats.last_confirmation_at = at;
         const start = current.tick_received_at ?? current.signal_detected_at;
-        current.total_latency_ms = start ? Math.max(0, at - start) : null;
-        const entry = history.find(item => item.mode === current?.mode);
-        if (entry && current.total_latency_ms !== null) {
-            const total = (entry.average_latency_ms ?? 0) * entry.samples + current.total_latency_ms;
-            entry.samples += 1;
-            entry.average_latency_ms = Math.round(total / entry.samples);
-            entry.last_latency_ms = current.total_latency_ms;
-            history = history.map(item => (item.mode === entry.mode ? { ...entry } : item));
+        if (start) current.total_latency_ms = Math.max(0, at - start);
+        if (meta?.contract_id !== undefined) {
+            open_contract_ids.add(String(meta.contract_id));
+            stats.open_contracts = open_contract_ids.size;
         }
+        current.outcome = 'settled' === current.outcome ? 'settled' : 'confirmed';
+        current = computeDerived({ ...current });
+        pushLatencySample(
+            String(current.mode),
+            current.signal_to_purchase_ms ?? current.total_latency_ms ?? null
+        );
+        refreshHistoryForMode(String(current.mode));
+        syncLog(current);
+    } else {
+        current = computeDerived({ ...current });
     }
-    current = { ...current };
     emit(current);
     notify();
     return current;
 };
 
-/** React hook for the execution panel. */
+/** Mark the current purchase as rejected and keep it in the diagnostic log. */
+export const markExecutionRejected = (reason: string): TExecutionTiming | null => {
+    if (!current) return null;
+    current = computeDerived({
+        ...current,
+        outcome: 'rejected',
+        reject_reason: reason,
+        purchase_confirmed_at: null,
+        purchase_confirmed_perf: null,
+    });
+    stats.rejected_purchases += 1;
+    syncLog(current);
+    emit(current);
+    notify();
+    return current;
+};
+
+/** React hook for the execution panel and the scanner diagnostic panel. */
 export const useExecutionTiming = () => {
     const [snapshot, setSnapshot] = React.useState(getExecutionTimingSnapshot);
     const [mode, setMode] = React.useState<TExecutionMode>(getExecutionMode);
@@ -487,6 +906,8 @@ export const useExecutionTiming = () => {
         timing: snapshot.current,
         history: snapshot.history,
         stats: snapshot.stats,
+        metrics: snapshot.metrics,
+        log: snapshot.log,
         max_open_contracts: snapshot.max_open_contracts,
         setMaxOpenContracts,
     };

@@ -25,6 +25,7 @@ const Layout = lazy(() => import('../components/layout'));
 const AppRoot = lazy(() => import('./app-root'));
 const FreeBots = lazy(() => import('../pages/free-bots'));
 const AnalysisTool = lazy(() => import('../pages/analysis-centre'));
+const AstraTradingCentre = lazy(() => import('../pages/astra'));
 const Chats = lazy(() => import('../pages/chats'));
 
 const { TRANSLATIONS_CDN_URL, R2_PROJECT_NAME, CROWDIN_BRANCH_NAME } = process.env;
@@ -67,6 +68,7 @@ const router = createBrowserRouter(
             <Route path='callback' element={<CallbackPage />} />
             <Route path='free-bots' element={<FreeBots />} />
             <Route path='analysis-tool' element={<AnalysisTool />} />
+            <Route path='astra' element={<AstraTradingCentre />} />
             <Route path='chats' element={<Chats />} />
         </Route>
     )

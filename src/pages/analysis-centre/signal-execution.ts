@@ -1,6 +1,7 @@
 import { api_base } from '@/external/bot-skeleton';
 import { applyContractUpdate, getJournalScope } from '@/pages/trading-journal/journal-store';
 import { fetchTicks } from './analysis-api';
+import { waitForContractUpdate } from './contract-monitor';
 import { revalidateSignal, type TSignal } from './signal-engine';
 
 export type TExecutionSpeedMode = 'fast' | 'balanced' | 'conservative';
@@ -190,57 +191,33 @@ export const fetchLiveBalance = async (): Promise<number | null> => {
 };
 
 /**
- * Poll Deriv for the real contract settlement. Only a sold contract returns a
- * result. A timeout is reported as unknown, never as a win or loss.
+ * Wait for the real Deriv contract settlement through the shared WebSocket
+ * subscription. Deriv pushes the sold event; there is no polling loop. Only a
+ * sold contract returns a result. A timeout is reported as unknown, never as
+ * a win or loss.
  */
 export const waitForContractSettlement = async (
     contract_id: number,
     account: string,
     timeout_ms = 180000
 ): Promise<{ ok: true; settlement: TSettledContract } | { ok: false; error: string }> => {
-    const api = api_base.api;
-    if (!api) return { ok: false, error: 'Deriv is not connected. The contract status cannot be checked.' };
-    const started = Date.now();
-    let last_status = 'open';
-
-    while (Date.now() - started < timeout_ms) {
-        try {
-            const response = (await api.send({ proposal_open_contract: 1, contract_id })) as {
-                proposal_open_contract?: Record<string, unknown>;
-                error?: { message?: string };
-            };
-            if (response?.error) {
-                return { ok: false, error: response.error.message || 'Deriv did not return the contract status.' };
-            }
-            const raw = response?.proposal_open_contract;
-            if (!raw) return { ok: false, error: 'Deriv did not return the contract status.' };
-            last_status = typeof raw.status === 'string' ? raw.status : last_status;
-            const is_sold = raw.is_sold === true || raw.is_sold === 1 || ['won', 'lost', 'sold'].includes(last_status);
-            if (is_sold) {
-                const status = typeof raw.status === 'string' ? raw.status : last_status;
-                const outcome = status === 'won' ? 'won' : status === 'lost' ? 'lost' : 'unknown';
-                const profit = readNumber(raw.profit);
-                const settlement: TSettledContract = {
-                    contract_id,
-                    status,
-                    outcome,
-                    profit,
-                    payout: readNumber(raw.payout),
-                    buy_price: readNumber(raw.buy_price),
-                    entry_spot: readNumber(raw.entry_spot),
-                    exit_tick: readNumber(raw.exit_tick),
-                };
-                applyContractUpdate(getJournalScope(account), raw);
-                return { ok: true, settlement };
-            }
-        } catch {
-            // A temporary request failure is retried until the timeout.
-        }
-        await new Promise(resolve => setTimeout(resolve, 1000));
+    if (!api_base.api) {
+        return { ok: false, error: 'Deriv is not connected. The contract status cannot be checked.' };
     }
-
-    return {
-        ok: false,
-        error: `The contract did not settle within the wait time. Its last status was ${last_status}. Check the contract in Deriv.`,
+    const result = await waitForContractUpdate(contract_id, timeout_ms);
+    if (!result.ok) return { ok: false, error: result.error };
+    const update = result.settled;
+    const outcome = update.status === 'won' ? 'won' : update.status === 'lost' ? 'lost' : 'unknown';
+    const settlement: TSettledContract = {
+        contract_id,
+        status: update.status,
+        outcome,
+        profit: update.profit,
+        payout: update.payout,
+        buy_price: update.buy_price,
+        entry_spot: update.entry_tick,
+        exit_tick: update.exit_tick,
     };
+    applyContractUpdate(getJournalScope(account), update.raw);
+    return { ok: true, settlement };
 };

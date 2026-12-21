@@ -18,9 +18,26 @@ export type TApiFailureDetails = {
     error_code?: string;
     error_source?: 'api' | 'transport';
     retry_after_ms?: number;
+    request_id?: number;
 };
 
-export type TProposalResult = { ok: true; proposal: TProposal } | ({ ok: false; error: string } & TApiFailureDetails);
+export type TProposalResult =
+    | { ok: true; proposal: TProposal; request_id?: number }
+    | ({ ok: false; error: string } & TApiFailureDetails);
+
+export type TPurchaseResult =
+    | { ok: true; purchase: TPurchase; request_id?: number }
+    | ({ ok: false; error: string } & TApiFailureDetails);
+
+/** Monotonic request identifier so every quote and buy maps to one log row. */
+let request_sequence = 0;
+export const nextRequestId = (): number => {
+    request_sequence += 1;
+    return request_sequence;
+};
+
+/** Proposal ids already sent to Deriv. The same id is never bought twice. */
+const sent_buy_ids = new Set<string>();
 
 const readFailureDetails = (error: unknown, source: 'api' | 'transport'): TApiFailureDetails => {
     if (!error || typeof error !== 'object') return { error_source: source };
@@ -120,25 +137,35 @@ const getApi = () => api_base.api;
  */
 export const requestProposal = async (instrument: TInstrument, currency: string): Promise<TProposalResult> => {
     const api = getApi();
-    if (!api) return { ok: false, error: 'Deriv is not connected. No quote can be requested.' };
+    const request_id = nextRequestId();
+    if (!api) return { ok: false, error: 'Deriv is not connected. No quote can be requested.', request_id };
 
     try {
-        const response = (await api.send(buildProposalRequest(instrument, currency))) as {
+        const response = (await api.send({
+            ...buildProposalRequest(instrument, currency),
+            req_id: request_id,
+        })) as {
             proposal?: TRawProposal;
             error?: unknown;
         };
 
         if (response?.error) {
-            return { ok: false, error: formatApiError(response.error), ...readFailureDetails(response.error, 'api') };
+            return {
+                ok: false,
+                error: formatApiError(response.error),
+                ...readFailureDetails(response.error, 'api'),
+                request_id,
+            };
         }
 
         const proposal = response?.proposal;
         if (!proposal || proposal.id === undefined || proposal.ask_price === undefined) {
-            return { ok: false, error: 'Deriv did not return a proposal for these trade details.' };
+            return { ok: false, error: 'Deriv did not return a proposal for these trade details.', request_id };
         }
 
         return {
             ok: true,
+            request_id,
             proposal: {
                 id: String(proposal.id),
                 ask_price: Number(proposal.ask_price),
@@ -152,7 +179,12 @@ export const requestProposal = async (instrument: TInstrument, currency: string)
             },
         };
     } catch (error) {
-        return { ok: false, error: formatApiError(error), ...readFailureDetails(error, failureSource(error)) };
+        return {
+            ok: false,
+            error: formatApiError(error),
+            ...readFailureDetails(error, failureSource(error)),
+            request_id,
+        };
     }
 };
 
@@ -163,8 +195,6 @@ export type TPurchase = {
     payout: number;
     longcode?: string;
 };
-
-export type TPurchaseResult = { ok: true; purchase: TPurchase } | ({ ok: false; error: string } & TApiFailureDetails);
 
 export type TPurchaseContext = {
     account: string;
@@ -186,10 +216,25 @@ export const buyProposal = async (
     context?: TPurchaseContext
 ): Promise<TPurchaseResult> => {
     const api = getApi();
-    if (!api) return { ok: false, error: 'Deriv is not connected. The purchase was not sent.' };
+    const request_id = nextRequestId();
+    if (!api) return { ok: false, error: 'Deriv is not connected. The purchase was not sent.', request_id };
+    if (!proposal.id || sent_buy_ids.has(String(proposal.id))) {
+        return {
+            ok: false,
+            error: 'This proposal was already submitted for purchase. A fresh quote is needed.',
+            error_code: 'DuplicatePurchaseBlocked',
+            error_source: 'api',
+            request_id,
+        };
+    }
+    sent_buy_ids.add(String(proposal.id));
+    if (sent_buy_ids.size > 1000) {
+        const oldest = sent_buy_ids.values().next().value;
+        if (oldest !== undefined) sent_buy_ids.delete(oldest);
+    }
 
     try {
-        const response = (await api.send({ buy: proposal.id, price: proposal.ask_price })) as {
+        const response = (await api.send({ buy: proposal.id, price: proposal.ask_price, req_id: request_id })) as {
             buy?: {
                 contract_id?: unknown;
                 transaction_id?: unknown;
@@ -201,7 +246,12 @@ export const buyProposal = async (
         };
 
         if (response?.error) {
-            return { ok: false, error: formatApiError(response.error), ...readFailureDetails(response.error, 'api') };
+            return {
+                ok: false,
+                error: formatApiError(response.error),
+                ...readFailureDetails(response.error, 'api'),
+                request_id,
+            };
         }
 
         const buy = response?.buy;
@@ -210,6 +260,7 @@ export const buyProposal = async (
                 ok: false,
                 error: 'Deriv did not confirm the purchase. Check the open contracts before trying again.',
                 error_source: 'api',
+                request_id,
             };
         }
 
@@ -234,8 +285,13 @@ export const buyProposal = async (
             });
         }
 
-        return { ok: true, purchase };
+        return { ok: true, purchase, request_id };
     } catch (error) {
-        return { ok: false, error: formatApiError(error), ...readFailureDetails(error, failureSource(error)) };
+        return {
+            ok: false,
+            error: formatApiError(error),
+            ...readFailureDetails(error, failureSource(error)),
+            request_id,
+        };
     }
 };

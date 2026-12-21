@@ -1,4 +1,5 @@
 import { api_base } from '@/external/bot-skeleton';
+import { recordReconnect } from '@/utils/execution-mode';
 
 export type TLiveTick = {
     symbol: string;
@@ -6,6 +7,10 @@ export type TLiveTick = {
     time: number;
     epoch: number;
     id?: string;
+    /** Local wall-clock time when the socket message arrived. */
+    received_at: number;
+    /** Local monotonic time when the socket message arrived (performance.now()). */
+    received_perf: number;
 };
 
 export type TLiveTickStatus = 'connecting' | 'live' | 'reconnecting' | 'disconnected';
@@ -23,7 +28,11 @@ type TApiLike = {
     onMessage?: () => {
         subscribe: (callback: (message: unknown) => void) => { unsubscribe: () => void };
     };
-    connection?: { readyState?: number };
+    connection?: {
+        readyState?: number;
+        addEventListener?: (event: string, callback: () => void) => void;
+        removeEventListener?: (event: string, callback: () => void) => void;
+    };
 };
 
 type TResponseEnvelope = {
@@ -48,15 +57,23 @@ type TSubscription = {
     retry_timer: number | null;
     ack_timer: number | null;
     started: boolean;
+    recovering: boolean;
 };
 
 const subscriptions = new Map<string, TSubscription>();
 let bound_api: TApiLike | null = null;
 let bound_observer: { unsubscribe: () => void } | null = null;
+let bound_close: (() => void) | null = null;
+let bound_open: (() => void) | null = null;
 let health_timer: number | null = null;
 
-const ACK_TIMEOUT_MS = 9000;
-const HEALTH_INTERVAL_MS = 2500;
+const ACK_TIMEOUT_MS = 6000;
+const HEALTH_INTERVAL_MS = 1500;
+const RETRY_BASE_MS = 300;
+const RETRY_MAX_MS = 8000;
+
+const perfNow = (): number =>
+    typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 
 const emitStatus = (sub: TSubscription) => {
     sub.listeners.forEach(handler => handler.onStatus?.(sub.symbol, sub.status));
@@ -98,6 +115,22 @@ const stopHealthTimerIfIdle = () => {
     }
 };
 
+const markSocketLost = (api: TApiLike) => {
+    subscriptions.forEach(sub => {
+        if (!sub.listeners.size) return;
+        if (sub.api && sub.api !== api) return;
+        if (sub.status !== 'live' && !sub.id) return;
+        sub.recovering = true;
+        sub.id = null;
+        sub.api = null;
+        sub.pending = false;
+        sub.request_seq += 1;
+        clearTimers(sub);
+        setStatus(sub, 'reconnecting');
+        scheduleRetry(sub);
+    });
+};
+
 const ensureHealthTimer = () => {
     if (health_timer !== null) return;
     health_timer = window.setInterval(() => {
@@ -108,6 +141,7 @@ const ensureHealthTimer = () => {
         subscriptions.forEach(sub => {
             if (!sub.listeners.size) return;
             if (sub.status === 'live' && (sub.api !== current_api || socket_closed)) {
+                sub.recovering = true;
                 sub.id = null;
                 sub.api = null;
                 sub.pending = false;
@@ -125,6 +159,8 @@ const ensureHealthTimer = () => {
 };
 
 const handleMessage = (api: TApiLike, message: unknown) => {
+    const received_at = Date.now();
+    const received_perf = perfNow();
     const typed = message as TResponseEnvelope;
     const payload = typed?.data ?? (message as TResponseEnvelope['data']);
     if (!payload || typeof payload !== 'object') return;
@@ -150,13 +186,15 @@ const handleMessage = (api: TApiLike, message: unknown) => {
     sub.attempt = 0;
 
     const epoch = Number(payload.tick.epoch);
-    const time = Number.isFinite(epoch) && epoch > 0 ? epoch : Math.floor(Date.now() / 1000);
+    const time = Number.isFinite(epoch) && epoch > 0 ? epoch : Math.floor(received_at / 1000);
     const tick: TLiveTick = {
         symbol,
         price,
         time,
         epoch: time,
         id: typeof payload.tick.id === 'string' ? payload.tick.id : undefined,
+        received_at,
+        received_perf,
     };
     sub.listeners.forEach(handler => handler.onTick(tick));
 };
@@ -167,7 +205,15 @@ const unbindSocketListener = () => {
     } catch {
         // The socket may already be closed.
     }
+    try {
+        if (bound_api && bound_close) bound_api.connection?.removeEventListener?.('close', bound_close);
+        if (bound_api && bound_open) bound_api.connection?.removeEventListener?.('open', bound_open);
+    } catch {
+        // Ignore a closed socket.
+    }
     bound_observer = null;
+    bound_close = null;
+    bound_open = null;
     bound_api = null;
 };
 
@@ -177,12 +223,29 @@ const ensureSocketListener = (api: TApiLike) => {
     if (typeof api.onMessage !== 'function') return;
     bound_api = api;
     bound_observer = api.onMessage().subscribe(message => handleMessage(api, message));
+    if (typeof api.connection?.addEventListener === 'function') {
+        bound_close = () => markSocketLost(api);
+        bound_open = () => {
+            subscriptions.forEach(sub => {
+                if (!sub.listeners.size) return;
+                if (!sub.pending && (sub.status !== 'live' || !sub.id)) {
+                    if (sub.retry_timer !== null) {
+                        window.clearTimeout(sub.retry_timer);
+                        sub.retry_timer = null;
+                    }
+                    startSubscription(sub);
+                }
+            });
+        };
+        api.connection.addEventListener('close', bound_close);
+        api.connection.addEventListener('open', bound_open);
+    }
 };
 
 const scheduleRetry = (sub: TSubscription) => {
     if (!sub.listeners.size || sub.retry_timer !== null) return;
     sub.attempt += 1;
-    const delay = Math.min(8000, 600 * 2 ** Math.min(sub.attempt - 1, 3));
+    const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(sub.attempt - 1, 3));
     if (sub.attempt >= 5) setStatus(sub, 'disconnected');
     sub.retry_timer = window.setTimeout(() => {
         sub.retry_timer = null;
@@ -192,6 +255,7 @@ const scheduleRetry = (sub: TSubscription) => {
 };
 
 const failSubscription = (sub: TSubscription, api: TApiLike | null, message: string) => {
+    sub.recovering = true;
     if (sub.ack_timer !== null) {
         window.clearTimeout(sub.ack_timer);
         sub.ack_timer = null;
@@ -231,7 +295,7 @@ const startSubscription = (sub: TSubscription) => {
     sub.pending = true;
     sub.request_seq += 1;
     const token = sub.request_seq;
-    setStatus(sub, sub.attempt > 0 || sub.status === 'disconnected' ? 'reconnecting' : 'connecting');
+    setStatus(sub, sub.attempt > 0 || sub.status === 'disconnected' || sub.recovering ? 'reconnecting' : 'connecting');
 
     if (sub.ack_timer !== null) window.clearTimeout(sub.ack_timer);
     sub.ack_timer = window.setTimeout(() => {
@@ -267,8 +331,11 @@ const startSubscription = (sub: TSubscription) => {
                     failSubscription(sub, api, 'Deriv did not confirm the live tick subscription.');
                     return;
                 }
+                const was_recovering = sub.recovering;
                 sub.id = id;
                 sub.attempt = 0;
+                sub.recovering = false;
+                if (was_recovering) recordReconnect();
                 setStatus(sub, 'live');
                 sub.listeners.forEach(handler => handler.onSubscribed?.(sub.symbol));
             })
@@ -300,7 +367,8 @@ const disposeSubscription = (sub: TSubscription) => {
  * so all requests are adapted there.
  *
  * The manager keeps one server subscription per symbol. Multiple views share
- * it. It retries failures and reconnects, and forgets the server subscription
+ * it. It reacts to socket close and open events at once, retries failures with
+ * a short backoff, records each recovery, and forgets the server subscription
  * when the last listener leaves.
  */
 export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandlers): (() => void) => {
@@ -324,6 +392,7 @@ export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandl
                 retry_timer: null,
                 ack_timer: null,
                 started: false,
+                recovering: false,
             };
             subscriptions.set(symbol, sub);
         }

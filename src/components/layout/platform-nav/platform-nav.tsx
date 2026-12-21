@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { observer } from 'mobx-react-lite';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '@/hooks/useStore';
 import { useDevice } from '@deriv-com/ui';
 import './platform-nav.scss';
@@ -10,6 +11,7 @@ type TNavItem = {
     id: string;
     label: string;
     tab?: number;
+    path?: string;
     action?: 'appearance';
     icon: React.ReactNode;
 };
@@ -56,6 +58,13 @@ const ScanIcon = (
     <Icon>
         <circle cx='11' cy='11' r='6.2' stroke='currentColor' strokeWidth='1.8' />
         <path d='m20 20-3.6-3.6M8 11h6M11 8v6' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' />
+    </Icon>
+);
+
+const AstraIcon = (
+    <Icon>
+        <path d='M12 2.8 14.3 9l6.2 2.3-6.2 2.3L12 19.8l-2.3-6.2L3.5 11.3 9.7 9 12 2.8Z' stroke='currentColor' strokeWidth='1.6' strokeLinejoin='round' />
+        <circle cx='18.6' cy='5.2' r='1.4' fill='currentColor' />
     </Icon>
 );
 
@@ -123,6 +132,7 @@ const PLATFORM_NAV: TNavGroup[] = [
     {
         label: 'Intelligence',
         items: [
+            { id: 'astra', label: 'ASTRA AI Trading Centre', path: '/astra', icon: AstraIcon },
             { id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon },
             { id: 'trading-tools', label: 'Trading Tools', tab: 6, icon: ToolsIcon },
         ],
@@ -155,6 +165,8 @@ const readCollapsed = () => {
 const PlatformNav = observer(() => {
     // Layout renders before the store provider is ready on a cold start.
     const dashboard = useStore()?.dashboard;
+    const navigate = useNavigate();
+    const location = useLocation();
     const { isDesktop } = useDevice();
     const [is_collapsed, setIsCollapsed] = useState(readCollapsed);
     const [is_drawer_open, setIsDrawerOpen] = useState(false);
@@ -179,7 +191,10 @@ const PlatformNav = observer(() => {
     const openItem = (item: TNavItem) => {
         if (item.action === 'appearance') {
             window.dispatchEvent(new CustomEvent('davies:open-appearance'));
+        } else if (item.path) {
+            navigate(item.path);
         } else if (typeof item.tab === 'number') {
+            if (location.pathname !== '/') navigate('/');
             dashboard?.setActiveTab(item.tab);
         }
         setIsDrawerOpen(false);
@@ -190,7 +205,7 @@ const PlatformNav = observer(() => {
             <div className='platform-nav__group' key={group.label}>
                 <div className='platform-nav__group-label'>{group.label}</div>
                 {group.items.map(item => {
-                    const is_active = typeof item.tab === 'number' && dashboard?.active_tab === item.tab;
+                    const is_active = item.path ? location.pathname === item.path : typeof item.tab === 'number' && dashboard?.active_tab === item.tab;
                     return (
                         <button
                             key={item.id}

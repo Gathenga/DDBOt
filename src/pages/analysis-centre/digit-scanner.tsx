@@ -7,6 +7,7 @@ import { useStore } from '@/hooks/useStore';
 import { loadXmlIntoBotBuilder } from '@/pages/bot-builder/load-xml-bot';
 import { TChartMarket } from '@/pages/chart/chart-centre/chart-utils';
 import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
+import { getMaxOpenContracts, useExecutionTiming } from '@/utils/execution-mode';
 import { fetchSupportedContractTypesOrNull, fetchTicks, type TTickData, useLiveTickFeed } from './analysis-api';
 import {
     appendTickToSeries,
@@ -94,6 +95,7 @@ const defaultConfigFor = (evaluation: TScannerEvaluation): TScannerTraderConfig 
     max_consecutive_losses: 3,
     duration_ticks: 1,
     execution_speed: 'slow',
+    max_concurrent_contracts: getMaxOpenContracts(),
     max_stake: 20,
     max_total_exposure: 100,
     session_minutes: 60,
@@ -151,8 +153,13 @@ const DigitDistribution = ({ evaluation }: { evaluation: TScannerEvaluation }) =
     );
 };
 
+const fmtMs = (value: number | null | undefined): string =>
+    value === null || value === undefined ? '—' : `${Math.round(value)} ms`;
+
 const ScannerMonitor = () => {
     const trade = useScannerTraderStore();
+    const telemetry = useExecutionTiming();
+    const metrics = telemetry.metrics;
     const config = trade.config;
     const settled = trade.wins + trade.losses;
     const win_rate = settled ? (trade.wins / settled) * 100 : 0;
@@ -328,39 +335,145 @@ const ScannerMonitor = () => {
             </div>
 
             <details className='ds-diag' open={Boolean(d)}>
-                <summary>Execution diagnostics (latest trade)</summary>
+                <summary>Execution diagnostics (latest trade and session latency)</summary>
                 {d ? (
-                    <div className='ds-diag__grid'>
+                    <div className='ds-diag__grid' data-testid='ds-latest-diagnostics'>
                         <span>
-                            Signal detected <strong>{time_text(d.signal_detected_at)}</strong>
+                            Tick received <strong>{time_text(d.tick_received_at)}</strong>
+                            {d.tick_server_epoch !== null ? ` (server ${d.tick_server_epoch})` : ''}
+                        </span>
+                        <span>
+                            Signal generated <strong>{time_text(d.signal_generated_at)}</strong> ·{' '}
+                            <strong>{fmtMs(d.tick_to_signal_ms)}</strong>
                         </span>
                         <span>
                             Proposal requested <strong>{time_text(d.proposal_requested_at)}</strong>
                         </span>
                         <span>
-                            Proposal received <strong>{time_text(d.proposal_received_at)}</strong>
+                            Proposal received <strong>{time_text(d.proposal_received_at)}</strong> ·{' '}
+                            <strong>{fmtMs(d.proposal_response_ms)}</strong>
+                            {d.proposal_reused ? ' · prepared quote reused' : ''}
                         </span>
                         <span>
                             Purchase requested <strong>{time_text(d.purchase_requested_at)}</strong>
                         </span>
                         <span>
-                            Purchase confirmed <strong>{time_text(d.purchase_confirmed_at)}</strong>
+                            Purchase confirmed <strong>{time_text(d.purchase_confirmed_at)}</strong> · buy ack{' '}
+                            <strong>{fmtMs(d.buy_ack_ms)}</strong>
                         </span>
                         <span>
-                            Total execution latency{' '}
-                            <strong>{d.total_latency_ms !== null ? `${d.total_latency_ms} ms` : '—'}</strong>
+                            Contract opened <strong>{time_text(d.contract_opened_at)}</strong>
+                        </span>
+                        <span>
+                            Contract settled <strong>{time_text(d.contract_settled_at)}</strong>
+                        </span>
+                        <span>
+                            Total tick to purchase <strong>{fmtMs(d.total_latency_ms)}</strong>
                         </span>
                         <span>
                             Execution mode <strong>{d.mode.toUpperCase()}</strong>
                         </span>
+                        <span>
+                            Request id <strong>{d.request_id ?? '—'}</strong>
+                        </span>
+                        {d.reject_reason && (
+                            <span>
+                                Rejected <strong>{d.reject_reason}</strong>
+                            </span>
+                        )}
                     </div>
                 ) : (
                     <p className='ds-muted'>No contract has been quoted or purchased yet.</p>
                 )}
+                <div className='ds-diag__grid' data-testid='ds-execution-metrics'>
+                    <span>
+                        Tick → purchase avg <strong>{fmtMs(metrics.signal_to_purchase.average_ms)}</strong>
+                    </span>
+                    <span>
+                        median <strong>{fmtMs(metrics.signal_to_purchase.median_ms)}</strong>
+                    </span>
+                    <span>
+                        95th percentile <strong>{fmtMs(metrics.signal_to_purchase.p95_ms)}</strong>
+                    </span>
+                    <span>
+                        Tick → signal avg <strong>{fmtMs(metrics.tick_to_signal.average_ms)}</strong>
+                    </span>
+                    <span>
+                        Quote response avg <strong>{fmtMs(metrics.proposal_response.average_ms)}</strong>
+                    </span>
+                    <span>
+                        Buy acknowledgement avg <strong>{fmtMs(metrics.buy_acknowledgement.average_ms)}</strong>
+                    </span>
+                    <span>
+                        Open → settled avg <strong>{fmtMs(metrics.contract_open_to_settle.average_ms)}</strong>
+                    </span>
+                    <span>
+                        Confirmed purchases <strong>{metrics.confirmed_purchases}</strong>
+                    </span>
+                    <span>
+                        Rejected purchases <strong>{metrics.rejected_purchases}</strong>
+                    </span>
+                    <span>
+                        Rejection rate <strong>{(metrics.purchase_rejection_rate * 100).toFixed(1)}%</strong>
+                    </span>
+                    <span>
+                        Missed eligible signals <strong>{metrics.missed_signals}</strong>
+                    </span>
+                    <span>
+                        Missed signal rate <strong>{(metrics.missed_signal_rate * 100).toFixed(1)}%</strong>
+                    </span>
+                    <span>
+                        Skipped eligible ticks <strong>{metrics.skipped_eligible_ticks}</strong>
+                    </span>
+                    <span>
+                        Duplicate requests blocked <strong>{metrics.duplicate_requests_blocked}</strong>
+                    </span>
+                    <span>
+                        Prepared quotes reused <strong>{metrics.proposals_reused}</strong>
+                    </span>
+                    <span>
+                        WebSocket reconnects <strong>{metrics.reconnects}</strong>
+                    </span>
+                </div>
+                {telemetry.log.length > 0 && (
+                    <div className='ds-table-wrap'>
+                        <table className='ds-table' data-testid='ds-execution-log'>
+                            <caption className='ds-sr'>Execution telemetry log</caption>
+                            <thead>
+                                <tr>
+                                    <th>Mode</th>
+                                    <th>Tick</th>
+                                    <th>Tick → signal</th>
+                                    <th>Quote</th>
+                                    <th>Buy ack</th>
+                                    <th>Tick → buy</th>
+                                    <th>Outcome</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {telemetry.log.slice(0, 12).map(item => (
+                                    <tr key={item.id}>
+                                        <td>{String(item.mode).toUpperCase()}</td>
+                                        <td>{item.tick_id ?? '—'}</td>
+                                        <td>{fmtMs(item.tick_to_signal_ms)}</td>
+                                        <td>{fmtMs(item.proposal_response_ms)}</td>
+                                        <td>{fmtMs(item.buy_ack_ms)}</td>
+                                        <td>{fmtMs(item.signal_to_purchase_ms ?? item.total_latency_ms)}</td>
+                                        <td>
+                                            {item.outcome.toUpperCase()}
+                                            {item.reject_reason ? ` · ${item.reject_reason}` : ''}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
                 <p className='ds-muted'>
-                    Latency is measured from the entry tick to Deriv&apos;s purchase confirmation. It depends on network
-                    and Deriv API response time. FAST never bypasses account, currency, stake, risk or confirmation
-                    checks.
+                    Latency is measured from the entry tick to Deriv&apos;s purchase confirmation, using local
+                    performance.now() timings and the server tick epoch. A tick-driven signal cannot guarantee entry at
+                    the exact instant of the observed tick; Deriv sets the entry from the accepted purchase and contract
+                    terms. FASTER modes never bypass account, currency, stake, risk or confirmation checks.
                 </p>
             </details>
 
@@ -1251,10 +1364,24 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                             }
                                             data-testid='ds-config-speed'
                                         >
-                                            <option value='slow'>SLOW — normal execution, every unique tick</option>
-                                            <option value='fast'>FAST — skip one tick, capture the next</option>
-                                            <option value='super'>SUPER — every unique tick, minimum delay</option>
+                                            <option value='slow'>SLOW — wait for settlement, then the next tick</option>
+                                            <option value='fast'>FAST — after a purchase, skip one tick</option>
+                                            <option value='super'>SUPER — every eligible tick, contracts run in parallel</option>
                                         </select>
+                                    </label>
+                                    <label>
+                                        Maximum concurrent contracts (SUPER)
+                                        <input
+                                            type='number'
+                                            min='1'
+                                            max='10'
+                                            step='1'
+                                            value={config.max_concurrent_contracts ?? getMaxOpenContracts()}
+                                            onChange={event =>
+                                                update_config({ max_concurrent_contracts: Number(event.target.value) })
+                                            }
+                                            data-testid='ds-config-concurrency'
+                                        />
                                     </label>
                                     <label>
                                         Maximum stake ({currency})
@@ -1387,9 +1514,13 @@ const DigitScanner = observer(({ markets, onClose }: TDigitScanner) => {
                                     )}
                                 </div>
                                 <p className='ds-muted'>
-                                    The trader enters on the next real tick from the live market subscription. After the
-                                    configured number of losses it switches to the recovery rule and increases the
-                                    stake. Loading into Bot Builder uses the initial rule only.
+                                    The engine reacts to every real tick from one persistent Deriv WebSocket. A streaming
+                                    quote is prepared in advance so an eligible tick can be bought immediately. SLOW waits
+                                    for each contract to settle. FAST skips one tick after a purchase. SUPER buys on every
+                                    eligible tick up to the concurrent contract limit and tracks each contract on its own
+                                    until Deriv settles it. After the configured number of losses it switches to the
+                                    recovery rule and increases the stake. Loading into Bot Builder uses the initial rule
+                                    only.
                                 </p>
                             </div>
 

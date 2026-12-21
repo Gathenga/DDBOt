@@ -33,6 +33,7 @@ jest.mock('@/components/layout', () => () => <div data-testid='layout'>Layout</d
 
 jest.mock('@/hooks/useStore', () => ({
     StoreProvider: ({ children }: { children: React.ReactNode }) => <div data-testid='store-provider'>{children}</div>,
+    useStore: () => ({}),
 }));
 
 // eslint-disable-next-line react/display-name

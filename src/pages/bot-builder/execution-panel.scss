@@ -549,3 +549,36 @@
         0 1.4rem 3.8rem rgb(0 0 0 / 48%),
         0 0.2rem 0.8rem rgb(0 0 0 / 28%);
 }
+
+.exec-panel__log {
+    margin-top: 0.8rem;
+    max-height: 18rem;
+    overflow: auto;
+    border: 1px solid var(--border-normal);
+    border-radius: 0.8rem;
+
+    table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 1.05rem;
+    }
+
+    th,
+    td {
+        padding: 0.45rem 0.6rem;
+        text-align: left;
+        white-space: nowrap;
+        border-bottom: 1px solid var(--border-normal);
+    }
+
+    th {
+        color: var(--text-less-prominent);
+        font-weight: 600;
+        background: var(--general-section-1);
+    }
+
+    td {
+        color: var(--text-general);
+        font-variant-numeric: tabular-nums;
+    }
+}

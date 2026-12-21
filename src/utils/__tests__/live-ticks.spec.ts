@@ -1,4 +1,10 @@
 import { api_base } from '@/external/bot-skeleton';
+import {
+    beginExecutionSession,
+    endExecutionSession,
+    getExecutionStatsSnapshotForTests,
+    resetExecutionTiming,
+} from '../execution-mode';
 import { subscribeToLiveTicks, type TLiveTickHandlers } from '../live-ticks';
 
 jest.mock('@/external/bot-skeleton', () => ({
@@ -11,6 +17,7 @@ type TListener = (message: unknown) => void;
 
 const createApi = () => {
     const listeners = new Set<TListener>();
+    const connection_listeners: Record<string, Set<() => void>> = { open: new Set(), close: new Set() };
     const api = {
         send: jest.fn(),
         forget: jest.fn(() => Promise.resolve({ forget: 1 })),
@@ -20,10 +27,19 @@ const createApi = () => {
                 return { unsubscribe: () => listeners.delete(callback) };
             },
         }),
-        connection: { readyState: 1 },
+        connection: {
+            readyState: 1,
+            addEventListener: (event: string, callback: () => void) => {
+                (connection_listeners[event] ??= new Set()).add(callback);
+            },
+            removeEventListener: (event: string, callback: () => void) => {
+                connection_listeners[event]?.delete(callback);
+            },
+        },
     };
     const emit = (message: unknown) => listeners.forEach(listener => listener({ data: message }));
-    return { api, emit, listeners };
+    const emitConnection = (event: string) => connection_listeners[event]?.forEach(callback => callback());
+    return { api, emit, listeners, emitConnection };
 };
 
 const flush = async () => {
@@ -33,6 +49,9 @@ const flush = async () => {
 
 describe('live tick subscription manager', () => {
     beforeEach(() => {
+        endExecutionSession();
+        resetExecutionTiming();
+        beginExecutionSession();
         mock_api_base.api = null;
         jest.restoreAllMocks();
     });
@@ -131,5 +150,35 @@ describe('live tick subscription manager', () => {
 
         cleanup();
         expect(api.forget).toHaveBeenCalledWith('sub-3');
+    });
+
+    it('reacts to a socket close event at once, re-subscribes and counts the reconnect', async () => {
+        jest.useFakeTimers();
+        const { api, emitConnection } = createApi();
+        api.send
+            .mockResolvedValueOnce({ subscription: { id: 'sub-a' } })
+            .mockResolvedValueOnce({ subscription: { id: 'sub-b' } });
+        mock_api_base.api = api;
+
+        const statuses: string[] = [];
+        const cleanup = subscribeToLiveTicks(['R_25'], {
+            onTick: jest.fn(),
+            onStatus: (_symbol, status) => statuses.push(status),
+        });
+        await flush();
+        expect(statuses).toContain('live');
+        expect(api.send).toHaveBeenCalledTimes(1);
+
+        emitConnection('close');
+        expect(statuses[statuses.length - 1]).toBe('reconnecting');
+
+        await jest.advanceTimersByTimeAsync(400);
+        await flush();
+
+        expect(api.send).toHaveBeenCalledTimes(2);
+        expect(statuses[statuses.length - 1]).toBe('live');
+        expect(getExecutionStatsSnapshotForTests().reconnects).toBe(1);
+        cleanup();
+        endExecutionSession();
     });
 });
