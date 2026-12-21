@@ -226,26 +226,19 @@ const durationFor = (item: TCelebrationItem): number => {
  * Global host that shows confirmed win, loss and bulk-summary celebrations.
  * Mount this once near the app root.
  */
-const TradeCelebrationHost = () => {
-    const { current } = useCelebrationStore();
+const CelebrationView = ({ item }: { item: TCelebrationItem }) => {
     const money = useDisplayMoney();
     const [leaving, setLeaving] = React.useState(false);
-    const item_id = current?.id ?? '';
 
     React.useEffect(() => {
-        if (!current) return;
         setLeaving(false);
-        const hide_timer = setTimeout(() => setLeaving(true), durationFor(current));
-        const remove_timer = setTimeout(() => dismissCelebration(), durationFor(current) + EXIT_MS);
+        const hide_timer = setTimeout(() => setLeaving(true), durationFor(item));
+        const remove_timer = setTimeout(() => dismissCelebration(), durationFor(item) + EXIT_MS);
         return () => {
             clearTimeout(hide_timer);
             clearTimeout(remove_timer);
         };
-        // The id is enough to restart the timer for each new celebration.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [item_id]);
-
-    if (!current) return null;
+    }, [item]);
 
     const reduced_motion = (() => {
         try {
@@ -257,13 +250,24 @@ const TradeCelebrationHost = () => {
 
     return (
         <div className='tcel-host' aria-live='polite' data-reduced-motion={reduced_motion ? 'true' : 'false'}>
-            {current.kind === 'result' ? (
-                <ResultCard event={current} leaving={leaving} money={money} />
+            {item.kind === 'result' ? (
+                <ResultCard event={item} leaving={leaving} money={money} />
             ) : (
-                <SummaryCard summary={current} leaving={leaving} money={money} />
+                <SummaryCard summary={item} leaving={leaving} money={money} />
             )}
         </div>
     );
+};
+
+/**
+ * Global host that shows confirmed win, loss and bulk-summary celebrations.
+ * Mount this once near the app root. It renders nothing until a real
+ * settlement arrives, so it adds no work to normal pages.
+ */
+const TradeCelebrationHost = () => {
+    const { current } = useCelebrationStore();
+    if (!current) return null;
+    return <CelebrationView key={current.id} item={current} />;
 };
 
 export default TradeCelebrationHost;

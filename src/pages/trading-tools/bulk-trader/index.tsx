@@ -391,13 +391,14 @@ const BulkTrader = () => {
             if (item.status !== 'bought' || !item.purchase) return;
             const contract_id = item.purchase.contract_id;
             const status = statuses[contract_id];
-            // Only a settled won or lost contract triggers a celebration. An
-            // open or unknown contract is never counted as a win or a loss.
+            // Only a sold contract is settled. An open contract is never
+            // counted as a win or a loss. A closed contract that is neither
+            // won nor lost still counts as settled for the final summary.
             if (!status || !status.is_sold) return;
-            if (status.status !== 'won' && status.status !== 'lost') return;
             if (tracker.settled[contract_id]) return;
             const profit = Number(status.profit) || 0;
             tracker.settled[contract_id] = { outcome: status.status, profit };
+            if (status.status !== 'won' && status.status !== 'lost') return;
             notifyContractSettled({
                 contract_id,
                 outcome: status.status,
@@ -405,7 +406,7 @@ const BulkTrader = () => {
                 currency: native_currency,
                 market_name: selected_market?.name ?? symbol,
                 symbol,
-                rule_label: `${contract_type} ${prediction}`.trim(),
+                rule_label: `${getBulkContract(contract_type)?.label ?? contract_type} ${prediction}`.trim(),
                 source: 'bulk-trader',
             });
         });
