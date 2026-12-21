@@ -432,7 +432,7 @@ const KhabibFxHero = () => {
                         <i aria-hidden='true' />
                     </span>
                     <h2 className='kfh__title' data-text='KHABIB FX TRADING HUB'>
-                        KHABIB FX TRADING HUB
+                        <span className='kfh__title-text'>KHABIB FX TRADING HUB</span>
                     </h2>
                     <p>Your gateway to smarter trading, real-time market insights and automated trading.</p>
                 </div>

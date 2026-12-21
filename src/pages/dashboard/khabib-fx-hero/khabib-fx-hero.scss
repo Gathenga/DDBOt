@@ -680,6 +680,53 @@
         letter-spacing: -0.045em;
         text-transform: uppercase;
         color: transparent;
+
+        &::before,
+        &::after {
+            content: attr(data-text);
+            position: absolute;
+            inset: 0;
+            display: block;
+            pointer-events: none;
+            color: transparent;
+            -webkit-text-fill-color: transparent;
+            background-clip: text;
+            -webkit-background-clip: text;
+        }
+
+        /* Animated neon glow behind the metallic lettering. */
+        &::before {
+            z-index: 0;
+            background: linear-gradient(105deg, #60a5fa 0%, #a78bfa 48%, #f6d365 100%);
+            filter: blur(1.35rem);
+            opacity: 0.58;
+            animation: kfh-title-glow 3.6s ease-in-out infinite;
+            will-change: opacity, transform;
+        }
+
+        /* Moving light reflection across the title. */
+        &::after {
+            z-index: 3;
+            background: linear-gradient(
+                112deg,
+                transparent 38%,
+                rgb(255 255 255 / 92%) 48%,
+                rgb(255 240 180 / 88%) 52%,
+                transparent 62%
+            );
+            background-size: 250% 100%;
+            background-position: 200% 0;
+            opacity: 0.86;
+            animation: kfh-title-sheen 5.2s ease-in-out infinite;
+            will-change: background-position;
+        }
+    }
+
+    &__title-text {
+        position: relative;
+        z-index: 2;
+        display: block;
+        color: transparent;
         background: linear-gradient(
             105deg,
             #ffffff 0%,
@@ -697,50 +744,10 @@
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
         filter:
-            drop-shadow(0 0 1.8rem rgb(96 165 250 / 30%))
-            drop-shadow(0 0 1rem rgb(246 211 101 / 14%));
+            drop-shadow(0 0 1.6rem rgb(96 165 250 / 34%))
+            drop-shadow(0 0 0.9rem rgb(246 211 101 / 16%));
         animation: kfh-metal-flow 12s ease-in-out infinite alternate;
         will-change: background-position;
-
-        &::before,
-        &::after {
-            content: attr(data-text);
-            position: absolute;
-            inset: 0;
-            display: block;
-            pointer-events: none;
-            color: transparent;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-            -webkit-background-clip: text;
-        }
-
-        /* Animated neon glow behind the metallic lettering. */
-        &::before {
-            z-index: -1;
-            background: linear-gradient(105deg, #60a5fa 0%, #a78bfa 48%, #f6d365 100%);
-            filter: blur(1.5rem);
-            opacity: 0.72;
-            animation: kfh-title-glow 3.6s ease-in-out infinite;
-            will-change: opacity, transform;
-        }
-
-        /* Moving light reflection across the title. */
-        &::after {
-            z-index: 1;
-            background: linear-gradient(
-                112deg,
-                transparent 34%,
-                rgb(255 255 255 / 96%) 47%,
-                rgb(255 240 180 / 92%) 52%,
-                transparent 66%
-            );
-            background-size: 250% 100%;
-            background-position: 200% 0;
-            opacity: 0.92;
-            animation: kfh-title-sheen 5.2s ease-in-out infinite;
-            will-change: background-position;
-        }
     }
 
     p {
@@ -1112,7 +1119,7 @@
         &__emblem-wrap,
         &__candle3d-float,
         &__symbol,
-        &__title,
+        &__title-text,
         &__title::before,
         &__title::after {
             animation: none !important;
@@ -1142,18 +1149,18 @@
             transform: rotate(45deg);
         }
 
-        &__title {
+        &__title-text {
             background-position: 30% 50%;
         }
 
         &__title::before {
-            opacity: 0.56;
+            opacity: 0.5;
             transform: none;
         }
 
         &__title::after {
             background-position: 56% 0;
-            opacity: 0.4;
+            opacity: 0.34;
         }
     }
 }
