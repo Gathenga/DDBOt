@@ -20,12 +20,51 @@ export class DerivApiError extends Error {
     }
 }
 
-const isWorkersRuntime = () =>
-    typeof globalThis.WebSocketPair !== 'undefined' || (typeof navigator !== 'undefined' && navigator.userAgent === 'Cloudflare-Workers');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+/** Open a WebSocket with the standard constructor and wait until it is open. */
+const directSocket = url =>
+    new Promise((resolve, reject) => {
+        let ws;
+        try {
+            ws = new globalThis.WebSocket(url);
+        } catch (error) {
+            reject(new DerivApiError(error?.message || 'Could not open a WebSocket to Deriv.', 'DERIV_SOCKET_FAILED'));
+            return;
+        }
+        let settled = false;
+        const timer = setTimeout(() => done(false, new DerivApiError('Deriv connection timed out.', 'DERIV_TIMEOUT')), 7000);
+        function done(ok, value) {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (ok) {
+                resolve(value);
+                return;
+            }
+            try {
+                ws.close();
+            } catch {
+                // Ignore a socket that is already closed.
+            }
+            reject(value);
+        }
+        if (typeof ws.addEventListener === 'function') {
+            ws.addEventListener('open', () => done(true, ws));
+            ws.addEventListener('error', () => done(false, new DerivApiError('The Deriv connection failed.', 'DERIV_SOCKET_ERROR')));
+            ws.addEventListener('close', () => done(false, new DerivApiError('Deriv closed the connection before answering.', 'DERIV_CONNECTION_CLOSED')));
+        } else if (typeof ws.on === 'function') {
+            ws.on('open', () => done(true, ws));
+            ws.on('error', () => done(false, new DerivApiError('The Deriv connection failed.', 'DERIV_SOCKET_ERROR')));
+        } else {
+            done(false, new DerivApiError('Unsupported socket.', 'DERIV_SOCKET_ERROR'));
+        }
+    });
 
 const workerSocketUpgrade = async url => {
-    // Cloudflare Workers open an outbound WebSocket with fetch() on the https://
-    // form of the URL and the Upgrade header. The response carries webSocket.
+    // Cloudflare Workers can open an outbound WebSocket with fetch() on the
+    // https:// form of the URL and the Upgrade header. The response carries
+    // webSocket. The public Deriv gateway is shared, so retry a 429 briefly.
     const hosts = [url];
     try {
         const parsed = new URL(url);
@@ -38,30 +77,31 @@ const workerSocketUpgrade = async url => {
     }
     let last_status = 0;
     let last_error = null;
-    for (const target of hosts) {
-        const https_url = target.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
-        try {
-            const response = await fetch(https_url, { headers: { Upgrade: 'websocket', Connection: 'Upgrade' } });
-            const socket = response.webSocket;
-            if (!socket) {
-                last_status = response.status;
-                continue;
-            }
-            let accepted = false;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+        for (const target of hosts) {
+            const https_url = target.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
             try {
-                socket.__astra_workers_accepted = true;
-            } catch {
-                // Accept in the caller when the socket is not extensible.
+                const response = await fetch(https_url, {
+                    headers: { Upgrade: 'websocket', Connection: 'Upgrade', Origin: 'https://ddbot.pages.dev' },
+                });
+                const socket = response.webSocket;
+                if (!socket) {
+                    last_status = response.status;
+                    continue;
+                }
+                try {
+                    socket.__astra_workers_accepted = true;
+                } catch {
+                    // The caller accepts the socket when it is not extensible.
+                }
+                if (typeof socket.accept === 'function') socket.accept();
+                return socket;
+            } catch (error) {
+                last_error = error;
             }
-            if (typeof socket.accept === 'function') {
-                socket.accept();
-                accepted = true;
-            }
-            if (!accepted) continue;
-            return socket;
-        } catch (error) {
-            last_error = error;
         }
+        if (last_status === 429 || last_status >= 500) await sleep(400 * (attempt + 1));
+        else break;
     }
     throw new DerivApiError(
         last_status ? `Deriv WebSocket upgrade failed with status ${last_status}.` : last_error?.message || 'Could not open a WebSocket to Deriv.',
@@ -70,11 +110,19 @@ const workerSocketUpgrade = async url => {
 };
 
 const defaultSocketFactory = async url => {
-    if (isWorkersRuntime()) return workerSocketUpgrade(url);
+    let direct_error = null;
     if (typeof globalThis.WebSocket === 'function') {
-        return new globalThis.WebSocket(url);
+        try {
+            return await directSocket(url);
+        } catch (error) {
+            direct_error = error;
+        }
     }
-    return workerSocketUpgrade(url);
+    try {
+        return await workerSocketUpgrade(url);
+    } catch (error) {
+        throw error || direct_error;
+    }
 };
 
 const sendWhenOpen = (ws, send) => {
