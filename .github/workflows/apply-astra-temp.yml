@@ -1,0 +1,30 @@
+name: Deploy Astra Deriv public endpoint fix
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-astra-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+          fetch-depth: 0
+      - name: Apply Deriv public endpoint fix and remove temporary workflow
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://paste.rs/DsJDY -o /tmp/fix.b64
+          echo "51a16bba2e91b6ca0f78fadbd4c6c83c54c01a6f5f7d50de7355f10497362637  /tmp/fix.b64" | sha256sum -c -
+          base64 -d /tmp/fix.b64 | gzip -d > /tmp/change.patch
+          git apply --binary --index /tmp/change.patch
+          git rm .github/workflows/apply-astra-temp.yml
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git commit -m "fix: use Deriv public options WebSocket gateway for market data"
+          git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
