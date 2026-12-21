@@ -11,16 +11,33 @@ export const ASTRA_SCHEMA_SQL = "-- ASTRA AI TRADING CENTRE (Cloudflare D1 / SQL
 /** Return the D1 database for Astra, or null when none is connected. */
 export const getAstraDb = env => env?.ASTRA_DB || env?.MARKETPLACE_DB || null;
 
+const schemaStatements = () =>
+    ASTRA_SCHEMA_SQL.replace(/^\s*--.*$/gm, '')
+        .split(';')
+        .map(statement => statement.trim())
+        .filter(Boolean);
+
 let schema_ready = false;
 
-/** Create the Astra tables when the database has no D1 exec helper it is skipped. */
+/** Create the Astra tables on first use. Tries D1 exec, then statement by statement. */
 export const ensureAstraSchema = async db => {
-    if (schema_ready || !db || typeof db.exec !== 'function') return;
+    if (schema_ready || !db) return;
+    let first_error = null;
+    if (typeof db.exec === 'function') {
+        try {
+            await db.exec(ASTRA_SCHEMA_SQL);
+            schema_ready = true;
+            return;
+        } catch (error) {
+            first_error = error;
+        }
+    }
     try {
-        await db.exec(ASTRA_SCHEMA_SQL);
+        for (const statement of schemaStatements()) {
+            await db.prepare(statement).run();
+        }
         schema_ready = true;
     } catch (error) {
-        // Existing tables or a read-only check. Real query errors are reported by the caller.
-        console.error('[astra] schema ensure failed:', error?.message || error);
+        console.error('[astra] schema ensure failed:', first_error?.message || error?.message || error);
     }
 };
