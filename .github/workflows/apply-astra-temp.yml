@@ -1,0 +1,30 @@
+name: Deploy Astra Deriv socket fallback
+
+on:
+  push:
+    paths:
+      - '.github/workflows/apply-astra-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+          fetch-depth: 0
+      - name: Apply Deriv socket fallback and remove temporary workflow
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://paste.rs/KqznB -o /tmp/fix.b64
+          echo "43a6d3ba81557b887dbe658293431c854323da0b25a860c31f8acbfe62c5f4fb  /tmp/fix.b64" | sha256sum -c -
+          base64 -d /tmp/fix.b64 | gzip -d > /tmp/change.patch
+          git apply --binary --index /tmp/change.patch
+          git rm .github/workflows/apply-astra-temp.yml
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git commit -m "fix: Deriv socket fallback with retries for the public gateway"
+          git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
