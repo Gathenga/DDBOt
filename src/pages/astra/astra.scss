@@ -16,8 +16,8 @@
     display: flex;
     flex-direction: column;
     gap: 20px;
-    min-height: 100vh;
-    padding: 24px clamp(14px, 2.4vw, 32px) 48px;
+    min-height: 100%;
+    padding: 24px clamp(14px, 2.4vw, 32px) 76px;
     color: var(--astra-text);
     background:
         radial-gradient(900px 420px at 12% -10%, rgba(59, 130, 246, 0.22), transparent 60%),
@@ -25,7 +25,8 @@
         radial-gradient(600px 300px at 60% 100%, rgba(34, 211, 238, 0.08), transparent 60%),
         linear-gradient(180deg, #050816 0%, #070d20 55%, #040713 100%);
     border-radius: 18px;
-    overflow: hidden;
+    overflow: clip;
+    overflow-clip-margin: 0;
     isolation: isolate;
 
     * {
@@ -1044,7 +1045,7 @@
 
 @media (max-width: 820px) {
     .astra-page {
-        padding: 14px 10px 32px;
+        padding: 14px 10px 96px;
         border-radius: 12px;
         gap: 14px;
     }

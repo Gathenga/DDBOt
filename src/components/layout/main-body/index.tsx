@@ -5,9 +5,10 @@ import './main-body.scss';
 
 type TMainBodyProps = {
     children: React.ReactNode;
+    className?: string;
 };
 
-const MainBody: React.FC<TMainBodyProps> = ({ children }) => {
+const MainBody: React.FC<TMainBodyProps> = ({ children, className }) => {
     const { ui } = useStore() ?? {
         ui: {
             setDevice: () => {},
@@ -26,7 +27,7 @@ const MainBody: React.FC<TMainBodyProps> = ({ children }) => {
         }
     }, [isDesktop, isMobile, isTablet, setDevice]);
 
-    return <div className='main-body'>{children}</div>;
+    return <div className={className ? `main-body ${className}` : 'main-body'}>{children}</div>;
 };
 
 export default MainBody;

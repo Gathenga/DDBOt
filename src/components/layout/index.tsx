@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import Cookies from 'js-cookie';
 import { observer } from 'mobx-react-lite';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import PWAUpdateNotification from '@/components/pwa-update-notification';
 import { api_base } from '@/external/bot-skeleton';
 import { useOfflineDetection } from '@/hooks/useOfflineDetection';
@@ -22,6 +22,8 @@ import './layout.scss';
 const Layout = observer(() => {
     const { isDesktop } = useDevice();
     const { isOnline } = useOfflineDetection();
+    const location = useLocation();
+    const is_astra_page = location.pathname === '/astra' || location.pathname.startsWith('/astra/');
     const store = useStore();
     const is_quick_strategy_active = store?.quick_strategy?.is_open;
 
@@ -245,7 +247,7 @@ const Layout = observer(() => {
             {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
             <div className='layout__body'>
                 {!isCallbackPage && <PlatformNav />}
-                <Body>
+                <Body className={is_astra_page ? 'main-body--astra' : undefined}>
                     <Outlet />
                 </Body>
             </div>
