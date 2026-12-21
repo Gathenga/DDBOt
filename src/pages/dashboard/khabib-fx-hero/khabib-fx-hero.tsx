@@ -24,7 +24,14 @@ const KhabibEmblem = () => (
                 <stop offset='0.55' stopColor='#a78bfa' />
                 <stop offset='1' stopColor='#f6d365' />
             </linearGradient>
-            <radialGradient id='kfh-emblem-core' cx='0' cy='0' r='1' gradientUnits='userSpaceOnUse' gradientTransform='translate(60 61) rotate(90) scale(39)'>
+            <radialGradient
+                id='kfh-emblem-core'
+                cx='0'
+                cy='0'
+                r='1'
+                gradientUnits='userSpaceOnUse'
+                gradientTransform='translate(60 61) rotate(90) scale(39)'
+            >
                 <stop offset='0' stopColor='#60a5fa' stopOpacity='0.34' />
                 <stop offset='0.55' stopColor='#7c3aed' stopOpacity='0.2' />
                 <stop offset='1' stopColor='#060b1c' stopOpacity='0' />
@@ -61,7 +68,14 @@ const KhabibEmblem = () => (
         />
         <circle cx='60' cy='61' r='39' fill='url(#kfh-emblem-core)' />
 
-        <path d='M24 36L60 16L96 36' fill='none' stroke='#ffffff' strokeOpacity='0.36' strokeWidth='1.6' strokeLinecap='round' />
+        <path
+            d='M24 36L60 16L96 36'
+            fill='none'
+            stroke='#ffffff'
+            strokeOpacity='0.36'
+            strokeWidth='1.6'
+            strokeLinecap='round'
+        />
         <path d='M60 25V97' fill='none' stroke='#bfdbfe' strokeOpacity='0.16' strokeWidth='1' strokeDasharray='3 4' />
         <path d='M34 60H86' fill='none' stroke='#bfdbfe' strokeOpacity='0.13' strokeWidth='1' strokeDasharray='3 4' />
 
@@ -90,7 +104,14 @@ const KhabibEmblem = () => (
                 strokeLinecap='round'
                 strokeLinejoin='round'
             />
-            <path d='M84.5 36.5L94 37L92.8 46.5' fill='none' stroke='#f6d365' strokeWidth='2.8' strokeLinecap='round' strokeLinejoin='round' />
+            <path
+                d='M84.5 36.5L94 37L92.8 46.5'
+                fill='none'
+                stroke='#f6d365'
+                strokeWidth='2.8'
+                strokeLinecap='round'
+                strokeLinejoin='round'
+            />
             <circle cx='65' cy='59' r='2.4' fill='#e0f2fe' />
             <circle cx='94' cy='37' r='2.8' fill='#fde68a' />
         </g>
@@ -177,6 +198,16 @@ const TrendLines = () => (
             strokeDasharray='4 12'
         />
         <path
+            className='kfh__trend-line kfh__trend-line--pulse'
+            d='M48 220L154 178L240 202L332 150L410 168L502 112L590 132L680 78L774 96L862 48'
+            stroke='#f6d365'
+            strokeOpacity='0.4'
+            strokeWidth='1.2'
+            strokeLinecap='round'
+            strokeLinejoin='round'
+            strokeDasharray='2 18'
+        />
+        <path
             d='M20 250L110 214L188 232L278 176L352 196L446 130L532 148L630 92L724 108L820 44L880 28V300H20Z'
             fill='url(#kfh-trend-blue)'
             opacity='0.07'
@@ -184,71 +215,230 @@ const TrendLines = () => (
     </svg>
 );
 
-const PARTICLES = Array.from({ length: 16 }, (_, index) => ({
-    left: `${(index * 37 + 9) % 100}%`,
-    top: `${(index * 53 + 6) % 100}%`,
-    delay: `${(index * 0.7) % 8}s`,
-    duration: `${9 + (index % 5) * 1.7}s`,
-    size: `${2 + (index % 3)}px`,
-}));
+const PARTICLES = Array.from({ length: 24 }, (_, index) => {
+    const depth = index % 3;
+    const tones = ['cyan', 'violet', 'gold'] as const;
+    return {
+        left: `${(index * 37 + 9) % 100}%`,
+        top: `${(index * 53 + 6) % 100}%`,
+        delay: `${(index % 8) * 0.9}s`,
+        duration: `${9 + (index % 6) * 1.8}s`,
+        size: `${depth === 0 ? 1.8 : depth === 1 ? 2.4 : 3.2}px`,
+        depth,
+        tone: tones[index % 3],
+    };
+});
 
-const KhabibFxHero = () => (
-    <section className='kfh' data-testid='khabib-fx-hero' aria-label='Khabib FX Trading Hub'>
-        <div className='kfh__background' aria-hidden='true'>
-            <span className='kfh__orb kfh__orb--blue' />
-            <span className='kfh__orb kfh__orb--violet' />
-            <span className='kfh__orb kfh__orb--gold' />
-            <span className='kfh__grid' />
-
-            <div className='kfh__candles kfh__candles--one'>
-                <CandlePattern />
-            </div>
-            <div className='kfh__candles kfh__candles--two'>
-                <CandlePattern />
-            </div>
-            <div className='kfh__trends'>
-                <TrendLines />
-            </div>
-
-            <span className='kfh__shape kfh__shape--ring' />
-            <span className='kfh__shape kfh__shape--diamond' />
-            <span className='kfh__shape kfh__shape--triangle' />
-            <span className='kfh__shape kfh__shape--hex' />
-
-            {PARTICLES.map((particle, index) => (
-                <span
-                    key={index}
-                    className='kfh__particle'
-                    style={
-                        {
-                            '--kfh-left': particle.left,
-                            '--kfh-top': particle.top,
-                            '--kfh-delay': particle.delay,
-                            '--kfh-duration': particle.duration,
-                            '--kfh-size': particle.size,
-                        } as React.CSSProperties
-                    }
-                />
-            ))}
-            <span className='kfh__reflection' />
-        </div>
-
-        <div className='kfh__content'>
-            <div className='kfh__emblem-wrap'>
-                <KhabibEmblem />
-            </div>
-            <div className='kfh__headline'>
-                <span className='kfh__eyebrow'>
-                    <i aria-hidden='true' />
-                    KHABIB FX
-                </span>
-                <h2>
-                    KHABIB FX <span>TRADING HUB</span>
-                </h2>
-                <p>Your gateway to smarter trading, real-time market insights and automated trading.</p>
-            </div>
-        </div>
-    </section>
+const Particles = ({ depth }: { depth: number }) => (
+    <>
+        {PARTICLES.filter(particle => particle.depth === depth).map((particle, index) => (
+            <span
+                key={`${depth}-${index}`}
+                className={`kfh__particle kfh__particle--${particle.tone}`}
+                style={
+                    {
+                        '--kfh-left': particle.left,
+                        '--kfh-top': particle.top,
+                        '--kfh-delay': particle.delay,
+                        '--kfh-duration': particle.duration,
+                        '--kfh-size': particle.size,
+                    } as React.CSSProperties
+                }
+            />
+        ))}
+    </>
 );
+
+const CANDLES_3D = [
+    { id: 'one', tone: 'up', layer: 'mid', duration: '19s', delay: '-3s' },
+    { id: 'two', tone: 'violet', layer: 'mid', duration: '22s', delay: '-8s' },
+    { id: 'three', tone: 'gold', layer: 'near', duration: '24s', delay: '-13s' },
+    { id: 'four', tone: 'up', layer: 'mid', duration: '17s', delay: '-5s' },
+    { id: 'five', tone: 'violet', layer: 'near', duration: '21s', delay: '-11s' },
+    { id: 'six', tone: 'gold', layer: 'far', duration: '25s', delay: '-16s' },
+] as const;
+
+const Candle3D = ({ id, tone, duration, delay }: (typeof CANDLES_3D)[number]) => (
+    <div
+        className={`kfh__candle3d kfh__candle3d--${id} kfh__candle3d--${tone}`}
+        style={
+            {
+                '--kfh-float-duration': duration,
+                '--kfh-float-delay': delay,
+            } as React.CSSProperties
+        }
+    >
+        <div className='kfh__candle3d-float'>
+            <div className='kfh__candle3d-cuboid'>
+                <span className='kfh__candle3d-wick' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--front' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--back' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--right' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--left' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--top' />
+                <span className='kfh__candle3d-face kfh__candle3d-face--bottom' />
+            </div>
+        </div>
+    </div>
+);
+
+const SYMBOLS = [
+    { id: 'one', glyph: '$', layer: 'mid', duration: '20s', delay: '-3s' },
+    { id: 'two', glyph: '%', layer: 'mid', duration: '24s', delay: '-9s' },
+    { id: 'three', glyph: '€', layer: 'near', duration: '18s', delay: '-6s' },
+    { id: 'four', glyph: '¥', layer: 'mid', duration: '23s', delay: '-13s' },
+    { id: 'five', glyph: '£', layer: 'near', duration: '25s', delay: '-16s' },
+    { id: 'six', glyph: '↗', layer: 'far', duration: '21s', delay: '-11s' },
+] as const;
+
+const SymbolLayer = ({ layer }: { layer: string }) => (
+    <>
+        {SYMBOLS.filter(symbol => symbol.layer === layer).map(symbol => (
+            <span
+                key={symbol.id}
+                className={`kfh__symbol kfh__symbol--${symbol.id}`}
+                style={
+                    {
+                        '--kfh-duration': symbol.duration,
+                        '--kfh-delay': symbol.delay,
+                    } as React.CSSProperties
+                }
+            >
+                {symbol.glyph}
+            </span>
+        ))}
+    </>
+);
+
+const KhabibFxHero = () => {
+    const section_ref = React.useRef<HTMLElement>(null);
+
+    React.useEffect(() => {
+        const element = section_ref.current;
+        if (!element) return;
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+        let frame = 0;
+        let next: { x: number; y: number } | null = null;
+
+        const apply = () => {
+            frame = 0;
+            if (!next) return;
+            const { x, y } = next;
+            // Small distances keep the depth movement gentle and comfortable.
+            element.style.setProperty('--kfh-far-x', `${(-x * 4).toFixed(2)}px`);
+            element.style.setProperty('--kfh-far-y', `${(-y * 3).toFixed(2)}px`);
+            element.style.setProperty('--kfh-mid-x', `${(x * 8).toFixed(2)}px`);
+            element.style.setProperty('--kfh-mid-y', `${(y * 6).toFixed(2)}px`);
+            element.style.setProperty('--kfh-near-x', `${(x * 14).toFixed(2)}px`);
+            element.style.setProperty('--kfh-near-y', `${(y * 10).toFixed(2)}px`);
+        };
+
+        const onMove = (event: PointerEvent) => {
+            if (event.pointerType === 'touch') return;
+            const rect = element.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            next = {
+                x: Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width - 0.5) * 2)),
+                y: Math.max(-1, Math.min(1, ((event.clientY - rect.top) / rect.height - 0.5) * 2)),
+            };
+            if (!frame) frame = requestAnimationFrame(apply);
+        };
+
+        const onLeave = () => {
+            next = null;
+            if (frame) {
+                cancelAnimationFrame(frame);
+                frame = 0;
+            }
+            element.style.setProperty('--kfh-far-x', '0px');
+            element.style.setProperty('--kfh-far-y', '0px');
+            element.style.setProperty('--kfh-mid-x', '0px');
+            element.style.setProperty('--kfh-mid-y', '0px');
+            element.style.setProperty('--kfh-near-x', '0px');
+            element.style.setProperty('--kfh-near-y', '0px');
+        };
+
+        element.addEventListener('pointermove', onMove);
+        element.addEventListener('pointerleave', onLeave);
+        return () => {
+            if (frame) cancelAnimationFrame(frame);
+            element.removeEventListener('pointermove', onMove);
+            element.removeEventListener('pointerleave', onLeave);
+        };
+    }, []);
+
+    return (
+        <section ref={section_ref} className='kfh' data-testid='khabib-fx-hero' aria-label='Khabib FX Trading Hub'>
+            <div className='kfh__background' aria-hidden='true'>
+                <span className='kfh__aurora' />
+                <span className='kfh__holo' />
+
+                <div className='kfh__scene'>
+                    <div className='kfh__depth kfh__depth--far'>
+                        <span className='kfh__orb kfh__orb--blue' />
+                        <span className='kfh__orb kfh__orb--violet' />
+                        <span className='kfh__orb kfh__orb--gold' />
+                        <div className='kfh__candles kfh__candles--two'>
+                            <CandlePattern />
+                        </div>
+                        <span className='kfh__shape kfh__shape--ring' />
+                        {CANDLES_3D.filter(candle => candle.layer === 'far').map(candle => (
+                            <Candle3D key={candle.id} {...candle} />
+                        ))}
+                        <SymbolLayer layer='far' />
+                        <Particles depth={0} />
+                    </div>
+
+                    <div className='kfh__depth kfh__depth--mid'>
+                        <div className='kfh__candles kfh__candles--one'>
+                            <CandlePattern />
+                        </div>
+                        <div className='kfh__trends'>
+                            <TrendLines />
+                        </div>
+                        <span className='kfh__shape kfh__shape--diamond' />
+                        <span className='kfh__shape kfh__shape--triangle' />
+                        <span className='kfh__shape kfh__shape--hex' />
+                        {CANDLES_3D.filter(candle => candle.layer === 'mid').map(candle => (
+                            <Candle3D key={candle.id} {...candle} />
+                        ))}
+                        <SymbolLayer layer='mid' />
+                        <Particles depth={1} />
+                    </div>
+
+                    <div className='kfh__depth kfh__depth--near'>
+                        {CANDLES_3D.filter(candle => candle.layer === 'near').map(candle => (
+                            <Candle3D key={candle.id} {...candle} />
+                        ))}
+                        <SymbolLayer layer='near' />
+                        <Particles depth={2} />
+                    </div>
+                </div>
+
+                <span className='kfh__grid' />
+                <span className='kfh__reflection' />
+                <span className='kfh__readability' />
+            </div>
+
+            <div className='kfh__content'>
+                <div className='kfh__emblem-wrap'>
+                    <KhabibEmblem />
+                </div>
+                <div className='kfh__headline'>
+                    <span className='kfh__welcome'>
+                        <i aria-hidden='true' />
+                        WELCOME TO
+                        <i aria-hidden='true' />
+                    </span>
+                    <h2 className='kfh__title' data-text='KHABIB FX TRADING HUB'>
+                        KHABIB FX TRADING HUB
+                    </h2>
+                    <p>Your gateway to smarter trading, real-time market insights and automated trading.</p>
+                </div>
+            </div>
+        </section>
+    );
+};
 
 export default KhabibFxHero;
