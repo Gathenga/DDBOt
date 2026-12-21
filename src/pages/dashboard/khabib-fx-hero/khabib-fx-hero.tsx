@@ -272,11 +272,8 @@ const Candle3D = ({ id, tone, duration, delay }: (typeof CANDLES_3D)[number]) =>
             <div className='kfh__candle3d-cuboid'>
                 <span className='kfh__candle3d-wick' />
                 <span className='kfh__candle3d-face kfh__candle3d-face--front' />
-                <span className='kfh__candle3d-face kfh__candle3d-face--back' />
                 <span className='kfh__candle3d-face kfh__candle3d-face--right' />
-                <span className='kfh__candle3d-face kfh__candle3d-face--left' />
                 <span className='kfh__candle3d-face kfh__candle3d-face--top' />
-                <span className='kfh__candle3d-face kfh__candle3d-face--bottom' />
             </div>
         </div>
     </div>

@@ -49,7 +49,6 @@
             radial-gradient(38rem 28rem at 82% 18%, rgb(124 58 237 / 48%), transparent 66%),
             radial-gradient(30rem 24rem at 64% 84%, rgb(14 116 144 / 32%), transparent 68%),
             radial-gradient(24rem 18rem at 92% 78%, rgb(246 211 101 / 18%), transparent 70%);
-        filter: blur(6px);
         opacity: 0.9;
         animation: kfh-aurora-flow 22s ease-in-out infinite alternate;
         will-change: transform, opacity;
@@ -68,9 +67,8 @@
             rgb(246 211 101 / 12%) 300deg,
             transparent 360deg
         );
-        filter: blur(12px);
-        opacity: 0.3;
-        mix-blend-mode: screen;
+        mask-image: radial-gradient(ellipse at center, #000 16%, transparent 72%);
+        opacity: 0.28;
         animation: kfh-holo-spin 34s linear infinite;
         will-change: transform;
     }
@@ -344,14 +342,13 @@
         --kfh-c-side-a: #1d4ed8;
         --kfh-c-side-b: #1e3a8a;
         --kfh-c-top: #cffafe;
-        --kfh-c-bottom: #0f1e52;
         --kfh-c-wick: #a5f3fc;
+        --kfh-c-glow: rgb(96 165 250 / 46%);
 
         position: absolute;
         width: var(--kfh-cw);
         height: var(--kfh-ch);
         opacity: 0.76;
-        filter: drop-shadow(0 0 1.2rem rgb(96 165 250 / 44%));
         pointer-events: none;
 
         &--up {
@@ -360,8 +357,8 @@
             --kfh-c-side-a: #1d4ed8;
             --kfh-c-side-b: #1e3a8a;
             --kfh-c-top: #cffafe;
-            --kfh-c-bottom: #0f1e52;
             --kfh-c-wick: #a5f3fc;
+            --kfh-c-glow: rgb(96 165 250 / 46%);
         }
 
         &--violet {
@@ -370,9 +367,8 @@
             --kfh-c-side-a: #6d28d9;
             --kfh-c-side-b: #3b1d77;
             --kfh-c-top: #ede9fe;
-            --kfh-c-bottom: #1e104a;
             --kfh-c-wick: #ddd6fe;
-            filter: drop-shadow(0 0 1.2rem rgb(167 139 250 / 44%));
+            --kfh-c-glow: rgb(167 139 250 / 46%);
         }
 
         &--gold {
@@ -381,9 +377,8 @@
             --kfh-c-side-a: #b8862e;
             --kfh-c-side-b: #7a571c;
             --kfh-c-top: #fff7d6;
-            --kfh-c-bottom: #4a3411;
             --kfh-c-wick: #fde68a;
-            filter: drop-shadow(0 0 1.2rem rgb(246 211 101 / 40%));
+            --kfh-c-glow: rgb(246 211 101 / 42%);
         }
 
         &--one {
@@ -496,15 +491,10 @@
             width: var(--kfh-cw);
             height: var(--kfh-ch);
             background: linear-gradient(155deg, var(--kfh-c-front-a), var(--kfh-c-front-b));
-            box-shadow: inset 0 0 1.2rem rgb(255 255 255 / 18%);
+            box-shadow:
+                inset 0 0 1.2rem rgb(255 255 255 / 18%),
+                0 0 1.4rem var(--kfh-c-glow);
             transform: translate(-50%, -50%) translateZ(var(--kfh-cd2));
-        }
-
-        &--back {
-            width: var(--kfh-cw);
-            height: var(--kfh-ch);
-            background: linear-gradient(155deg, var(--kfh-c-side-b), var(--kfh-c-side-a));
-            transform: translate(-50%, -50%) rotateY(180deg) translateZ(var(--kfh-cd2));
         }
 
         &--right {
@@ -514,25 +504,11 @@
             transform: translate(-50%, -50%) rotateY(90deg) translateZ(var(--kfh-cw2));
         }
 
-        &--left {
-            width: var(--kfh-cd);
-            height: var(--kfh-ch);
-            background: linear-gradient(160deg, var(--kfh-c-side-b), var(--kfh-c-side-a));
-            transform: translate(-50%, -50%) rotateY(-90deg) translateZ(var(--kfh-cw2));
-        }
-
         &--top {
             width: var(--kfh-cw);
             height: var(--kfh-cd);
             background: linear-gradient(135deg, #ffffff, var(--kfh-c-top));
             transform: translate(-50%, -50%) rotateX(90deg) translateZ(var(--kfh-ch2));
-        }
-
-        &--bottom {
-            width: var(--kfh-cw);
-            height: var(--kfh-cd);
-            background: var(--kfh-c-bottom);
-            transform: translate(-50%, -50%) rotateX(-90deg) translateZ(var(--kfh-ch2));
         }
     }
 
@@ -743,9 +719,6 @@
         background-clip: text;
         -webkit-background-clip: text;
         -webkit-text-fill-color: transparent;
-        filter:
-            drop-shadow(0 0 1.6rem rgb(96 165 250 / 34%))
-            drop-shadow(0 0 0.9rem rgb(246 211 101 / 16%));
         animation: kfh-metal-flow 12s ease-in-out infinite alternate;
         will-change: background-position;
     }
