@@ -132,6 +132,7 @@ const AstraTradingCentre = () => {
     const [chat_error, setChatError] = useState<string | null>(null);
     const [last_response_model, setLastResponseModel] = useState<string | null>(null);
     const chat_end_ref = useRef<HTMLDivElement | null>(null);
+    const status_inflight_ref = useRef(false);
 
     const [strategies, setStrategies] = useState<TAstraStrategy[]>([]);
     const [backtests, setBacktests] = useState<TAstraBacktest[]>([]);
@@ -159,6 +160,9 @@ const AstraTradingCentre = () => {
     );
 
     const refreshStatus = useCallback(async (account_id?: string) => {
+        // Single-flight: one status check at a time so the server and Deriv are not hammered.
+        if (status_inflight_ref.current) return;
+        status_inflight_ref.current = true;
         setStatusLoading(true);
         try {
             const next = await fetchAstraStatus(account_id || selected_account_id || undefined);
@@ -175,6 +179,7 @@ const AstraTradingCentre = () => {
         } catch (error) {
             setStatusError(error instanceof Error ? error.message : 'Status could not be loaded.');
         } finally {
+            status_inflight_ref.current = false;
             setStatusLoading(false);
         }
     }, [selected_account_id]);
@@ -932,10 +937,15 @@ const AstraTradingCentre = () => {
                                     : snapshot.tick_status}
                             </b>
                         </div>
-                        <div>
+                        <div className='astra-metric astra-metric--wide'>
                             <span>Counters</span>
                             <b className='astra-counters'>
-                                missed {snapshot.missed_ticks} · skipped {snapshot.skipped_ticks} · rejected {snapshot.rejected_purchases} · dup ticks {snapshot.duplicate_ticks_blocked} · dup buys {snapshot.duplicate_purchases_blocked} · stale {snapshot.stale_signals}
+                                <span>missed {snapshot.missed_ticks}</span>
+                                <span>skipped {snapshot.skipped_ticks}</span>
+                                <span>rejected {snapshot.rejected_purchases}</span>
+                                <span>dup ticks {snapshot.duplicate_ticks_blocked}</span>
+                                <span>dup buys {snapshot.duplicate_purchases_blocked}</span>
+                                <span>stale {snapshot.stale_signals}</span>
                             </b>
                         </div>
                     </div>

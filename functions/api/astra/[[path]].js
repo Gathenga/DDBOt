@@ -13,6 +13,7 @@
 import { extractDigitsAndPrices,marketStudy, runBacktest } from './backtest.js';
 import {
     DERIV_PUBLIC_APP_ID,
+    DerivApiError,
     fetchActiveSymbols,
     fetchContractsFor,
     fetchPayoutMultiplier,
@@ -252,35 +253,88 @@ async function readJson(request) {
 }
 
 const SYMBOLS_CACHE_MS = 15 * 60 * 1000;
+const SYMBOLS_BACKOFF_MS = 45 * 1000;
+let symbols_inflight = null;
+let symbols_backoff_until = 0;
+
+const isRateLimitError = error => error?.code === 'DERIV_RATE_LIMITED' || /429|rate limit/i.test(String(error?.message || ''));
+
+const readCacheRow = async (db, key) => {
+    try {
+        return await db.prepare('SELECT value, updated_at FROM astra_cache WHERE key = ?').bind(key).first();
+    } catch {
+        return null;
+    }
+};
 
 /** Cache the real Deriv symbols list in D1 so public status checks do not hit rate limits. */
 async function fetchSymbolsCached(context, options) {
     const db = getAstraDb(context.env);
     const now = Date.now();
+    let stale = null;
     if (db) {
         await ensureAstraSchema(db);
-        try {
-            const row = await db.prepare("SELECT value, updated_at FROM astra_cache WHERE key = 'active_symbols'").first();
-            if (row && now - Number(row.updated_at) < SYMBOLS_CACHE_MS) {
+        const row = await readCacheRow(db, 'active_symbols');
+        if (row) {
+            try {
                 const cached = JSON.parse(row.value || '[]');
-                if (Array.isArray(cached) && cached.length) return cached;
+                if (Array.isArray(cached) && cached.length) {
+                    if (now - Number(row.updated_at) < SYMBOLS_CACHE_MS) return cached;
+                    stale = cached;
+                }
+            } catch {
+                // Ignore a corrupted cache row and fetch fresh symbols.
             }
-        } catch {
-            // The cache is optional. Use the live Deriv request below.
+        }
+        // Cross-isolate backoff: after a 429, serve the stale cache or fail
+        // fast instead of adding load to the rate-limited gateway.
+        const backoff = await readCacheRow(db, 'active_symbols_backoff');
+        const backoff_until = Math.max(symbols_backoff_until, Number(backoff?.value) || 0);
+        if (now < backoff_until) {
+            if (stale) return stale;
+            throw new DerivApiError(`Deriv is rate limiting market data (HTTP 429). Retry in about ${Math.max(1, Math.ceil((backoff_until - now) / 1000))} seconds.`, 'DERIV_RATE_LIMITED');
         }
     }
-    const symbols = await fetchActiveSymbols({ ...derivOptions(context), ...(options || {}), force: true });
-    if (db && symbols.length) {
+    if (symbols_inflight) return symbols_inflight;
+    const request = (async () => {
         try {
-            await db
-                .prepare("INSERT INTO astra_cache (key, value, updated_at) VALUES ('active_symbols', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
-                .bind(JSON.stringify(symbols), now)
-                .run();
-        } catch {
-            // Cache write failure must not break market data.
+            const symbols = await fetchActiveSymbols({ ...derivOptions(context), ...(options || {}) });
+            if (db && symbols.length) {
+                try {
+                    await db
+                        .prepare("INSERT INTO astra_cache (key, value, updated_at) VALUES ('active_symbols', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+                        .bind(JSON.stringify(symbols), Date.now())
+                        .run();
+                } catch {
+                    // Cache write failure must not break market data.
+                }
+            }
+            if (stale && !symbols.length) return stale;
+            return symbols;
+        } catch (error) {
+            if (isRateLimitError(error)) {
+                const delay = SYMBOLS_BACKOFF_MS;
+                symbols_backoff_until = Date.now() + delay;
+                if (db) {
+                    try {
+                        await db
+                            .prepare("INSERT INTO astra_cache (key, value, updated_at) VALUES ('active_symbols_backoff', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+                            .bind(String(Date.now() + delay), Date.now())
+                            .run();
+                    } catch {
+                        // The in-memory cooldown still applies.
+                    }
+                }
+            }
+            // Prefer older real symbols over an error card while Deriv cools down.
+            if (stale) return stale;
+            throw error;
+        } finally {
+            if (symbols_inflight === request) symbols_inflight = null;
         }
-    }
-    return symbols;
+    })();
+    symbols_inflight = request;
+    return request;
 }
 
 const findSymbolCached = async (context, symbol) => (await fetchSymbolsCached(context)).find(item => item.symbol === symbol) || null;

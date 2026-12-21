@@ -301,10 +301,16 @@
         align-items: flex-start;
         gap: 12px;
 
+        > div {
+            min-width: 0;
+        }
+
         h2 {
             font-size: 17px;
             font-weight: 800;
             letter-spacing: 0.01em;
+            overflow-wrap: break-word;
+            text-wrap: balance;
         }
 
         p {
@@ -802,6 +808,24 @@
             font-size: 13px;
             word-break: break-word;
         }
+
+        > .astra-metric--wide {
+            grid-column: 1 / -1;
+            padding: 11px 13px;
+        }
+    }
+}
+
+.astra-counters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 3px;
+    font-weight: 700;
+    line-height: 1.65;
+
+    > span {
+        white-space: nowrap;
     }
 }
 

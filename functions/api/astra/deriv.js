@@ -22,6 +22,34 @@ export class DerivApiError extends Error {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+const MAX_UPGRADE_ATTEMPTS = 3;
+const UPGRADE_BACKOFF_BASE_MS = 800;
+const UPGRADE_BACKOFF_CAP_MS = 8000;
+
+/** Exponential backoff with jitter so parallel clients do not retry together. */
+const backoffWithJitter = attempt => {
+    const exp = Math.min(UPGRADE_BACKOFF_CAP_MS, UPGRADE_BACKOFF_BASE_MS * 2 ** attempt);
+    return Math.round(exp * (0.75 + Math.random() * 0.5));
+};
+
+/** Use the Retry-After header when Deriv sends one, otherwise back off. */
+const retryAfterMs = (response, attempt) => {
+    let header = null;
+    try {
+        header = response?.headers?.get?.('retry-after');
+    } catch {
+        header = null;
+    }
+    const seconds = Number(header);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.min(60000, Math.round(seconds * 1000));
+    return backoffWithJitter(attempt);
+};
+
+// Shared per-isolate cooldown after Deriv answers 429 on a WebSocket upgrade.
+// Other requests fail fast instead of adding load to a rate-limited gateway.
+let rate_limited_until = 0;
+const rateLimitCooldownMs = () => Math.max(0, rate_limited_until - Date.now());
+
 /** Open a WebSocket with the standard constructor and wait until it is open. */
 const directSocket = url =>
     new Promise((resolve, reject) => {
@@ -77,7 +105,8 @@ const workerSocketUpgrade = async url => {
     }
     let last_status = 0;
     let last_error = null;
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < MAX_UPGRADE_ATTEMPTS; attempt += 1) {
+        let attempt_retry_after_ms = 0;
         for (const target of hosts) {
             const https_url = target.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
             try {
@@ -87,6 +116,7 @@ const workerSocketUpgrade = async url => {
                 const socket = response.webSocket;
                 if (!socket) {
                     last_status = response.status;
+                    if (response.status === 429) attempt_retry_after_ms = Math.max(attempt_retry_after_ms, retryAfterMs(response, attempt));
                     continue;
                 }
                 try {
@@ -100,8 +130,16 @@ const workerSocketUpgrade = async url => {
                 last_error = error;
             }
         }
-        if (last_status === 429 || last_status >= 500) await sleep(600 * (attempt + 1));
-        else break;
+        if (last_status === 429 || last_status >= 500) {
+            if (attempt + 1 >= MAX_UPGRADE_ATTEMPTS) break;
+            const delay = last_status === 429 ? attempt_retry_after_ms || backoffWithJitter(attempt) : backoffWithJitter(attempt);
+            if (last_status === 429) rate_limited_until = Math.max(rate_limited_until, Date.now() + delay);
+            await sleep(delay);
+        } else break;
+    }
+    if (last_status === 429) {
+        const seconds = Math.max(1, Math.ceil((rate_limited_until - Date.now()) / 1000));
+        throw new DerivApiError(`Deriv is rate limiting market data (HTTP 429). Retry in about ${seconds} seconds.`, 'DERIV_RATE_LIMITED');
     }
     throw new DerivApiError(
         last_status ? `Deriv WebSocket upgrade failed with status ${last_status}.` : last_error?.message || 'Could not open a WebSocket to Deriv.',
@@ -141,6 +179,13 @@ export const derivRequest = (payload, options = {}) =>
         const url = DERIV_WS_URL.includes('/trading/v1/options/ws/public') ? DERIV_WS_URL : `${DERIV_WS_URL}?app_id=${encodeURIComponent(app_id)}`;
         const socket_factory = options.socket_factory || defaultSocketFactory;
         const timeout_ms = options.timeout_ms || 20000;
+        // Fail fast while Deriv is known to be rate limiting this egress. A
+        // custom socket factory (tests) is never affected.
+        const cooldown = rateLimitCooldownMs();
+        if (!options.socket_factory && !options.ignore_rate_limit_cooldown && cooldown > 0) {
+            reject(new DerivApiError(`Deriv is rate limiting market data (HTTP 429). Retry in about ${Math.ceil(cooldown / 1000)} seconds.`, 'DERIV_RATE_LIMITED'));
+            return;
+        }
         request_sequence += 1;
         const req_id = request_sequence;
         let settled = false;
@@ -217,26 +262,37 @@ export const derivRequest = (payload, options = {}) =>
     });
 
 let symbols_cache = null;
+let symbols_inflight = null;
 const SYMBOLS_CACHE_MS = 5 * 60 * 1000;
 
 export const fetchActiveSymbols = async (options = {}) => {
     const now = Date.now();
-    if (!options.force && symbols_cache && now - symbols_cache.at < SYMBOLS_CACHE_MS) return symbols_cache.symbols;
-    const response = await derivRequest({ active_symbols: 'brief' }, options);
-    const symbols = Array.isArray(response.active_symbols) ? response.active_symbols : [];
-    const shaped = symbols.map(item => ({
-        symbol: String(item.symbol ?? item.underlying_symbol ?? ''),
-        display_name: String(item.display_name ?? item.underlying_symbol_name ?? item.symbol ?? item.underlying_symbol ?? ''),
-        market: String(item.market ?? ''),
-        submarket: String(item.submarket ?? ''),
-        market_display_name: String(item.market_display_name ?? ''),
-        submarket_display_name: String(item.submarket_display_name ?? ''),
-        pip: Number(item.pip ?? item.pip_size ?? 0.01) || 0.01,
-        exchange_is_open: item.exchange_is_open === 1 || item.exchange_is_open === true,
-        is_trading_suspended: item.is_trading_suspended === 1 || item.is_trading_suspended === true,
-    })).filter(item => item.symbol);
-    if (shaped.length) symbols_cache = { at: now, symbols: shaped };
-    return shaped;
+    if (symbols_cache && now - symbols_cache.at < SYMBOLS_CACHE_MS) return symbols_cache.symbols;
+    // Single-flight: share one Deriv request between concurrent callers.
+    if (symbols_inflight) return symbols_inflight;
+    const request = (async () => {
+        try {
+            const response = await derivRequest({ active_symbols: 'brief' }, options);
+            const symbols = Array.isArray(response.active_symbols) ? response.active_symbols : [];
+            const shaped = symbols.map(item => ({
+                symbol: String(item.symbol ?? item.underlying_symbol ?? ''),
+                display_name: String(item.display_name ?? item.underlying_symbol_name ?? item.symbol ?? item.underlying_symbol ?? ''),
+                market: String(item.market ?? ''),
+                submarket: String(item.submarket ?? ''),
+                market_display_name: String(item.market_display_name ?? ''),
+                submarket_display_name: String(item.submarket_display_name ?? ''),
+                pip: Number(item.pip ?? item.pip_size ?? 0.01) || 0.01,
+                exchange_is_open: item.exchange_is_open === 1 || item.exchange_is_open === true,
+                is_trading_suspended: item.is_trading_suspended === 1 || item.is_trading_suspended === true,
+            })).filter(item => item.symbol);
+            if (shaped.length) symbols_cache = { at: Date.now(), symbols: shaped };
+            return shaped;
+        } finally {
+            if (symbols_inflight === request) symbols_inflight = null;
+        }
+    })();
+    symbols_inflight = request;
+    return request;
 };
 
 export const findSymbol = async (symbol, options = {}) => {
