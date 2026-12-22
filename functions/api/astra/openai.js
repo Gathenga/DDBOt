@@ -191,6 +191,149 @@ export const extractFunctionCalls = data => {
         }));
 };
 
+const runProbe = async (env, body, fetchImpl) => {
+    try {
+        const response = await createResponse(env, { store: false, ...body }, { fetchImpl });
+        return {
+            ok: true,
+            model: response.returned_model,
+            response_id: response.response_id,
+            text: extractOutputText(response.data),
+            calls: extractFunctionCalls(response.data),
+            usage: response.usage,
+            cost_usd: response.cost_usd,
+            error: null,
+            error_code: null,
+            http_status: null,
+        };
+    } catch (error) {
+        if (error instanceof OpenAIError) {
+            return { ok: false, model: null, text: '', calls: [], error: error.message, error_code: error.code, http_status: error.status || null };
+        }
+        return {
+            ok: false,
+            model: null,
+            text: '',
+            calls: [],
+            error: error instanceof Error ? error.message : 'OpenAI request failed.',
+            error_code: 'OPENAI_ERROR',
+            http_status: null,
+        };
+    }
+};
+
+/**
+ * Real end-to-end check of the configured model through the Responses API.
+ * It sends three small requests (plain text, structured output and a required
+ * function call) and reports the real replies or the real API error. It never
+ * substitutes another model and never invents a result.
+ */
+export const probeAstraModel = async (env, { fetchImpl = fetch } = {}) => {
+    const started_at = Date.now();
+    const configured_model = getAstraModel(env);
+    const text = await runProbe(env, { input: 'Reply with exactly: OK', max_output_tokens: 16 }, fetchImpl);
+    const structured = await runProbe(
+        env,
+        {
+            input: 'Return ok true and the word ready.',
+            max_output_tokens: 40,
+            text: {
+                format: {
+                    type: 'json_schema',
+                    name: 'astra_probe',
+                    strict: true,
+                    schema: {
+                        type: 'object',
+                        properties: { ok: { type: 'boolean' }, word: { type: 'string' } },
+                        required: ['ok', 'word'],
+                        additionalProperties: false,
+                    },
+                },
+            },
+        },
+        fetchImpl
+    );
+    let structured_value = null;
+    if (structured.ok) {
+        try {
+            structured_value = JSON.parse(structured.text);
+        } catch {
+            structured_value = null;
+        }
+    }
+    const fn = await runProbe(
+        env,
+        {
+            input: 'Call astra_probe_echo with value probe-ok.',
+            max_output_tokens: 60,
+            tools: [
+                {
+                    type: 'function',
+                    name: 'astra_probe_echo',
+                    description: 'Echo the provided value.',
+                    parameters: {
+                        type: 'object',
+                        properties: { value: { type: 'string' } },
+                        required: ['value'],
+                        additionalProperties: false,
+                    },
+                },
+            ],
+            tool_choice: { type: 'function', name: 'astra_probe_echo' },
+        },
+        fetchImpl
+    );
+    const call = fn.ok ? fn.calls.find(item => item.name === 'astra_probe_echo') || null : null;
+    let call_arguments = null;
+    if (call) {
+        try {
+            call_arguments = JSON.parse(call.arguments || '{}');
+        } catch {
+            call_arguments = null;
+        }
+    }
+    const checks = {
+        text: {
+            ok: text.ok && text.text.trim().length > 0,
+            model: text.model,
+            reply: text.ok ? text.text.trim().slice(0, 120) : null,
+            usage: text.ok ? text.usage : null,
+            error: text.ok ? null : text.error,
+            error_code: text.ok ? null : text.error_code,
+            http_status: text.ok ? null : text.http_status,
+        },
+        structured_output: {
+            ok: structured.ok && !!structured_value && structured_value.ok === true && typeof structured_value.word === 'string',
+            model: structured.model,
+            value: structured_value,
+            error: structured.ok ? null : structured.error,
+            error_code: structured.ok ? null : structured.error_code,
+            http_status: structured.ok ? null : structured.http_status,
+        },
+        function_calling: {
+            ok: fn.ok && !!call && !!call_arguments && call_arguments.value === 'probe-ok',
+            model: fn.model,
+            call: call ? { name: call.name, arguments: call_arguments ?? call.arguments, call_id: call.call_id } : null,
+            error: fn.ok ? null : fn.error,
+            error_code: fn.ok ? null : fn.error_code,
+            http_status: fn.ok ? null : fn.http_status,
+        },
+    };
+    const failed = Object.values(checks).filter(item => !item.ok);
+    const errors = failed.map(item => ({ error: item.error, error_code: item.error_code, http_status: item.http_status }));
+    const result_models = Array.from(new Set(Object.values(checks).map(item => item.model).filter(Boolean)));
+    return {
+        status: failed.length === 0 ? 'VERIFIED' : 'FAILED',
+        model: { configured_id: configured_model, returned_ids: result_models },
+        checks,
+        errors,
+        credits_error: errors.some(item => item.error_code === 'insufficient_quota' || /no credits remaining|insufficient_quota|billing/i.test(String(item.error || ''))),
+        cost_usd: Math.round(([text, structured, fn].reduce((sum, item) => sum + (item.cost_usd || 0), 0) + Number.EPSILON) * 1_000_000) / 1_000_000,
+        duration_ms: Date.now() - started_at,
+        probed_at: Date.now(),
+    };
+};
+
 /** Send one Responses API request. No model fallback is ever attempted. */
 export const createResponse = async (env, body, { fetchImpl = fetch  } = {}) => {
     const api_key = String(env?.OPENAI_API_KEY || '').trim();

@@ -28,6 +28,7 @@ import {
 } from '@/utils/execution-mode';
 import { subscribeToLiveTicks, type TLiveTick } from '@/utils/live-ticks';
 import { fetchSupportedContractTypesOrNull } from './analysis-api';
+import { digitFromPrice } from './analysis-utils';
 import { waitForContractUpdate } from './contract-monitor';
 import { proposalKey, scannerProposalStream } from './proposal-stream';
 import { fetchLiveBalance } from './signal-execution';
@@ -122,6 +123,14 @@ export type TScannerDiagnostics = {
     contract_id: number | null;
     outcome: 'pending' | 'confirmed' | 'settled' | 'rejected' | 'failed';
     reject_reason: string | null;
+    /** Last digit of the observed signal tick. It is NOT the Deriv entry digit. */
+    observed_digit: number | null;
+    /** Accepted entry spot and its last digit, taken from the Deriv contract. */
+    entry_spot: number | null;
+    entry_digit: number | null;
+    /** Exit spot and its last digit, taken from the settled Deriv contract. */
+    exit_spot: number | null;
+    exit_digit: number | null;
 };
 
 export type TScannerTradeRecord = {
@@ -134,6 +143,11 @@ export type TScannerTradeRecord = {
     step: number;
     started_at: number;
     settled_at: number | null;
+    observed_digit: number | null;
+    entry_spot: number | null;
+    entry_digit: number | null;
+    exit_spot: number | null;
+    exit_digit: number | null;
 };
 
 export type TScannerTraderState = {
@@ -177,6 +191,32 @@ const ruleContract = (rule: TScannerRule) => (rule.side === 'over' ? 'DIGITOVER'
 const MAX_SUPER_TICK_QUEUE = 20;
 const MAX_DIAGNOSTICS = 50;
 const RETRYABLE_QUOTE_ERRORS = new Set(['PriceMoved', 'InvalidContractProposal', 'ContractBuyValidationError']);
+// A rejected quote or purchase does not end the session by itself: the next
+// live tick can try again. These errors do end it, and so does a run of
+// consecutive rejections, so a broken setup cannot loop forever.
+const FATAL_REJECT_CODES = new Set([
+    'RateLimit',
+    'AuthorizationRequired',
+    'InvalidToken',
+    'AccountNotAuthorized',
+    'InvalidCurrency',
+    'CurrencyMismatch',
+]);
+const MAX_CONSECUTIVE_REJECTIONS = 5;
+const isFatalRejectCode = (code?: string | null): boolean =>
+    !!code && (FATAL_REJECT_CODES.has(code) || /authoriz|token|currency/i.test(code));
+
+/** Number of decimal places for a Deriv symbol, from the shared symbol list. */
+const symbolDecimals = (symbol: string): number | null => {
+    const info = api_base as unknown as { pip_sizes?: Record<string, number | string> };
+    const value = Number(info?.pip_sizes?.[symbol]);
+    if (!Number.isFinite(value) || value < 0 || value > 8) return null;
+    return Math.round(value);
+};
+const lastDigitOf = (price: number | null, decimals: number | null): number | null => {
+    if (price === null || decimals === null || !Number.isFinite(price)) return null;
+    return digitFromPrice(price, decimals);
+};
 
 export type TValidatedScannerConfig = Omit<TScannerTraderConfig, 'initial' | 'recovery' | 'max_concurrent_contracts'> & {
     initial: TScannerRule;
@@ -410,6 +450,11 @@ const toDiagnostics = (mode: TScannerSpeed): TScannerDiagnostics => {
             contract_id: null,
             outcome: 'pending',
             reject_reason: null,
+            observed_digit: null,
+            entry_spot: null,
+            entry_digit: null,
+            exit_spot: null,
+            exit_digit: null,
         };
     }
     return {
@@ -435,6 +480,11 @@ const toDiagnostics = (mode: TScannerSpeed): TScannerDiagnostics => {
         contract_id: timing.contract_id,
         outcome: timing.outcome,
         reject_reason: timing.reject_reason,
+        observed_digit: null,
+        entry_spot: null,
+        entry_digit: null,
+        exit_spot: null,
+        exit_digit: null,
     };
 };
 
@@ -543,6 +593,7 @@ export const startScannerTrading = async (
     let pause_requested = false;
     let finished = false;
     let buying = false;
+    let consecutive_rejections = 0;
     let fast_skip_next = false;
     let last_epoch: number | null = null;
     let connection_status = 'connecting';
@@ -674,6 +725,14 @@ export const startScannerTrading = async (
         record.outcome = outcome;
         record.profit = settled.profit;
         record.payout = payout;
+        // Accepted entry and exit come from the Deriv contract itself. The last
+        // digit is computed from the real contract spot, never from the tick
+        // that triggered the signal.
+        const decimals = symbolDecimals(plan.symbol);
+        record.entry_spot = settled.entry_tick;
+        record.entry_digit = lastDigitOf(settled.entry_tick, decimals);
+        record.exit_spot = settled.exit_tick;
+        record.exit_digit = lastDigitOf(settled.exit_tick, decimals);
         profit = round2(profit + contract_profit);
         total_payout = round2(total_payout + payout);
         const returned = settled.payout !== null ? settled.payout : outcome === 'won' ? record.stake + contract_profit : 0;
@@ -691,16 +750,23 @@ export const startScannerTrading = async (
 
         markContractSettled(contract_id, settled_at);
         // Update the matching diagnostic row with the real settlement time.
+        const spot_fields = {
+            entry_spot: record.entry_spot,
+            entry_digit: record.entry_digit,
+            exit_spot: record.exit_spot,
+            exit_digit: record.exit_digit,
+        };
         const diag_index = diagnostics_history.findIndex(item => item.contract_id === contract_id);
         if (diag_index >= 0) {
             diagnostics_history[diag_index] = {
                 ...diagnostics_history[diag_index],
+                ...spot_fields,
                 contract_settled_at: settled_at,
                 outcome: 'settled',
             };
         }
         if (pending_diagnostics && pending_diagnostics.contract_id === contract_id) {
-            pending_diagnostics = { ...pending_diagnostics, contract_settled_at: settled_at, outcome: 'settled' };
+            pending_diagnostics = { ...pending_diagnostics, ...spot_fields, contract_settled_at: settled_at, outcome: 'settled' };
         }
 
         if (outcome === 'won' || outcome === 'lost') {
@@ -726,6 +792,7 @@ export const startScannerTrading = async (
         update({
             active_contract_id: activeContractId(),
             open_contracts: openCount(),
+            phase: stop_requested ? state.phase : pause_requested ? 'paused' : 'waiting_tick',
             wins,
             losses,
             profit,
@@ -782,8 +849,10 @@ export const startScannerTrading = async (
                 fatal: `Currency mismatch: the active Deriv account uses ${live_currency}, not ${currency}. No trade was sent.`,
             };
         }
-        if (connection_status === 'disconnected' || connection_status === 'error') {
-            return { ok: false, fatal: 'The WebSocket connection was lost. No trade was sent.' };
+        if (connection_status !== 'live') {
+            // A short drop does not end the session. No purchase is sent while
+            // the live feed is down, and trading resumes when ticks return.
+            return { ok: false, missed: 'Waiting for the Deriv live feed to come back. No trade is sent while disconnected.' };
         }
         if (mode === 'super' && openCount() >= max_concurrent) {
             return { ok: false, missed: 'Maximum concurrent contracts reached.' };
@@ -829,6 +898,7 @@ export const startScannerTrading = async (
         markEligibleSignal();
         const instrument = scannerInstrument(plan, rule, stake);
         const expected_key = proposalKey(instrument, currency);
+        const observed_digit = lastDigitOf(tick.price, symbolDecimals(plan.symbol));
 
         let quote_id = '';
         let quote_ask = 0;
@@ -838,13 +908,22 @@ export const startScannerTrading = async (
         const finishRejected = (reason: string, fatal: boolean) => {
             markExecutionRejected(reason);
             const diag = toDiagnostics(mode);
+            diag.observed_digit = observed_digit;
+            diag.request_id = request_id_label;
             pushDiagnostics(diag);
             buying = false;
+            if (!fatal) {
+                consecutive_rejections += 1;
+                if (consecutive_rejections >= MAX_CONSECUTIVE_REJECTIONS) {
+                    fatal = true;
+                    reason = `Stopped after ${MAX_CONSECUTIVE_REJECTIONS} rejected trades in a row. Last error: ${reason}`;
+                }
+            }
             if (fatal) {
                 error_message = reason;
                 requestStop(reason);
             } else {
-                update({ phase: 'waiting_tick', status_text: reason });
+                update({ phase: 'waiting_tick', status_text: `${reason} Waiting for the next live tick.` });
             }
         };
 
@@ -880,7 +959,11 @@ export const startScannerTrading = async (
                 }
                 if (!quote.ok) {
                     markExecutionStage('proposal_received');
-                    finishRejected(`Deriv rejected the quote: ${quote.error} No trade was sent.`, mode !== 'super');
+                    request_id_label = quote.request_id !== undefined ? `quote-${quote.request_id}` : null;
+                    finishRejected(
+                        `Deriv rejected the quote: ${quote.error} No trade was sent.`,
+                        isFatalRejectCode(quote.error_code)
+                    );
                     return;
                 }
                 quote_id = quote.proposal.id;
@@ -926,7 +1009,11 @@ export const startScannerTrading = async (
                         return;
                     }
                     if (!fresh.ok) {
-                        finishRejected(`Deriv rejected the quote: ${fresh.error} No trade was sent.`, mode !== 'super');
+                        request_id_label = fresh.request_id !== undefined ? `quote-${fresh.request_id}` : null;
+                        finishRejected(
+                            `Deriv rejected the quote: ${fresh.error} No trade was sent.`,
+                            isFatalRejectCode(fresh.error_code)
+                        );
                         return;
                     }
                     quote_id = fresh.proposal.id;
@@ -962,19 +1049,11 @@ export const startScannerTrading = async (
                     recordRejectedPurchase();
                     continue;
                 }
-                finishRejected(
-                    `Deriv rejected the purchase: ${result.error}`,
-                    mode !== 'super' || code === 'RateLimit'
-                );
-                if (mode !== 'super') return;
-                if (code === 'RateLimit') {
-                    // Rate limits stop the session safely. No purchase is pretended.
-                    return;
-                }
+                finishRejected(`Deriv rejected the purchase: ${result.error}`, isFatalRejectCode(code));
                 return;
             }
             if (!bought || !bought.ok) {
-                finishRejected('Deriv did not confirm the purchase. No trade is counted.', mode !== 'super');
+                finishRejected('Deriv did not confirm the purchase. No trade is counted.', false);
                 return;
             }
 
@@ -987,6 +1066,7 @@ export const startScannerTrading = async (
             markExecutionStage('purchase_confirmed', { contract_id, request_id: request_id_label ?? undefined });
             markContractOpened(contract_id);
 
+            consecutive_rejections = 0;
             trades += 1;
             total_stake = round2(total_stake + stake_paid);
             balance_estimate = round2(balance_estimate - stake_paid);
@@ -1000,11 +1080,18 @@ export const startScannerTrading = async (
                 step,
                 started_at: confirmed_at,
                 settled_at: null,
+                observed_digit,
+                entry_spot: null,
+                entry_digit: null,
+                exit_spot: null,
+                exit_digit: null,
             };
             records.unshift(record);
             open_contracts.set(contract_id, { record, rule });
 
             const diag = toDiagnostics(mode);
+            diag.observed_digit = observed_digit;
+            diag.request_id = request_id_label;
             pending_diagnostics = diag;
             pushDiagnostics(diag);
 
@@ -1183,7 +1270,10 @@ export const startScannerTrading = async (
         },
         onError: (_symbol, message) => {
             connection_status = 'error';
-            update({ connection_status: 'error', status_text: message || 'The live tick stream reported an error.' });
+            update({
+                connection_status: 'error',
+                status_text: `${message || 'The live tick stream reported an error.'} No purchase is sent while the feed is down. The scanner waits for the feed to return.`,
+            });
         },
         onSubscribed: () => {
             connection_status = 'live';
@@ -1192,9 +1282,15 @@ export const startScannerTrading = async (
         onStatus: (_symbol, status) => {
             connection_status = status;
             update({ connection_status: status });
-            if (status === 'disconnected' && state.running && !finished) {
-                error_message = 'The WebSocket connection was lost. No new purchase will be sent.';
-                requestStop(error_message);
+            // A socket drop pauses buying but does not end the session. The
+            // shared tick manager reconnects and trading continues on new ticks.
+            if (!finished && state.running && status !== 'live') {
+                update({
+                    status_text:
+                        status === 'disconnected'
+                            ? 'Deriv connection lost. No purchase is sent. Waiting for the live feed to return; the session stays open.'
+                            : state.status_text,
+                });
             }
         },
     });

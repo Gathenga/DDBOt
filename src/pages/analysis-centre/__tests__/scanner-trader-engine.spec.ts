@@ -5,6 +5,7 @@ import {
     getExecutionMetrics,
     getExecutionStatsSnapshotForTests,
 } from '@/utils/execution-mode';
+import { FakeDerivServer, sleep, waitFor } from '../__fixtures__/fake-deriv-server';
 import { proposalKey, scannerProposalStream } from '../proposal-stream';
 import {
     getScannerTraderSnapshot,
@@ -13,7 +14,6 @@ import {
     stopScannerTrading,
     type TScannerTraderConfig,
 } from '../scanner-trader';
-import { FakeDerivServer, sleep, waitFor } from '../__fixtures__/fake-deriv-server';
 
 jest.mock('@/external/bot-skeleton', () => ({
     api_base: { api: null, account_info: { currency: 'USD' }, active_symbols: [], pip_sizes: {} },
@@ -28,7 +28,11 @@ jest.mock('@/components/trade-celebration', () => ({
     notifyContractSettled: jest.fn(),
 }));
 
-const mock_api_base = api_base as unknown as { api: unknown; account_info: { currency: string } };
+const mock_api_base = api_base as unknown as {
+    api: unknown;
+    account_info: { currency: string };
+    pip_sizes?: Record<string, number>;
+};
 
 const baseConfig = (overrides: Partial<TScannerTraderConfig> = {}): TScannerTraderConfig => ({
     symbol: 'R_100',
@@ -86,6 +90,7 @@ const cleanup = async () => {
     resetScannerTrading();
     scannerProposalStream.resetForTests();
     mock_api_base.api = null;
+    mock_api_base.pip_sizes = undefined;
     server = null;
 };
 
@@ -287,6 +292,89 @@ describe('Digit Scanner low-latency execution engine', () => {
         await sleep(40);
         expect(fake.buy_requests).toBe(0);
         expect(fake.proposal_requests).toBe(0);
+    });
+
+    it('SLOW continues on the next tick after one rejected purchase and stops after five in a row', async () => {
+        const fake = new FakeDerivServer({ proposal_latency_ms: 5, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'slow', max_concurrent_contracts: 1 });
+        fake.buy_error_codes.push('MarketIsClosed');
+
+        fake.emitTick(1);
+        await waitFor(() => getExecutionMetrics().rejected_purchases === 1, 1500, 'first rejection');
+        let snapshot = getScannerTraderSnapshot();
+        expect(snapshot.running).toBe(true);
+        expect(snapshot.trades).toBe(0);
+        expect(snapshot.phase).toBe('waiting_tick');
+
+        // The next live tick is evaluated normally and can still buy.
+        fake.emitTick(2);
+        await waitFor(() => getScannerTraderSnapshot().trades === 1, 1500, 'purchase after rejection');
+        fake.settle(5001, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 1, 1000, 'settlement after rejection');
+        expect(getScannerTraderSnapshot().running).toBe(true);
+
+        // Five rejections in a row end the session safely instead of looping.
+        fake.buy_error_codes.push('MarketIsClosed', 'MarketIsClosed', 'MarketIsClosed', 'MarketIsClosed', 'MarketIsClosed');
+        for (let epoch = 3; epoch <= 7; epoch += 1) {
+            fake.emitTick(epoch);
+            await sleep(30);
+        }
+        await waitFor(() => !getScannerTraderSnapshot().running, 2000, 'session ends after five rejections');
+        snapshot = getScannerTraderSnapshot();
+        expect(snapshot.stop_reason).toContain('rejected trades in a row');
+        expect(snapshot.trades).toBe(1);
+    });
+
+    it('records the accepted Deriv entry spot and digit separately from the observed signal digit', async () => {
+        mock_api_base.pip_sizes = { R_100: 2 };
+        const fake = new FakeDerivServer({ proposal_latency_ms: 5, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+
+        fake.emitTick(1, 100.37);
+        await waitFor(() => getScannerTraderSnapshot().open_contracts === 1, 1500, 'contract open');
+        fake.settle(5001, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 1, 1000, 'settlement');
+
+        const record = getScannerTraderSnapshot().records[0];
+        // Signal tick digit is 7. The fake Deriv contract entry spot is 100.10 (digit 0).
+        expect(record.observed_digit).toBe(7);
+        expect(record.entry_spot).toBe(100.1);
+        expect(record.entry_digit).toBe(0);
+        expect(record.entry_digit).not.toBe(record.observed_digit);
+        const diag = getScannerTraderSnapshot().diagnostics;
+        expect(diag?.entry_digit).toBe(0);
+        expect(diag?.observed_digit).toBe(7);
+    });
+
+    it('keeps the session open across a socket drop and buys again after the feed returns', async () => {
+        const fake = new FakeDerivServer({ proposal_latency_ms: 5, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'slow' });
+
+        fake.emitTick(1);
+        await waitFor(() => getScannerTraderSnapshot().open_contracts === 1, 1500, 'contract open');
+        fake.settle(5001, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 1, 1000, 'settlement');
+
+        // Simulate a closed socket. The scanner must not stop the session.
+        fake.api.connection.readyState = 3;
+        fake.connection_listeners.close.forEach(listener => listener());
+        await sleep(20);
+        expect(getScannerTraderSnapshot().running).toBe(true);
+
+        // No purchase can happen while the feed is down.
+        fake.emitTick(2);
+        await sleep(20);
+        expect(fake.buy_requests).toBe(1);
+
+        // The socket comes back and the live tick stream is restored.
+        fake.api.connection.readyState = 1;
+        fake.connection_listeners.open.forEach(listener => listener());
+        await sleep(40);
+        fake.emitTick(3);
+        await waitFor(() => getScannerTraderSnapshot().trades === 2, 2000, 'purchase after reconnect');
+        expect(getScannerTraderSnapshot().running).toBe(true);
+        fake.settle(5002, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 2, 1000, 'second settlement');
     });
 
     it('uses the exact prepared proposal key for the active instrument and stake', () => {

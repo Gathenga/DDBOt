@@ -371,6 +371,17 @@ const ScannerMonitor = () => {
                             Total tick to purchase <strong>{fmtMs(d.total_latency_ms)}</strong>
                         </span>
                         <span>
+                            Observed signal digit <strong>{d.observed_digit ?? '—'}</strong> (signal tick only)
+                        </span>
+                        <span>
+                            Accepted entry spot <strong>{d.entry_spot ?? '—'}</strong> · Deriv entry digit{' '}
+                            <strong>{d.entry_digit ?? '—'}</strong>
+                        </span>
+                        <span>
+                            Exit spot <strong>{d.exit_spot ?? '—'}</strong> · Deriv exit digit{' '}
+                            <strong>{d.exit_digit ?? '—'}</strong>
+                        </span>
+                        <span>
                             Execution mode <strong>{d.mode.toUpperCase()}</strong>
                         </span>
                         <span>

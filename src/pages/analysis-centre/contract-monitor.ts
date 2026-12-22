@@ -101,12 +101,14 @@ export const waitForContractUpdate = (
         let subscription_id: string | null = null;
         let observer: { unsubscribe: () => void } | null = null;
         let timer: ReturnType<typeof setTimeout> | null = null;
+        let check_timer: ReturnType<typeof setInterval> | null = null;
         const request_id = `poc-${contract_id}-${Date.now()}`;
 
         const finish = (result: TContractMonitorResult) => {
             if (finished) return;
             finished = true;
             if (timer) clearTimeout(timer);
+            if (check_timer) clearInterval(check_timer);
             try {
                 observer?.unsubscribe();
             } catch {
@@ -133,7 +135,7 @@ export const waitForContractUpdate = (
             if (payload.msg_type === 'error') {
                 // An unrelated request error must not finish this contract.
                 const raw = (payload as { echo_req?: Record<string, unknown> }).echo_req;
-                if (raw && (raw.contract_id === contract_id || raw.passthrough)) {
+                if (raw && (String(raw.contract_id) === String(contract_id) || raw.passthrough)) {
                     finish({
                         ok: false,
                         error: payload.error?.message || 'Deriv did not return the contract status.',
@@ -148,6 +150,27 @@ export const waitForContractUpdate = (
                 error: `The contract did not settle within ${Math.round(timeout_ms / 1000)} seconds. Check the contract in Deriv.`,
             });
         }, timeout_ms);
+
+        // Safety net: the subscription is the fast path. If a pushed update is
+        // missed (for example during a short socket reconnect), ask Deriv for
+        // the contract status directly every 2.5 seconds until it settles.
+        check_timer = setInterval(() => {
+            if (finished) return;
+            const ready_state = api.connection?.readyState;
+            if (typeof ready_state === 'number' && ready_state !== 1) return;
+            try {
+                const check = api.send?.({ proposal_open_contract: 1, contract_id });
+                if (check && typeof (check as Promise<unknown>).then === 'function') {
+                    (check as Promise<{ proposal_open_contract?: TRawContract }>)
+                        .then(response => {
+                            if (!finished && response?.proposal_open_contract) handleRaw(response.proposal_open_contract);
+                        })
+                        .catch(() => undefined);
+                }
+            } catch {
+                // The next interval tries again while the socket is open.
+            }
+        }, 2500);
 
         try {
             const result = api.send({

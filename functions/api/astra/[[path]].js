@@ -11,6 +11,7 @@
  *    are repeated here before any purchase is authorised.
  */
 import { extractDigitsAndPrices,marketStudy, runBacktest } from './backtest.js';
+import { ensureAstraSchema, getAstraDb } from './db.js';
 import {
     DERIV_PUBLIC_APP_ID,
     DerivApiError,
@@ -30,6 +31,7 @@ import {
     getAstraModel,
     modelDisplayName,
     OpenAIError,
+    probeAstraModel,
 } from './openai.js';
 import {
     BARRIER_CONTRACTS,
@@ -38,7 +40,6 @@ import {
     validateStrategy,
     validateTradingConfig,
 } from './strategy.js';
-import { ensureAstraSchema, getAstraDb } from './db.js';
 
 const MAX_BODY_BYTES = 512 * 1024;
 const MAX_CHAT_ROUNDS = 6;
@@ -1142,6 +1143,51 @@ async function handleStatus(context) {
     let last_successful = null;
     const db = getAstraDb(env);
     if (db) await ensureAstraSchema(db);
+
+    // Optional real Responses API probe (?probe=1). The result is cached in D1
+    // so repeated status checks do not spend credits. No auth is required for
+    // the probe, so it is opt-in and rate limited by the cache.
+    let ai_probe = null;
+    const params = new URL(context.request.url).searchParams;
+    const probe_requested = params.get('probe') === '1';
+    const PROBE_CACHE_MS = 10 * 60 * 1000;
+    if (db) {
+        const cached_probe = await readCacheRow(db, 'ai_probe');
+        if (cached_probe) {
+            try {
+                const parsed_probe = JSON.parse(cached_probe.value || 'null');
+                if (parsed_probe && Date.now() - Number(parsed_probe.probed_at || 0) < PROBE_CACHE_MS) ai_probe = parsed_probe;
+            } catch {
+                // Ignore a corrupted cache row.
+            }
+        }
+    }
+    if (probe_requested && (!ai_probe || params.get('fresh') === '1')) {
+        try {
+            ai_probe = await probeAstraModel(env, { fetchImpl: openaiFetch(context) });
+            if (db) {
+                try {
+                    await db
+                        .prepare("INSERT INTO astra_cache (key, value, updated_at) VALUES ('ai_probe', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+                        .bind(JSON.stringify(ai_probe), Date.now())
+                        .run();
+                } catch {
+                    // A cache write failure must not hide the probe result.
+                }
+            }
+        } catch (probe_error) {
+            ai_probe = {
+                status: 'FAILED',
+                model: { configured_id: model_check.configured_model_id, returned_ids: [] },
+                checks: {},
+                errors: [{ error: probe_error instanceof Error ? probe_error.message : 'The AI probe failed.', error_code: 'PROBE_FAILED', http_status: null }],
+                credits_error: false,
+                cost_usd: 0,
+                duration_ms: 0,
+                probed_at: Date.now(),
+            };
+        }
+    }
     if (!db) {
         database = { status: 'DISCONNECTED', error: 'Bind a D1 database as ASTRA_DB (or MARKETPLACE_DB) and apply migrations/0002_astra.sql.' };
     } else if (!user) {
@@ -1200,6 +1246,7 @@ async function handleStatus(context) {
             engine: 'Browser real-time execution engine (shared Deriv WebSocket)',
             note: execution_ready ? null : 'ASTRA needs OpenAI, Deriv, market data and the Astra database to be connected before automated trading.',
         },
+        ai_probe,
         last_successful_ai_request: last_successful,
         usage,
         server_time: now(),

@@ -164,6 +164,9 @@ const handleMessage = (api: TApiLike, message: unknown) => {
     const typed = message as TResponseEnvelope;
     const payload = typed?.data ?? (message as TResponseEnvelope['data']);
     if (!payload || typeof payload !== 'object') return;
+    // A late message from a socket that has already closed must not look live.
+    const ready_state = api.connection?.readyState;
+    if (typeof ready_state === 'number' && ready_state !== 1) return;
 
     if (payload.msg_type === 'error') {
         const symbol = String(
