@@ -507,7 +507,11 @@ export class AstraExecutionEngine {
     }
 
     private tickId(tick: TLiveTick): string {
-        return `${tick.symbol}:${tick.id || tick.epoch}`;
+        // tick.id is the Deriv subscription id and is identical on every tick
+        // of one stream. The server epoch identifies the tick itself.
+        const epoch = Number(tick.epoch);
+        if (Number.isFinite(epoch)) return `${tick.symbol}:${epoch}`;
+        return `${tick.symbol}:${tick.received_at}`;
     }
 
     private handleTick(tick: TLiveTick) {

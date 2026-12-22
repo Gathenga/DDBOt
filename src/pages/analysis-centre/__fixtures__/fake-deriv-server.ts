@@ -103,7 +103,9 @@ export class FakeDerivServer {
     emitTick(epoch: number, quote = 100 + (epoch % 50) / 100) {
         this.emitMessage({
             msg_type: 'tick',
-            tick: { symbol: this.symbol, quote, epoch, id: `tick-${this.symbol}-${epoch}` },
+            // The real Deriv API sets tick.id to the subscription id. It is the
+            // same value for every tick in one stream, exactly like this.
+            tick: { symbol: this.symbol, quote, epoch, id: `tick-${this.symbol}-subscription` },
         });
     }
 

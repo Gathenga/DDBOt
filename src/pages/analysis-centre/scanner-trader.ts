@@ -1176,7 +1176,11 @@ export const startScannerTrading = async (
     const evaluateTick = (tick: TLiveTick, from_queue = false) => {
         if (finished || stop_requested) return;
         if (pause_requested) return;
-        const tick_key = tick.id ? `${plan.symbol}:${tick.id}` : `${plan.symbol}:${tick.epoch}`;
+        // Deriv's tick.id is the subscription id and is the same on every tick
+        // of the stream. The server epoch is unique per tick, so it is the only
+        // safe key for duplicate prevention across consecutive trades.
+        const tick_epoch = Number(tick.epoch);
+        const tick_key = `${plan.symbol}:${Number.isFinite(tick_epoch) ? tick_epoch : tick.received_at}`;
         if (attempted_ticks.has(tick_key)) {
             recordDuplicateRequest();
             return;

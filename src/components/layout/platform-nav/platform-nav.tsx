@@ -162,6 +162,19 @@ const readCollapsed = () => {
     }
 };
 
+// Same order as the tab hash list in src/pages/main/main.tsx.
+const TAB_HASHES = [
+    'dashboard',
+    'bot_builder',
+    'chart',
+    'tutorial',
+    'free_bots',
+    'analysis_tool',
+    'trading_tools',
+    'journal',
+    'chats',
+];
+
 const PlatformNav = observer(() => {
     // Layout renders before the store provider is ready on a cold start.
     const dashboard = useStore()?.dashboard;
@@ -194,7 +207,12 @@ const PlatformNav = observer(() => {
         } else if (item.path) {
             navigate(item.path);
         } else if (typeof item.tab === 'number') {
-            if (location.pathname !== '/') navigate('/');
+            if (location.pathname !== '/') {
+                // Open the right tab directly. Navigating to '/' without the
+                // hash made the app reset to the Dashboard tab on mount.
+                const hash = TAB_HASHES[item.tab];
+                navigate(hash ? `/#${hash}` : '/');
+            }
             dashboard?.setActiveTab(item.tab);
         }
         setIsDrawerOpen(false);

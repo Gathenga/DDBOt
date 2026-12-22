@@ -166,7 +166,7 @@ describe('Digit Scanner low-latency execution engine', () => {
         await waitFor(() => !getScannerTraderSnapshot().running, 1500, 'session end');
 
         const log = getExecutionLog();
-        expect(log.map(item => item.tick_id)).toEqual(['R_100:tick-R_100-12', 'R_100:tick-R_100-10']);
+        expect(log.map(item => item.tick_id)).toEqual(['R_100:12', 'R_100:10']);
     });
 
     it('SUPER buys on consecutive ticks, tracks contracts independently and respects concurrency and duplicates', async () => {
