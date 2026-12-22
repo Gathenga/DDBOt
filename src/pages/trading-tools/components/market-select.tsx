@@ -18,6 +18,7 @@ type TMarketSelect = {
 const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect) => {
     const [is_open, setIsOpen] = React.useState(false);
     const [query, setQuery] = React.useState('');
+    const [active_index, setActiveIndex] = React.useState(0);
     const wrapper_ref = React.useRef<HTMLDivElement>(null);
     const selected = markets.find(item => item.symbol === value);
     const visible = filterMarkets(markets, { query }).slice(0, 60);
@@ -38,10 +39,34 @@ const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect)
         };
     }, [is_open]);
 
+    React.useEffect(() => {
+        setActiveIndex(0);
+    }, [query, is_open]);
+
     const choose = (symbol: string) => {
         onChange(symbol);
         setIsOpen(false);
         setQuery('');
+    };
+
+    const onSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            setActiveIndex(index => Math.min(Math.max(visible.length - 1, 0), index + 1));
+            return;
+        }
+        if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            setActiveIndex(index => Math.max(0, index - 1));
+            return;
+        }
+        if (event.key === 'Enter') {
+            const option = visible[active_index];
+            if (option) {
+                event.preventDefault();
+                choose(option.symbol);
+            }
+        }
     };
 
     return (
@@ -74,7 +99,9 @@ const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect)
                         value={query}
                         placeholder={localize('Search markets')}
                         aria-label={localize('Search markets')}
+                        aria-activedescendant={visible[active_index] ? `${id}-option-${visible[active_index].symbol}` : undefined}
                         onChange={event => setQuery(event.target.value)}
+                        onKeyDown={onSearchKeyDown}
                     />
                     <div className='tt-market__list' role='listbox' aria-label={localize('Markets')}>
                         {!markets.length && (
@@ -85,13 +112,15 @@ const MarketSelect = ({ id, markets, value, onChange, disabled }: TMarketSelect)
                         {markets.length > 0 && visible.length === 0 && (
                             <p className='tt-market__empty'>{localize('No market matches the search.')}</p>
                         )}
-                        {visible.map(item => (
+                        {visible.map((item, index) => (
                             <button
                                 type='button'
                                 key={item.symbol}
+                                id={`${id}-option-${item.symbol}`}
                                 role='option'
                                 aria-selected={item.symbol === value}
-                                className={`tt-market__option ${item.symbol === value ? 'is-selected' : ''}`}
+                                className={`tt-market__option ${item.symbol === value ? 'is-selected' : ''} ${index === active_index ? 'is-active' : ''}`}
+                                onMouseEnter={() => setActiveIndex(index)}
                                 onClick={() => choose(item.symbol)}
                             >
                                 <span>{item.name}</span>

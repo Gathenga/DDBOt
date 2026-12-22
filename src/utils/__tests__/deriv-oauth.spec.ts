@@ -64,6 +64,7 @@ beforeAll(() => {
 describe('Deriv OAuth 2.0 (PKCE) flow', () => {
     beforeEach(() => {
         window.sessionStorage.clear();
+        window.localStorage.clear();
         jest.restoreAllMocks();
     });
 
@@ -202,11 +203,12 @@ describe('Deriv OAuth 2.0 (PKCE) flow', () => {
         expect(accounts_init.headers.Authorization).toBe('Bearer access-1');
         expect(accounts_init.headers['Deriv-App-ID']).toBeUndefined();
 
-        // One-time values are removed, the session is kept for this tab.
+        // One-time values are removed. The session is shared by all tabs so
+        // /astra uses the same signed-in Deriv account as the rest of the site.
         expect(window.sessionStorage.getItem('davies-deriv-oauth-verifier')).toBeNull();
         expect(window.sessionStorage.getItem('davies-deriv-oauth-state')).toBeNull();
         expect(getOAuthSession()).not.toBeNull();
-        expect(window.localStorage.getItem('davies-deriv-oauth-session')).toBeNull();
+        expect(window.localStorage.getItem('davies-deriv-oauth-session')).not.toBeNull();
     });
 
     it('returns a clear error when the token endpoint rejects the code', async () => {

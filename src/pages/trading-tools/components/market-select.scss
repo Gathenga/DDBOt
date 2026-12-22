@@ -49,7 +49,9 @@
         position: absolute;
         top: calc(100% + 0.4rem);
         inset-inline: 0;
-        z-index: 60;
+        z-index: 1000;
+        min-width: 100%;
+        max-width: min(42rem, calc(100vw - 1.6rem));
         display: flex;
         flex-direction: column;
         gap: 0.5rem;
@@ -101,7 +103,8 @@
             background: var(--general-hover);
         }
 
-        &.is-selected {
+        &.is-selected,
+        &.is-active {
             background: var(--general-active);
         }
 

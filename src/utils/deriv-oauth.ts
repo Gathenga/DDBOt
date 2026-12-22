@@ -98,7 +98,8 @@ export const refreshOAuthAccounts = async (
                 ? session.active_account_id
                 : (accounts.find(account => !isOAuthDemoAccount(account)) ?? accounts[0])?.account_id ?? '';
         const next: TDerivOAuthSession = { ...session, accounts, active_account_id };
-        storage.setItem(SESSION_KEY, JSON.stringify(next));
+        writeSession(next, deps.storage);
+        notifySession(next.active_account_id);
         return next;
     } catch {
         // Keep the known session. The caller shows the stored accounts.
@@ -115,7 +116,64 @@ type TOAuthDeps = {
     now?: () => number;
 };
 
+// One-time PKCE values stay in this tab. The signed-in session is shared by
+// every tab (and by /astra) so the whole app uses the same Deriv account.
 const getStorage = (storage?: Storage): Storage => storage ?? window.sessionStorage;
+const getSharedStorage = (): Storage => window.localStorage;
+
+const sessionEventName = 'davies:oauth-session';
+const notifySession = (active_account_id: string | null) => {
+    try {
+        window.dispatchEvent(new CustomEvent(sessionEventName, { detail: { active_account_id } }));
+    } catch {
+        // Older browsers without CustomEvent still read the session on the next render.
+    }
+};
+
+const parseSession = (raw: string | null): TDerivOAuthSession | null => {
+    if (!raw) return null;
+    try {
+        const session = JSON.parse(raw) as TDerivOAuthSession;
+        if (!session?.access_token || !Array.isArray(session.accounts)) return null;
+        return session;
+    } catch {
+        return null;
+    }
+};
+
+const isExpired = (session: TDerivOAuthSession): boolean =>
+    typeof session.expires_at === 'number' && session.expires_at <= Date.now();
+
+const writeSession = (session: TDerivOAuthSession, storage?: Storage) => {
+    const raw = JSON.stringify(session);
+    if (storage) {
+        storage.setItem(SESSION_KEY, raw);
+        return;
+    }
+    try {
+        getSharedStorage().setItem(SESSION_KEY, raw);
+    } catch {
+        // Private browsing can block storage. Keep the tab copy below.
+        getStorage().setItem(SESSION_KEY, raw);
+    }
+};
+
+const removeSession = (storage?: Storage) => {
+    if (storage) {
+        storage.removeItem(SESSION_KEY);
+        return;
+    }
+    try {
+        getSharedStorage().removeItem(SESSION_KEY);
+    } catch {
+        // Storage can be blocked.
+    }
+    try {
+        getStorage().removeItem(SESSION_KEY);
+    } catch {
+        // Storage can be blocked.
+    }
+};
 
 const to_base64url = (bytes: Uint8Array): string => {
     let binary = '';
@@ -302,33 +360,56 @@ const fetchAccounts = async (
 
 export const getOAuthSession = (storage?: Storage): TDerivOAuthSession | null => {
     try {
-        const raw = getStorage(storage).getItem(SESSION_KEY);
-        if (!raw) return null;
-        const session = JSON.parse(raw) as TDerivOAuthSession;
-        if (!session?.access_token || !Array.isArray(session.accounts)) return null;
-        if (typeof session.expires_at === 'number' && session.expires_at <= Date.now()) {
-            getStorage(storage).removeItem(SESSION_KEY);
+        const read = (store: Storage): TDerivOAuthSession | null => parseSession(store.getItem(SESSION_KEY));
+        if (storage) {
+            const session = read(storage);
+            if (!session) return null;
+            if (isExpired(session)) {
+                removeSession(storage);
+                return null;
+            }
+            return session;
+        }
+        const shared = read(getSharedStorage());
+        if (shared) {
+            if (isExpired(shared)) {
+                removeSession();
+                return null;
+            }
+            return shared;
+        }
+        const tab = read(getStorage());
+        if (!tab) return null;
+        if (isExpired(tab)) {
+            removeSession();
             return null;
         }
-        return session;
+        // An older tab-only session moves into the shared store so /astra and
+        // other tabs use the same account context.
+        try {
+            getSharedStorage().setItem(SESSION_KEY, JSON.stringify(tab));
+        } catch {
+            // Keep using the tab copy when storage is blocked.
+        }
+        return tab;
     } catch {
         return null;
     }
 };
 
 export const clearOAuthSession = (storage?: Storage): void => {
-    const store = getStorage(storage);
-    store.removeItem(SESSION_KEY);
-    store.removeItem(ACCOUNT_KEY);
+    removeSession(storage);
+    getStorage(storage).removeItem(ACCOUNT_KEY);
+    notifySession(null);
 };
 
 export const setActiveOAuthAccount = (account_id: string, storage?: Storage): TDerivOAuthSession | null => {
-    const store = getStorage(storage);
-    const session = getOAuthSession(store);
+    const session = getOAuthSession(storage);
     if (!session) return null;
     if (!session.accounts.some(account => account.account_id === account_id)) return session;
     const next = { ...session, active_account_id: account_id };
-    store.setItem(SESSION_KEY, JSON.stringify(next));
+    writeSession(next, storage);
+    notifySession(account_id);
     return next;
 };
 
@@ -378,7 +459,7 @@ export const handleOAuthCallback = async (
         const accounts = await fetchAccounts(config, token.access_token, fetchImpl);
 
         const wanted_account = storage.getItem(ACCOUNT_KEY);
-        const previous_session = getOAuthSession(storage);
+        const previous_session = getOAuthSession(deps.storage);
         const active_account_id = pickRequestedOAuthAccount(
             accounts,
             wanted_account,
@@ -391,7 +472,8 @@ export const handleOAuthCallback = async (
             accounts,
             active_account_id,
         };
-        storage.setItem(SESSION_KEY, JSON.stringify(session));
+        writeSession(session, deps.storage);
+        notifySession(session.active_account_id);
         storage.removeItem(VERIFIER_KEY);
         storage.removeItem(STATE_KEY);
         storage.removeItem(ACCOUNT_KEY);
@@ -407,7 +489,7 @@ export const signOutDerivOAuth = async (deps: TOAuthDeps = {}): Promise<void> =>
     const config = deps.config ?? getOAuthConfig();
     const fetchImpl: TFetch = deps.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     const storage = getStorage(deps.storage);
-    const session = getOAuthSession(storage);
+    const session = getOAuthSession(deps.storage);
 
     if (session && config.app_id) {
         try {
@@ -427,7 +509,7 @@ export const signOutDerivOAuth = async (deps: TOAuthDeps = {}): Promise<void> =>
         }
     }
 
-    clearOAuthSession(storage);
+    clearOAuthSession(deps.storage);
     storage.removeItem(VERIFIER_KEY);
     storage.removeItem(STATE_KEY);
 };

@@ -1141,3 +1141,127 @@
         animation: none;
     }
 }
+
+/* Light mode: ASTRA keeps its blue / violet identity, but uses light surfaces
+   and dark text when the site theme is light. */
+body.theme--light .astra-page {
+    --astra-bg: #eef3ff;
+    --astra-bg-soft: #ffffff;
+    --astra-panel: rgba(255, 255, 255, 0.94);
+    --astra-border: rgba(37, 99, 235, 0.2);
+    --astra-text: #0f172a;
+    --astra-muted: #4b5b7c;
+    --astra-cyan: #0e7490;
+    --astra-green: #047857;
+    --astra-red: #be123c;
+    --astra-amber: #b45309;
+    color: var(--astra-text);
+    background:
+        radial-gradient(900px 420px at 12% -10%, rgba(59, 130, 246, 0.14), transparent 60%),
+        radial-gradient(700px 380px at 92% 8%, rgba(168, 85, 247, 0.12), transparent 62%),
+        linear-gradient(180deg, #f5f8ff 0%, #eaf1ff 55%, #f7f9ff 100%);
+
+    code {
+        background: rgba(14, 116, 144, 0.1);
+        color: #0e7490;
+    }
+
+    .astra-hero {
+        background: linear-gradient(120deg, #ffffff, #edf4ff);
+        box-shadow: 0 18px 44px rgba(30, 64, 175, 0.12), inset 0 1px 0 #fff;
+    }
+
+    .astra-hero p {
+        color: #42526f;
+    }
+
+    .astra-hero__stats > div {
+        background: rgba(255, 255, 255, 0.86);
+        border-color: rgba(37, 99, 235, 0.16);
+    }
+
+    .astra-hero__stats span {
+        color: var(--astra-muted);
+    }
+
+    .astra-chip {
+        background: rgba(37, 99, 235, 0.08);
+        color: #1e3a8a;
+    }
+
+    .astra-banner {
+        background: #fff7e6;
+        color: #7c4a03;
+    }
+
+    .astra-banner--warn {
+        background: #fff7e6;
+        color: #7c4a03;
+    }
+
+    .astra-banner--error {
+        background: #fff1f3;
+        color: #9f1239;
+    }
+
+    .astra-panel {
+        background: var(--astra-panel);
+        border-color: var(--astra-border);
+        box-shadow: 0 14px 36px rgba(30, 64, 175, 0.08);
+    }
+
+    .astra-status-card,
+    .astra-latency-card {
+        background: linear-gradient(160deg, #ffffff, #f2f6ff);
+        border-color: var(--astra-border);
+    }
+
+    .astra-status-card small,
+    .astra-status-card h3,
+    .astra-open-contracts ul,
+    .astra-table td,
+    .astra-table td small,
+    .astra-message,
+    .astra-hint {
+        color: #33425f;
+    }
+
+    .astra-table td b {
+        color: #0f172a;
+    }
+
+    .astra-btn {
+        border-color: rgba(37, 99, 235, 0.25);
+        background: #ffffff;
+        color: #1e293b;
+    }
+
+    .astra-field select,
+    .astra-field input,
+    .astra-field textarea {
+        border-color: rgba(37, 99, 235, 0.25);
+        background: #ffffff;
+        color: #0f172a;
+    }
+
+    .astra-chat__history-item,
+    .astra-message,
+    .astra-open-contracts,
+    .astra-table-wrap,
+    .astra-quick-prompts button {
+        background: #f4f7ff;
+    }
+
+    .astra-message--user {
+        background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(14, 116, 144, 0.1));
+    }
+
+    .astra-table tr.is-selected td,
+    .astra-events > * {
+        background: #f4f7ff;
+    }
+
+    .astra-error-text {
+        color: #be123c !important;
+    }
+}

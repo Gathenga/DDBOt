@@ -22,6 +22,7 @@ import { rudderStackSendOpenEvent } from '../../../analytics/rudderstack-common-
 import { getBotBlockly } from '../blockly-access';
 import MyBotsModal from '../my-bots/my-bots-modal';
 import XmlImportModal from '../xml-import/xml-import-modal';
+import AnalyticsShortcut from './analytics-shortcut';
 import ToolbarIcon from './toolbar-icon';
 
 const WorkspaceGroup = observer(() => {
@@ -214,6 +215,7 @@ const WorkspaceGroup = observer(() => {
                                 </span>
                             }
                         />
+                        <AnalyticsShortcut />
                     </>
                 )}
                 <div className='vertical-divider' />

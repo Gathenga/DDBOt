@@ -28,6 +28,8 @@ import {
     type TAstraStageTiming,
     type TAstraStrategyInput,
 } from '@/astra/astra-execution';
+import { api_base } from '@/external/bot-skeleton';
+import { getOAuthSession, setActiveOAuthAccount } from '@/utils/deriv-oauth';
 import './astra.scss';
 
 const QUICK_PROMPTS = [
@@ -113,7 +115,10 @@ const DEFAULT_TRADING = {
 };
 
 const AstraTradingCentre = () => {
-    const signed_in = isAstraSignedIn();
+    // Use the same shared Deriv OAuth session as the rest of the site. Other
+    // tabs and the header account switcher update this state without a reload.
+    const [signed_in, setSignedIn] = useState(() => isAstraSignedIn());
+    const [session_account_id, setSessionAccountId] = useState(() => getOAuthSession()?.active_account_id || '');
     const snapshot = useSyncExternalStore(astraEngine.subscribe, astraEngine.getSnapshot, astraEngine.getSnapshot);
 
     const [status, setStatus] = useState<TAstraStatus | null>(null);
@@ -133,6 +138,21 @@ const AstraTradingCentre = () => {
     const [last_response_model, setLastResponseModel] = useState<string | null>(null);
     const chat_end_ref = useRef<HTMLDivElement | null>(null);
     const status_inflight_ref = useRef(false);
+    const status_pending_ref = useRef<string | null>(null);
+
+    useEffect(() => {
+        const syncSession = () => {
+            setSignedIn(isAstraSignedIn());
+            setSessionAccountId(getOAuthSession()?.active_account_id || '');
+        };
+        window.addEventListener('storage', syncSession);
+        window.addEventListener('davies:oauth-session', syncSession);
+        syncSession();
+        return () => {
+            window.removeEventListener('storage', syncSession);
+            window.removeEventListener('davies:oauth-session', syncSession);
+        };
+    }, []);
 
     const [strategies, setStrategies] = useState<TAstraStrategy[]>([]);
     const [backtests, setBacktests] = useState<TAstraBacktest[]>([]);
@@ -161,7 +181,10 @@ const AstraTradingCentre = () => {
 
     const refreshStatus = useCallback(async (account_id?: string) => {
         // Single-flight: one status check at a time so the server and Deriv are not hammered.
-        if (status_inflight_ref.current) return;
+        if (status_inflight_ref.current) {
+            status_pending_ref.current = account_id || selected_account_id || '';
+            return;
+        }
         status_inflight_ref.current = true;
         setStatusLoading(true);
         try {
@@ -181,6 +204,11 @@ const AstraTradingCentre = () => {
         } finally {
             status_inflight_ref.current = false;
             setStatusLoading(false);
+            const pending = status_pending_ref.current;
+            status_pending_ref.current = null;
+            if (pending && pending !== (account_id || selected_account_id || '')) {
+                void refreshStatus(pending);
+            }
         }
     }, [selected_account_id]);
 
@@ -230,6 +258,16 @@ const AstraTradingCentre = () => {
         void refreshWorkspace();
         void refreshSymbols();
     }, [signed_in, refreshWorkspace, refreshSymbols]);
+
+    // Follow the site-wide account context (header switcher or another tab).
+    useEffect(() => {
+        if (!session_account_id || session_account_id === selected_account_id) return;
+        setSelectedAccountId(session_account_id);
+        void refreshStatus(session_account_id);
+        void refreshSymbols(session_account_id);
+        void refreshWorkspace(session_account_id);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [session_account_id]);
 
     useEffect(() => {
         if (!conversation_id) return;
@@ -543,6 +581,10 @@ const AstraTradingCentre = () => {
                                     onChange={event => {
                                         const next_id = event.target.value;
                                         setSelectedAccountId(next_id);
+                                        // Change the shared session account, then let the site account
+                                        // switcher move the trading socket to that account.
+                                        if (!setActiveOAuthAccount(next_id)?.active_account_id) return;
+                                        void api_base.init?.(true)?.catch?.(() => undefined);
                                         void refreshStatus(next_id);
                                         void refreshSymbols(next_id);
                                         void refreshWorkspace(next_id);

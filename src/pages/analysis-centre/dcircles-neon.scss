@@ -15,14 +15,14 @@
             radial-gradient(60% 80% at 100% 100%, rgba(168, 85, 247, 0.13), transparent 55%),
             linear-gradient(155deg, #081428 0%, #050b18 55%, #070d1f 100%);
         color: #e6f2ff;
-        overflow: hidden;
+        overflow: visible;
         box-shadow:
             inset 0 1px 0 rgba(255, 255, 255, 0.05),
             0 1.6rem 4rem rgba(0, 0, 0, 0.28);
 
         .ac-toolbar {
             position: relative;
-            z-index: 1;
+            z-index: 40;
         }
 
         .ac-field {
@@ -716,5 +716,60 @@
     .analysis-centre .ac-circles .ac-circle .ac-circle__tick {
         animation: none;
         transition: none;
+    }
+}
+
+/* Light mode for D-Circles: light panel, dark text, same neon accents. */
+body.theme--light .analysis-centre .ac-panel--dcircles {
+    border-color: rgba(37, 99, 235, 0.2);
+    background:
+        radial-gradient(70% 90% at 0% 0%, rgba(56, 189, 248, 0.14), transparent 55%),
+        radial-gradient(60% 80% at 100% 100%, rgba(168, 85, 247, 0.12), transparent 55%),
+        linear-gradient(155deg, #ffffff 0%, #f2f6ff 55%, #f8faff 100%);
+    color: #0f172a;
+    box-shadow: 0 1.2rem 3rem rgba(30, 64, 175, 0.12), inset 0 1px 0 #fff;
+
+    .ac-field {
+        color: #42526f;
+
+        select,
+        input {
+            border-color: rgba(37, 99, 235, 0.22);
+            background: #fff;
+            color: #0f172a;
+        }
+    }
+
+    .ac-dcircles-head h3,
+    .ac-dcircles-head__symbol {
+        color: #0f172a;
+    }
+
+    .ac-dcircles-head__eyebrow,
+    .ac-dcircles-head__symbol,
+    .ac-summary > div span,
+    .ac-parity__card span,
+    .ac-bound__card span,
+    .ac-recent__title {
+        color: #42526f;
+    }
+
+    .ac-summary > div,
+    .ac-parity__card,
+    .ac-bound__card,
+    .ac-recent__item {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: #ffffff;
+        color: #0f172a;
+    }
+
+    .ac-circle__digit,
+    .ac-circle__count,
+    .ac-circle__pct {
+        color: #0f172a;
+    }
+
+    .ac-rank-legend {
+        color: #42526f;
     }
 }

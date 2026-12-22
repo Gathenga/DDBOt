@@ -1525,3 +1525,87 @@
         margin: 0 0.8rem 0.8rem;
     }
 }
+
+/* Light mode: the Bulk Terminal follows the site theme. */
+body.theme--light .bt {
+    --bt-bg: #f4f7ff;
+    --bt-panel: rgb(255 255 255 / 94%);
+    --bt-panel-2: rgb(241 245 255 / 92%);
+    --bt-line: rgb(37 99 235 / 18%);
+    --bt-text: #0f172a;
+    --bt-muted: #4b5b7c;
+    --bt-violet: #6d28d9;
+    --bt-blue: #1d4ed8;
+    --bt-cyan: #0e7490;
+    --bt-green: #047857;
+    --bt-red: #be123c;
+    --bt-amber: #b45309;
+    border-color: rgb(37 99 235 / 18%);
+    background:
+        radial-gradient(1100px 420px at 8% -10%, rgb(124 58 237 / 12%), transparent 62%),
+        radial-gradient(900px 420px at 100% 0%, rgb(37 99 235 / 12%), transparent 58%),
+        linear-gradient(160deg, #ffffff 0%, #eef3ff 52%, #f6f9ff 100%);
+    color: var(--bt-text);
+    box-shadow: 0 1.8rem 4rem rgb(30 64 175 / 12%), inset 0 1px 0 #fff;
+
+    &:before {
+        opacity: 0.35;
+    }
+
+    .bt-hero h2 {
+        background: linear-gradient(100deg, #1e3a8a 10%, #6d28d9 58%, #0369a1 100%);
+        background-clip: text;
+        color: transparent;
+    }
+
+    .bt-hero__account > div,
+    .bt-card,
+    .bt-side__body {
+        border-color: var(--bt-line);
+        background: #ffffff;
+        box-shadow: 0 0.8rem 2rem rgb(30 64 175 / 8%);
+    }
+
+    .bt-input,
+    .bt-select,
+    .tt-market__trigger,
+    .tt-market__search {
+        border-color: var(--bt-line);
+        background: #ffffff;
+        color: #0f172a;
+    }
+
+    .bt-tx,
+    .bt-journal__row,
+    .bt-batch,
+    .bt-batch__grid > div,
+    .bt-summary__grid > div,
+    .bt-stat-chip,
+    .bt-preset,
+    .bt-ticker > div,
+    .bt-progress__track,
+    .bt-exposure {
+        border-color: var(--bt-line);
+        background: #f5f8ff;
+        color: #0f172a;
+    }
+
+    .bt-tab.is-active,
+    .bt-preset.is-active {
+        background: linear-gradient(120deg, #6d28d9 0%, #4f46e5 46%, #0e7490 100%);
+        color: #fff;
+        border-color: transparent;
+    }
+
+    .bt-circle__ring {
+        background: #ffffff;
+        color: #0f172a;
+    }
+
+    .bt-card__head p,
+    .bt-field small,
+    .bt-hint,
+    .bt-empty {
+        color: #42526f;
+    }
+}
