@@ -371,6 +371,25 @@ describe('Bulk Trader concurrent batch engine', () => {
         expect(result.items[0].error).toContain('Purchase outcome unknown');
     });
 
+    it('fails an unanswered purchase safely instead of hanging the whole batch', async () => {
+        const counters = createCounters();
+        const { deps } = makeDeps(
+            {
+                buy_timeout_ms: 30,
+                buyProposal: () => {
+                    counters.buy_calls += 1;
+                    return new Promise<TPurchaseResult>(() => undefined);
+                },
+            },
+            { count: 1, counters }
+        );
+        const result = await runBulkBatch(deps);
+
+        expect(result.items[0].status).toBe('failed');
+        expect(result.items[0].error).toContain('Purchase outcome unknown');
+        expect(counters.buy_calls).toBe(1);
+    });
+
     it('blocks two items that point at the same proposal id', async () => {
         const counters = createCounters();
         let proposal_sequence = 0;

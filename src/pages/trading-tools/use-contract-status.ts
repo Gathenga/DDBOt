@@ -101,10 +101,12 @@ export const useContractStatuses = (contract_ids: number[]): Record<number, TCon
     const [statuses, setStatuses] = React.useState<Record<number, TContractStatus>>({});
     const wanted_ref = React.useRef<Set<number>>(new Set());
     const subscriptions_ref = React.useRef<Map<number, TSubscriptionRecord>>(new Map());
+    const sold_ref = React.useRef<Set<number>>(new Set());
 
     const handleRaw = React.useCallback((raw: TRawOpenContract) => {
         const next = normaliseContract(raw);
         if (!next || !wanted_ref.current.has(next.contract_id)) return;
+        if (next.is_sold) sold_ref.current.add(next.contract_id);
         setStatuses(previous => {
             const existing = previous[next.contract_id];
             if (
@@ -147,6 +149,7 @@ export const useContractStatuses = (contract_ids: number[]): Record<number, TCon
                 : []
         );
         wanted_ref.current = wanted;
+        sold_ref.current = new Set([...sold_ref.current].filter(id => wanted.has(id)));
 
         const subscriptions = subscriptions_ref.current;
         subscriptions.forEach((record, id) => {
@@ -198,6 +201,35 @@ export const useContractStatuses = (contract_ids: number[]): Record<number, TCon
                 subscriptions.delete(id);
             }
         });
+
+        // A pushed subscription update is the fast path. After a socket
+        // reconnect the server subscription can be gone, so also ask Deriv for
+        // the status of every contract that is still open. This keeps the
+        // settled totals correct without waiting for a push that may not come.
+        const poll = window.setInterval(() => {
+            const live_api = api_base.api as TApiWithSend | null;
+            if (!live_api?.send || !wanted_ref.current.size) return;
+            wanted_ref.current.forEach(id => {
+                if (sold_ref.current.has(id)) return;
+                const record = subscriptions.get(id);
+                if (!record || record.cancelled) return;
+                try {
+                    const check = live_api.send?.({ proposal_open_contract: 1, contract_id: id });
+                    if (!check || typeof (check as Promise<unknown>).then !== 'function') return;
+                    (check as Promise<{ proposal_open_contract?: TRawOpenContract }>)
+                        .then(response => {
+                            if (response?.proposal_open_contract && !record.cancelled) {
+                                handleRaw(response.proposal_open_contract);
+                            }
+                        })
+                        .catch(() => undefined);
+                } catch {
+                    // The next poll tries again while the socket is open.
+                }
+            });
+        }, 3000);
+
+        return () => window.clearInterval(poll);
     }, [key, handleRaw]);
 
     // Never leave a contract stream open after leaving the page.

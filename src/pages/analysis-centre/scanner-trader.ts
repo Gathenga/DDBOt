@@ -203,6 +203,23 @@ const FATAL_REJECT_CODES = new Set([
     'CurrencyMismatch',
 ]);
 const MAX_CONSECUTIVE_REJECTIONS = 5;
+const QUOTE_TIMEOUT_MS = 12000;
+const BUY_TIMEOUT_MS = 15000;
+/** Reject when a socket request gets no reply in time, so a trade cannot hang. */
+const withTimeout = <T>(promise: Promise<T>, ms: number, message: string): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(message)), ms);
+        promise.then(
+            value => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            error => {
+                clearTimeout(timer);
+                reject(error);
+            }
+        );
+    });
 const isFatalRejectCode = (code?: string | null): boolean =>
     !!code && (FATAL_REJECT_CODES.has(code) || /authoriz|token|currency/i.test(code));
 
@@ -950,7 +967,11 @@ export const startScannerTrading = async (
                 markExecutionStage('proposal_received', { proposal_id: quote_id });
             } else {
                 markExecutionStage('proposal_requested');
-                const quote = await requestProposal(instrument, currency);
+                const quote = await withTimeout(
+                    requestProposal(instrument, currency),
+                    QUOTE_TIMEOUT_MS,
+                    'The quote request did not get a reply in time. No trade was sent.'
+                );
                 request_id_label = quote.request_id !== undefined ? `quote-${quote.request_id}` : null;
                 if (request_id_label) setExecutionRequestId(request_id_label);
                 if (stop_requested) {
@@ -997,7 +1018,11 @@ export const startScannerTrading = async (
                 attempts += 1;
                 if (attempts > 1) {
                     markExecutionStage('proposal_requested');
-                    const fresh = await requestProposal(instrument, currency);
+                    const fresh = await withTimeout(
+                        requestProposal(instrument, currency),
+                        QUOTE_TIMEOUT_MS,
+                        'The quote request did not get a reply in time. No trade was sent.'
+                    );
                     if (fresh.request_id !== undefined) setExecutionRequestId(`quote-${fresh.request_id}`);
                     if (stop_requested || pause_requested) {
                         finishRejected(
@@ -1025,15 +1050,19 @@ export const startScannerTrading = async (
                     request_id: request_id_label ?? undefined,
                     proposal_id: quote_id,
                 });
-                const result = await buyProposal(
-                    { id: quote_id, ask_price: quote_ask },
-                    {
-                        account: ctx.loginid,
-                        currency,
-                        source: 'signal-trader',
-                        symbol: plan.symbol,
-                        contract_type: ruleContract(rule),
-                    }
+                const result = await withTimeout(
+                    buyProposal(
+                        { id: quote_id, ask_price: quote_ask },
+                        {
+                            account: ctx.loginid,
+                            currency,
+                            source: 'signal-trader',
+                            symbol: plan.symbol,
+                            contract_type: ruleContract(rule),
+                        }
+                    ),
+                    BUY_TIMEOUT_MS,
+                    'The purchase request did not get a reply in time. Check the open contracts in Deriv before you start again.'
                 );
                 if (result.request_id !== undefined) {
                     request_id_label = `buy-${result.request_id}`;

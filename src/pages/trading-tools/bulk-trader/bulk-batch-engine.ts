@@ -51,6 +51,8 @@ export type TBulkBatchDeps = {
     retry_base_ms?: number;
     retry_max_delay_ms?: number;
     retry_jitter_ms?: number;
+    request_timeout_ms?: number;
+    buy_timeout_ms?: number;
     max_proposal_attempts?: number;
     max_buy_attempts?: number;
     max_fresh_quote_attempts?: number;
@@ -66,6 +68,27 @@ export type TBulkBatchResult = {
     purchase_phase_ms: number;
     stopped_by_user: boolean;
     confirmation_span_ms: number | null;
+};
+
+const DEFAULT_REQUEST_TIMEOUT_MS = 15000;
+const DEFAULT_BUY_TIMEOUT_MS = 20000;
+
+/** Reject when a socket request gets no reply in time, so a batch cannot hang. */
+const withTimeout = <T>(promise: Promise<T>, ms: number, message: string): Promise<T> => {
+    if (!(ms > 0)) return promise;
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(message)), ms);
+        promise.then(
+            value => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            error => {
+                clearTimeout(timer);
+                reject(error);
+            }
+        );
+    });
 };
 
 const default_now = () => Date.now();
@@ -283,7 +306,11 @@ export const runBulkBatch = async (deps: TBulkBatchDeps): Promise<TBulkBatchResu
                 });
                 const quote_started = clock();
                 try {
-                    quote = await deps.requestProposal(deps.instrument, deps.currency);
+                    quote = await withTimeout(
+                        deps.requestProposal(deps.instrument, deps.currency),
+                        deps.request_timeout_ms ?? DEFAULT_REQUEST_TIMEOUT_MS,
+                        'The quote request did not get a reply in time.'
+                    );
                 } catch (error) {
                     quote = { ok: false, error: formatApiError(error), error_source: 'transport' };
                 }
@@ -418,9 +445,10 @@ export const runBulkBatch = async (deps: TBulkBatchDeps): Promise<TBulkBatchResu
                 const buy_started = clock();
                 let bought: TPurchaseResult;
                 try {
-                    bought = await deps.buyProposal(
-                        { id: proposal.id, ask_price: proposal.ask_price },
-                        deps.buy_context
+                    bought = await withTimeout(
+                        deps.buyProposal({ id: proposal.id, ask_price: proposal.ask_price }, deps.buy_context),
+                        deps.buy_timeout_ms ?? DEFAULT_BUY_TIMEOUT_MS,
+                        'The purchase request did not get a reply in time. The outcome is unknown.'
                     );
                 } catch (error) {
                     bought = { ok: false, error: formatApiError(error), error_source: 'transport' };
