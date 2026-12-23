@@ -763,10 +763,43 @@ body.theme--light .analysis-centre .ac-panel--dcircles {
         color: #0f172a;
     }
 
+    /* Keep the five ranking colours readable on light surfaces. */
+    .ac-circle--rank-green {
+        --digit-color: #15803d !important;
+    }
+
+    .ac-circle--rank-blue {
+        --digit-color: #1d4ed8 !important;
+    }
+
+    .ac-circle--rank-purple {
+        --digit-color: #7e22ce !important;
+    }
+
+    .ac-circle--rank-yellow {
+        --digit-color: #b45309 !important;
+    }
+
+    .ac-circle--rank-red {
+        --digit-color: #dc2626 !important;
+    }
+
+    .ac-circle--rank-neutral {
+        --digit-color: #475569 !important;
+    }
+
     .ac-circle__digit,
-    .ac-circle__count,
     .ac-circle__pct {
-        color: #0f172a;
+        color: var(--digit-color, #0f172a);
+        text-shadow: none;
+    }
+
+    .ac-circle__count {
+        color: #475569;
+    }
+
+    .ac-circle__core {
+        background: #ffffff;
     }
 
     .ac-rank-legend {

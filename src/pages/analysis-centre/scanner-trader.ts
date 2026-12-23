@@ -889,6 +889,60 @@ export const startScannerTrading = async (
         return { ok: true };
     };
 
+    /**
+     * After a lost purchase reply, ask Deriv for the open portfolio before
+     * deciding what happened. Only one new contract for this market and
+     * contract type, bought in the last 30 seconds and not known to this
+     * session, is treated as our reconciled purchase. The purchase is never
+     * retried blindly.
+     */
+    const reconcileLostPurchase = async (
+        rule: TScannerRule,
+        stake: number
+    ): Promise<{ contract_id: number; buy_price: number; payout: number } | null> => {
+        const api = api_base.api as unknown as { send?: (request: Record<string, unknown>) => Promise<unknown> | unknown } | null;
+        if (!api || typeof api.send !== 'function') return null;
+        let response: unknown;
+        try {
+            response = await withTimeout(
+                Promise.resolve(api.send({ portfolio: 1 })),
+                5000,
+                'Deriv did not answer the portfolio check in time.'
+            );
+        } catch {
+            return null;
+        }
+        const typed = response as {
+            portfolio?: { contracts?: Array<Record<string, unknown>> };
+            error?: { message?: string };
+        };
+        if (!typed || typed.error || !Array.isArray(typed.portfolio?.contracts)) return null;
+        const known = new Set<number>();
+        records.forEach(item => known.add(item.contract_id));
+        open_contracts.forEach((_value, id) => known.add(id));
+        const wanted_type = ruleContract(rule);
+        const now_ms = Date.now();
+        const matches = typed.portfolio.contracts.filter(entry => {
+            const id = Number(entry.contract_id);
+            if (!Number.isFinite(id) || id <= 0 || known.has(id)) return false;
+            if (String(entry.symbol || '') !== plan.symbol) return false;
+            if (entry.contract_type && String(entry.contract_type) !== wanted_type) return false;
+            const purchase_time = Number(entry.purchase_time);
+            if (Number.isFinite(purchase_time) && purchase_time > 0) {
+                const purchase_ms = purchase_time > 1e12 ? purchase_time : purchase_time * 1000;
+                if (Math.abs(now_ms - purchase_ms) > 30000) return false;
+            }
+            return true;
+        });
+        if (matches.length !== 1) return null;
+        const found = matches[0];
+        return {
+            contract_id: Number(found.contract_id),
+            buy_price: Number(found.buy_price) > 0 ? Number(found.buy_price) : stake,
+            payout: Number(found.payout) > 0 ? Number(found.payout) : 0,
+        };
+    };
+
     const executePurchase = async (tick: TLiveTick, rule: TScannerRule, stake: number, tick_key: string) => {
         if (attempted_ticks.has(tick_key)) {
             recordDuplicateRequest();
@@ -1050,20 +1104,42 @@ export const startScannerTrading = async (
                     request_id: request_id_label ?? undefined,
                     proposal_id: quote_id,
                 });
-                const result = await withTimeout(
-                    buyProposal(
-                        { id: quote_id, ask_price: quote_ask },
-                        {
-                            account: ctx.loginid,
-                            currency,
-                            source: 'signal-trader',
-                            symbol: plan.symbol,
-                            contract_type: ruleContract(rule),
-                        }
-                    ),
-                    BUY_TIMEOUT_MS,
-                    'The purchase request did not get a reply in time. Check the open contracts in Deriv before you start again.'
-                );
+                let result: Awaited<ReturnType<typeof buyProposal>>;
+                try {
+                    result = await withTimeout(
+                        buyProposal(
+                            { id: quote_id, ask_price: quote_ask },
+                            {
+                                account: ctx.loginid,
+                                currency,
+                                source: 'signal-trader',
+                                symbol: plan.symbol,
+                                contract_type: ruleContract(rule),
+                            }
+                        ),
+                        BUY_TIMEOUT_MS,
+                        'The purchase request did not get a reply in time.'
+                    );
+                } catch (buy_error) {
+                    // The outcome is uncertain. Reconcile with Deriv first and
+                    // never send the same purchase again.
+                    const message = (buy_error as Error)?.message || 'The purchase request failed.';
+                    scannerProposalStream.consume(quote_id);
+                    const reconciled = await reconcileLostPurchase(rule, stake);
+                    if (!reconciled) {
+                        finishRejected(
+                            `${message} No new contract appeared in the Deriv portfolio, so the purchase is not confirmed. Check the open contracts in Deriv before you start again.`,
+                            true
+                        );
+                        return;
+                    }
+                    request_id_label = 'reconciled-portfolio';
+                    result = {
+                        ok: true,
+                        purchase: { ...reconciled, transaction_id: 0, longcode: 'Reconciled from the Deriv open portfolio after a lost purchase reply.' },
+                        received_at: Date.now(),
+                    } as unknown as Awaited<ReturnType<typeof buyProposal>>;
+                }
                 if (result.request_id !== undefined) {
                     request_id_label = `buy-${result.request_id}`;
                 }

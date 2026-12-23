@@ -97,6 +97,28 @@ describe('live tick subscription manager', () => {
         expect(api.forget).toHaveBeenCalledWith('sub-1');
     });
 
+    it('shows LIVE from a real tick even when the subscribe acknowledgement is late', async () => {
+        jest.useFakeTimers();
+        const { api, emit } = createApi();
+        api.send.mockReturnValue(new Promise(() => undefined));
+        mock_api_base.api = api;
+
+        const statuses: string[] = [];
+        const cleanup = subscribeToLiveTicks(['R_100'], {
+            onTick: jest.fn(),
+            onStatus: (_symbol, status) => statuses.push(status),
+        });
+
+        emit({ msg_type: 'tick', tick: { symbol: 'R_100', quote: 10.5, epoch: 1700, id: 'sub-late' } });
+        expect(statuses[statuses.length - 1]).toBe('live');
+
+        // The health timer must not flip a feed that is receiving ticks back to RECONNECTING.
+        jest.advanceTimersByTime(5000);
+        expect(statuses[statuses.length - 1]).toBe('live');
+        expect(api.send).toHaveBeenCalledTimes(1);
+        cleanup();
+    });
+
     it('retries a failed subscription and recovers automatically', async () => {
         jest.useFakeTimers();
         const { api } = createApi();

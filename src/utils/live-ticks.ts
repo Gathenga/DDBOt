@@ -58,6 +58,7 @@ type TSubscription = {
     ack_timer: number | null;
     started: boolean;
     recovering: boolean;
+    last_tick_at: number;
 };
 
 const subscriptions = new Map<string, TSubscription>();
@@ -140,7 +141,11 @@ const ensureHealthTimer = () => {
 
         subscriptions.forEach(sub => {
             if (!sub.listeners.size) return;
-            if (sub.status === 'live' && (sub.api !== current_api || socket_closed)) {
+            // A stream that delivered a tick in the last few seconds is healthy,
+            // even when the shared socket object was replaced. Do not show
+            // RECONNECTING over a live feed.
+            const fresh = sub.last_tick_at > 0 && Date.now() - sub.last_tick_at < 8000;
+            if (sub.status === 'live' && !fresh && (sub.api !== current_api || socket_closed)) {
                 sub.recovering = true;
                 sub.id = null;
                 sub.api = null;
@@ -185,6 +190,21 @@ const handleMessage = (api: TApiLike, message: unknown) => {
     if (!sub || (sub.api && sub.api !== api)) return;
     const price = Number(payload.tick.quote);
     if (!Number.isFinite(price)) return;
+    // A real tick proves the stream works. Adopt the socket and subscription
+    // id that the tick carries (tick.id is the subscription id), so one late
+    // acknowledgement can never leave the UI on RECONNECTING.
+    const tick_subscription_id = typeof payload.tick.id === 'string' && payload.tick.id ? payload.tick.id : null;
+    sub.api = api;
+    sub.last_tick_at = received_at;
+    if (!sub.id && tick_subscription_id) sub.id = tick_subscription_id;
+    if (sub.pending) {
+        sub.pending = false;
+        if (sub.ack_timer !== null) {
+            window.clearTimeout(sub.ack_timer);
+            sub.ack_timer = null;
+        }
+    }
+    sub.recovering = false;
     if (sub.status !== 'live') setStatus(sub, 'live');
     sub.attempt = 0;
 
@@ -298,7 +318,14 @@ const startSubscription = (sub: TSubscription) => {
     sub.pending = true;
     sub.request_seq += 1;
     const token = sub.request_seq;
-    setStatus(sub, sub.attempt > 0 || sub.status === 'disconnected' || sub.recovering ? 'reconnecting' : 'connecting');
+    setStatus(
+        sub,
+        sub.attempt >= 5
+            ? 'disconnected'
+            : sub.attempt > 0 || sub.status === 'disconnected' || sub.recovering
+              ? 'reconnecting'
+              : 'connecting'
+    );
 
     if (sub.ack_timer !== null) window.clearTimeout(sub.ack_timer);
     sub.ack_timer = window.setTimeout(() => {
@@ -396,6 +423,7 @@ export const subscribeToLiveTicks = (symbols: string[], handlers: TLiveTickHandl
                 ack_timer: null,
                 started: false,
                 recovering: false,
+                last_tick_at: 0,
             };
             subscriptions.set(symbol, sub);
         }

@@ -1609,3 +1609,249 @@ body.theme--light .bt {
         color: #42526f;
     }
 }
+
+/* Light mode contrast repairs for Bulk Trader controls, dropdowns and states. */
+body.theme--light .bt {
+    .bt-field > span {
+        color: #334155;
+    }
+
+    .bt-badge {
+        border-color: rgba(109, 40, 217, 0.35);
+        background: #f5f3ff;
+        color: #5b21b6;
+    }
+
+    .bt-input-wrap b {
+        color: #1d4ed8;
+    }
+
+    .bt-select {
+        background-image:
+            linear-gradient(45deg, transparent 50%, #1d4ed8 50%), linear-gradient(135deg, #1d4ed8 50%, transparent 50%);
+
+        option,
+        optgroup {
+            background: #ffffff;
+            color: #0f172a;
+        }
+    }
+
+    .bt-input,
+    .bt-select,
+    .tt-market__trigger,
+    .tt-market__search,
+    .bt-custom-count input {
+        border-color: rgba(37, 99, 235, 0.24);
+        background-color: #ffffff;
+        color: #0f172a;
+
+        &::placeholder {
+            color: #64748b;
+        }
+
+        &:disabled {
+            border-color: rgba(71, 85, 105, 0.2);
+            background-color: #e9eef7;
+            color: #475569;
+            opacity: 1;
+        }
+    }
+
+    .bt-custom-count {
+        border-color: rgba(37, 99, 235, 0.2);
+        background: #f5f8ff;
+
+        span {
+            color: #475569;
+        }
+    }
+
+    .bt-market {
+        .tt-market__panel {
+            border-color: rgba(37, 99, 235, 0.22);
+            background: #ffffff;
+            box-shadow: 0 1.4rem 3rem rgba(30, 64, 175, 0.18);
+        }
+
+        .tt-market__option {
+            color: #0f172a;
+
+            small {
+                color: #475569;
+            }
+
+            &:hover,
+            &.is-selected {
+                background: #eef4ff;
+            }
+        }
+
+        .tt-market__empty {
+            color: #475569;
+        }
+    }
+
+    .bt-preset {
+        border-color: rgba(37, 99, 235, 0.22);
+        background: #ffffff;
+        color: #1e293b;
+
+        &:disabled {
+            background: #e9eef7;
+            color: #64748b;
+            opacity: 1;
+        }
+    }
+
+    .bt-alert {
+        &--warn {
+            border-color: rgba(180, 83, 9, 0.35);
+            background: #fff7e6;
+            color: #7c4a03;
+        }
+
+        &--error {
+            border-color: rgba(190, 18, 60, 0.35);
+            background: #fff1f3;
+            color: #9f1239;
+        }
+    }
+
+    .bt-button {
+        &:disabled {
+            filter: grayscale(0.35);
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        &--ghost {
+            border-color: rgba(37, 99, 235, 0.26);
+            background: #f5f8ff;
+            color: #1e3a8a;
+        }
+
+        &--stop {
+            border-color: rgba(190, 18, 60, 0.4);
+            background: #fff1f3;
+            color: #b91c1c;
+        }
+
+        &--pause {
+            background: linear-gradient(135deg, #b45309, #d97706);
+            color: #ffffff;
+        }
+
+        &--resume {
+            background: linear-gradient(135deg, #047857, #059669);
+            color: #ffffff;
+        }
+    }
+
+    .bt-progress {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: #f5f8ff;
+
+        &__head strong {
+            color: #0e7490;
+        }
+
+        &__head span,
+        p {
+            color: #475569;
+        }
+
+        &__track {
+            background: #dbe5f5;
+        }
+    }
+
+    .bt-live {
+        color: #475569;
+
+        &.is-live {
+            border-color: rgba(4, 120, 87, 0.35);
+            background: #ecfdf5;
+            color: #047857;
+        }
+
+        &.is-connecting,
+        &.is-reconnecting {
+            color: #b45309;
+        }
+
+        &.is-disconnected {
+            color: #be123c;
+        }
+    }
+
+    .bt-ticker > div span {
+        color: #475569;
+    }
+
+    .bt-ticker__digit {
+        color: #0e7490 !important;
+        text-shadow: none;
+    }
+
+    .bt-tab {
+        border-color: rgba(37, 99, 235, 0.18);
+        background: #f5f8ff;
+        color: #334155;
+
+        &:hover:not(:disabled) {
+            background: #eaf1ff;
+            color: #1e3a8a;
+        }
+
+        &.is-active {
+            background: linear-gradient(120deg, #1d4ed8, #6d28d9 55%, #0e7490);
+            color: #ffffff;
+        }
+
+        &:disabled {
+            background: #e9eef7;
+            color: #64748b;
+            opacity: 1;
+        }
+    }
+
+    .bt-circle {
+        color: #1e293b;
+
+        &__ring {
+            background: #ffffff;
+            color: #0f172a;
+        }
+
+        small {
+            color: #475569;
+        }
+    }
+
+    .bt-hero__account > div > span,
+    .bt-exposure > div > span,
+    .bt-money small,
+    .bt-card__head p,
+    .bt-parallel small {
+        color: #475569;
+    }
+
+    .bt-hero__account > div > small.is-warn {
+        color: #b45309;
+    }
+
+    .bt-money.is-up strong {
+        color: #047857;
+    }
+
+    .bt-money.is-down strong {
+        color: #be123c;
+    }
+
+    .bt-empty {
+        border-color: rgba(37, 99, 235, 0.2);
+        background: #f8faff;
+        color: #475569;
+    }
+}

@@ -1817,3 +1817,367 @@
         animation: none;
     }
 }
+
+/* ---------------------------------------------------------------------------
+   Light mode for the Digit Scanner terminal.
+   Uses the same semantic colours as the shared theme tokens: white surfaces,
+   dark text, and darker green / red / blue / violet / amber accents so every
+   digit, percentage and status keeps WCAG AA contrast.
+--------------------------------------------------------------------------- */
+body.theme--light .ds-shell {
+    border-color: rgba(37, 99, 235, 0.2);
+    background:
+        radial-gradient(80% 50% at 0% 0%, rgba(56, 189, 248, 0.12), transparent 60%),
+        radial-gradient(70% 60% at 100% 100%, rgba(168, 85, 247, 0.1), transparent 60%),
+        linear-gradient(155deg, #ffffff 0%, #f2f6ff 55%, #f8faff 100%);
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.8),
+        0 1.8rem 5rem rgba(30, 64, 175, 0.18);
+    color: #0f172a;
+
+    .ds-bg {
+        opacity: 0.16;
+    }
+
+    .ds-head,
+    .ds-head__bar {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: linear-gradient(120deg, rgba(37, 99, 235, 0.08), rgba(255, 255, 255, 0.6) 58%);
+        color: #475569;
+    }
+
+    .ds-head h1,
+    .ds-head h2,
+    .ds-head h3,
+    .ds-panel h2,
+    .ds-panel h3,
+    .ds-section-head h3,
+    .ds-monitor__head h3,
+    .ds-best h3,
+    .ds-empty h3 {
+        background: none;
+        color: #0f172a;
+        -webkit-text-fill-color: currentColor;
+        text-shadow: none;
+    }
+
+    .ds-kicker {
+        color: #0e7490;
+    }
+
+    .ds-muted,
+    .ds-label,
+    .ds-progress-line,
+    .ds-progress-grid,
+    .ds-foot,
+    .ds-empty,
+    .ds-account {
+        color: #475569;
+    }
+
+    .ds-close {
+        border-color: rgba(37, 99, 235, 0.22);
+        background: #f4f7ff;
+        color: #0f172a;
+
+        &:hover {
+            border-color: #2563eb;
+            color: #1d4ed8;
+        }
+    }
+
+    .ds-live,
+    .ds-scan-state,
+    .ds-pill {
+        border-color: rgba(37, 99, 235, 0.22);
+        background: #f4f7ff;
+        color: #334155;
+
+        &.is-live {
+            border-color: rgba(4, 120, 87, 0.35);
+            background: #ecfdf5;
+            color: #047857;
+        }
+
+        &.is-error {
+            border-color: rgba(190, 18, 60, 0.35);
+            background: #fff1f3;
+            color: #be123c;
+        }
+    }
+
+    .ds-panel,
+    .ds-monitor,
+    .ds-best,
+    .ds-empty,
+    .ds-progress,
+    .ds-scan-row,
+    .ds-stat-notice {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: #ffffff;
+        box-shadow: 0 0.6rem 1.6rem rgba(30, 64, 175, 0.07);
+        color: #0f172a;
+    }
+
+    .ds-strategy,
+    .ds-sound,
+    .ds-market,
+    .ds-chip,
+    .ds-score,
+    .ds-meter,
+    .ds-badge,
+    .ds-best__metric,
+    .ds-stats div,
+    .ds-diag,
+    .ds-status-text {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: #f5f8ff;
+        color: #1e293b;
+    }
+
+    .ds-strategy {
+        &:hover {
+            border-color: rgba(37, 99, 235, 0.45);
+        }
+
+        &.is-active {
+            border-color: transparent;
+            background: linear-gradient(120deg, #2563eb, #6d28d9 55%, #0e7490);
+            color: #ffffff;
+
+            small,
+            span {
+                color: #e0e7ff;
+            }
+        }
+    }
+
+    .ds-market {
+        &.is-active,
+        &:hover {
+            border-color: #2563eb;
+            background: #eef4ff;
+        }
+    }
+
+    .ds-chip {
+        background: #eef4ff;
+        color: #1e3a8a;
+    }
+
+    .ds-alert {
+        border-color: rgba(190, 18, 60, 0.32);
+        background: #fff1f3;
+        color: #9f1239;
+    }
+
+    .ds-warn {
+        border-color: rgba(180, 83, 9, 0.35);
+        background: #fff7e6;
+        color: #7c4a03;
+    }
+
+    .ds-best {
+        .ds-best__grid > div,
+        .ds-best__metric strong,
+        strong {
+            color: #0f172a;
+        }
+
+        small,
+        span {
+            color: #475569;
+        }
+    }
+
+    .ds-digit {
+        border-color: rgba(37, 99, 235, 0.14);
+        background: #f8faff;
+
+        &__num {
+            color: #0f172a;
+            text-shadow: none;
+        }
+
+        &__pct {
+            color: #0e7490;
+        }
+
+        &__count {
+            color: #475569;
+        }
+
+        &__crown {
+            color: #b45309;
+            text-shadow: none;
+        }
+
+        &__bar {
+            background: #e2e8f0;
+
+            i {
+                background: linear-gradient(180deg, #64748b, #475569);
+            }
+        }
+
+        &.is-win .ds-digit__num {
+            color: #047857;
+        }
+
+        &.is-top {
+            border-color: rgba(180, 83, 9, 0.55);
+            background: linear-gradient(170deg, #fff7e6, #ffffff);
+            box-shadow: 0 0.5rem 1.2rem rgba(180, 83, 9, 0.14);
+
+            .ds-digit__num,
+            .ds-digit__pct {
+                color: #92400e;
+                text-shadow: none;
+            }
+
+            .ds-digit__bar i {
+                background: linear-gradient(180deg, #f59e0b, #b45309);
+            }
+        }
+
+        &.is-lowest {
+            border-color: rgba(190, 18, 60, 0.45);
+            background: linear-gradient(170deg, #fff1f3, #ffffff);
+
+            .ds-digit__num,
+            .ds-digit__pct {
+                color: #b91c1c;
+            }
+
+            .ds-digit__bar i {
+                background: linear-gradient(180deg, #f87171, #b91c1c);
+            }
+        }
+    }
+
+    .ds-btn {
+        border-color: rgba(37, 99, 235, 0.24);
+        background: #ffffff;
+        color: #1e293b;
+
+        &:disabled {
+            background: #eef2f9;
+            color: #64748b;
+            opacity: 1;
+        }
+
+        &--primary {
+            border-color: transparent;
+            background: linear-gradient(120deg, #2563eb, #4f46e5 55%, #0e7490);
+            color: #ffffff;
+        }
+
+        &--danger {
+            border-color: rgba(190, 18, 60, 0.45);
+            background: #fff1f3;
+            color: #b91c1c;
+        }
+    }
+
+    .ds-scan-btn {
+        color: #ffffff;
+    }
+
+    .ds-form-grid label {
+        color: #475569;
+
+        input,
+        select {
+            border-color: rgba(37, 99, 235, 0.24);
+            background: #ffffff;
+            color: #0f172a;
+
+            &::placeholder {
+                color: #64748b;
+            }
+        }
+
+        input[readonly] {
+            background: #f4f7ff;
+            color: #1e3a8a;
+        }
+
+        select option {
+            background: #ffffff;
+            color: #0f172a;
+        }
+    }
+
+    .ds-real-confirm {
+        border-color: rgba(180, 83, 9, 0.35);
+        background: #fff7e6;
+        color: #7c4a03;
+
+        &.is-danger {
+            border-color: rgba(190, 18, 60, 0.35);
+            background: #fff1f3;
+            color: #9f1239;
+        }
+    }
+
+    .ds-status-text,
+    .ds-progress-grid {
+        color: #334155;
+    }
+
+    .ds-stats {
+        span {
+            color: #475569;
+        }
+
+        strong {
+            color: #0f172a;
+
+            &.is-up {
+                color: #047857;
+            }
+
+            &.is-down {
+                color: #be123c;
+            }
+        }
+    }
+
+    .ds-diag {
+        summary {
+            color: #0e7490;
+        }
+
+        &__grid {
+            color: #475569;
+
+            strong {
+                color: #0f172a;
+            }
+        }
+    }
+
+    .ds-table-wrap {
+        border-color: rgba(37, 99, 235, 0.16);
+    }
+
+    .ds-table {
+        th,
+        td {
+            border-bottom-color: rgba(37, 99, 235, 0.12);
+        }
+
+        th {
+            background: #f1f5ff;
+            color: #475569;
+        }
+
+        td {
+            color: #1e293b;
+        }
+    }
+}
+
+body.theme--light .ds-overlay {
+    background: rgba(15, 23, 42, 0.32);
+}

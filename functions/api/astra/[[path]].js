@@ -23,6 +23,7 @@ import {
     pickDerivAccount,
     verifyDerivToken,
 } from './deriv.js';
+import { checkAiProvider, getProviderInfo, hasAiProviderKey, runCompatibleChat } from './ai-provider.js';
 import {
     checkOpenAIModel,
     createResponse,
@@ -933,10 +934,12 @@ async function handleChat(context, user) {
     if (error) return fail(error);
     const message = cleanText(body.message, MAX_MESSAGE_CHARS);
     if (!message) return fail('Write a message for Astra first.');
-    if (!String(env.OPENAI_API_KEY || '').trim()) {
-        return fail('OPENAI_API_KEY is not set on the server. ASTRA cannot call OpenAI until the key is added.', 503, {
+    const provider_info = getProviderInfo(env);
+    if (!hasAiProviderKey(env)) {
+        return fail(`${provider_info.key_name} is not set on the server. ASTRA cannot call ${provider_info.provider} until the key is added.`, 503, {
             code: 'AUTHENTICATION_REQUIRED',
-            model: getAstraModel(env),
+            model: provider_info.model,
+            provider: provider_info.provider_id,
         });
     }
     let conversation = null;
@@ -984,6 +987,50 @@ async function handleChat(context, user) {
     let requested_model = getAstraModel(env);
 
     try {
+        if (provider_info.provider_id !== 'openai') {
+            // OpenAI-compatible providers (OpenRouter, Google Gemini AI Studio).
+            // The reply is stored with the real provider and model id.
+            const result = await runCompatibleChat(
+                env,
+                {
+                    instructions: SYSTEM_PROMPT,
+                    history: previous_response_id ? [] : history,
+                    message,
+                    tools: TOOLS,
+                    max_rounds: MAX_CHAT_ROUNDS,
+                    execute_tool: (name, args) => executeTool(name, args, context, user),
+                },
+                { fetchImpl: openaiFetch(context) }
+            );
+            requested_model = result.requested_model;
+            returned_model = result.returned_model;
+            response_id = result.response_id;
+            previous_response_id = null;
+            total_input = result.usage.input_tokens;
+            total_output = result.usage.output_tokens;
+            total_cached = result.usage.cached_tokens;
+            total_cost = result.cost_usd;
+            final_text = result.text;
+            tool_trace.push(...result.tool_trace);
+            await db
+                .prepare(
+                    `INSERT INTO astra_ai_usage (id, loginid, model, endpoint, input_tokens, output_tokens, cached_tokens, cost_usd, response_id, conversation_id, created_at)
+                     VALUES (?, ?, ?, 'chat_completions', ?, ?, ?, ?, ?, ?, ?)`
+                )
+                .bind(
+                    makeId('use'),
+                    user.loginid,
+                    returned_model,
+                    result.usage.input_tokens,
+                    result.usage.output_tokens,
+                    result.usage.cached_tokens,
+                    result.cost_usd,
+                    response_id,
+                    conversation_id,
+                    now()
+                )
+                .run();
+        } else {
         for (let round = 0; round < MAX_CHAT_ROUNDS; round += 1) {
             const response = await createResponse(
                 env,
@@ -1045,6 +1092,7 @@ async function handleChat(context, user) {
             input = outputs;
             final_text = text || 'Astra used its tools and completed the analysis.';
         }
+        }
         if (!final_text) final_text = 'Astra reached the tool-call limit for this message. Ask a narrower follow-up question.';
     } catch (error) {
         const status = error instanceof OpenAIError
@@ -1057,10 +1105,12 @@ async function handleChat(context, user) {
                     : 502
             : 502;
         const code = error instanceof OpenAIError ? error.code : 'OPENAI_ERROR';
-        return fail(error instanceof Error ? error.message : 'OpenAI request failed.', status, {
+        return fail(error instanceof Error ? error.message : `${provider_info.provider} request failed.`, status, {
             code,
             model: requested_model,
             returned_model,
+            provider: provider_info.provider_id,
+            provider_label: provider_info.provider,
             conversation_id,
             tool_trace,
         });
@@ -1080,15 +1130,25 @@ async function handleChat(context, user) {
         .prepare('UPDATE astra_conversations SET previous_response_id = ?, updated_at = ? WHERE id = ? AND loginid = ?')
         .bind(previous_response_id, assistant_at, conversation_id, user.loginid)
         .run();
-    await logAudit(db, user.loginid, 'ai_chat', { conversation_id, model: returned_model, tool_calls: tool_trace.length });
+    await logAudit(db, user.loginid, 'ai_chat', {
+        conversation_id,
+        model: returned_model,
+        provider: provider_info.provider_id,
+        tool_calls: tool_trace.length,
+    });
     return json({
         conversation_id,
+        provider: provider_info.provider_id,
+        provider_label: provider_info.provider,
+        api: provider_info.api,
         message: {
             id: assistant_id,
             role: 'assistant',
             content: final_text,
             model: returned_model,
-            model_name: modelDisplayName(returned_model || ''),
+            provider: provider_info.provider_id,
+            provider_label: provider_info.provider,
+            model_name: provider_info.provider_id === 'openai' ? modelDisplayName(returned_model || '') : `${provider_info.provider} · ${returned_model}`,
             usage,
             cost_usd: Math.round(total_cost * 1_000_000) / 1_000_000,
             tool_trace,
@@ -1100,7 +1160,8 @@ async function handleChat(context, user) {
 
 async function handleStatus(context) {
     const { env } = context;
-    const model_check = await checkOpenAIModel(env, { fetchImpl: openaiFetch(context) });
+    const model_check = await checkAiProvider(env, { fetchImpl: openaiFetch(context) });
+    const provider_info = getProviderInfo(env);
     let deriv = { status: 'AUTHENTICATION_REQUIRED', error: 'Sign in with Deriv to connect the account.', account: null };
     let user = null;
     const auth = await authenticate(context, false);
@@ -1223,8 +1284,10 @@ async function handleStatus(context) {
 
     const execution_ready = deriv.status === 'CONNECTED' && market_data.status === 'CONNECTED' && database.status === 'CONNECTED' && model_check.status === 'CONNECTED';
     return json({
-        provider: 'OpenAI',
-        api: 'Responses API',
+        provider: provider_info.provider,
+        provider_id: provider_info.provider_id,
+        api: provider_info.api,
+        provider_model: provider_info.model,
         model: {
             configured_id: model_check.configured_model_id,
             name: model_check.model_name,
