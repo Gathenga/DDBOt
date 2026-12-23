@@ -1423,4 +1423,44 @@ body.theme--light .astra-page {
     .is-negative {
         color: #be123c !important;
     }
+
+    /* Control panel account / metric boxes and latency rows keep light surfaces. */
+    .astra-control__account > div,
+    .astra-control__metrics > div {
+        border-color: rgba(37, 99, 235, 0.16);
+        background: #f5f8ff;
+
+        b {
+            color: #0f172a;
+        }
+    }
+
+    .astra-control__metrics > .astra-metric--wide {
+        background: #f5f8ff;
+    }
+
+    .astra-counters > span {
+        color: #334155;
+    }
+
+    .astra-latency-card__row b {
+        color: #0f172a;
+    }
+
+    .astra-status--disconnected {
+        border-color: rgba(71, 85, 105, 0.35);
+        background: #eef2f9;
+        color: #475569;
+    }
+
+    .astra-status--model_unavailable,
+    .astra-status--error {
+        background: #fff1f3;
+        color: #be123c;
+    }
+
+    .astra-status--authentication_required {
+        background: #fff7e6;
+        color: #b45309;
+    }
 }

@@ -2181,3 +2181,15 @@ body.theme--light .ds-shell {
 body.theme--light .ds-overlay {
     background: rgba(15, 23, 42, 0.32);
 }
+
+/* Light mode: footer strip and sound settings summary. */
+body.theme--light .ds-shell {
+    .ds-foot {
+        background: #f1f5ff;
+        color: #475569;
+    }
+
+    .ds-sound summary {
+        color: #334155;
+    }
+}
