@@ -1968,3 +1968,20 @@ body.theme--light .bt {
         color: #475569;
     }
 }
+
+/* Light mode: restore the small dropdown chevrons after the white background shorthand. */
+body.theme--light .bt {
+    .bt-select {
+        background-color: #ffffff;
+        background-image:
+            linear-gradient(45deg, transparent 50%, #1d4ed8 50%), linear-gradient(135deg, #1d4ed8 50%, transparent 50%);
+        background-position:
+            calc(100% - 18px) 50%,
+            calc(100% - 12px) 50%;
+        background-size:
+            6px 6px,
+            6px 6px;
+        background-repeat: no-repeat;
+        color: #0f172a;
+    }
+}
