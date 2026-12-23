@@ -923,7 +923,8 @@ export const startScannerTrading = async (
         const matches = typed.portfolio.contracts.filter(entry => {
             const id = Number(entry.contract_id);
             if (!Number.isFinite(id) || id <= 0 || known.has(id)) return false;
-            if (String(entry.symbol || '') !== plan.symbol) return false;
+            // The new Deriv Options API portfolio uses underlying_symbol.
+            if (String(entry.symbol ?? entry.underlying_symbol ?? '') !== plan.symbol) return false;
             if (entry.contract_type && String(entry.contract_type) !== wanted_type) return false;
             const purchase_time = Number(entry.purchase_time);
             if (Number.isFinite(purchase_time) && purchase_time > 0) {

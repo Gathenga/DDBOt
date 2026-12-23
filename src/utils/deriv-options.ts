@@ -346,6 +346,24 @@ export const normaliseOptionsResponse = <T>(input: T): T => {
         case 'proposal_open_contract':
             message.proposal_open_contract = normaliseOpenContract(message.proposal_open_contract);
             break;
+        case 'portfolio': {
+            // The new Options API portfolio uses underlying_symbol. The
+            // purchase reconciliation matches contracts on symbol.
+            const portfolio = message.portfolio as { contracts?: unknown } | undefined;
+            if (portfolio && Array.isArray(portfolio.contracts)) {
+                message.portfolio = {
+                    ...portfolio,
+                    contracts: portfolio.contracts.map(item => {
+                        if (!item || typeof item !== 'object') return item;
+                        const record = item as Record<string, unknown>;
+                        return record.symbol === undefined && record.underlying_symbol !== undefined
+                            ? { ...record, symbol: record.underlying_symbol }
+                            : record;
+                    }),
+                };
+            }
+            break;
+        }
         case 'transaction':
             message.transaction = normaliseTransaction(message.transaction);
             break;

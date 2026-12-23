@@ -237,6 +237,36 @@ describe('normaliseOptionsResponse', () => {
         });
     });
 
+    it('adds the legacy symbol field to portfolio contracts', () => {
+        const result = response({
+            msg_type: 'portfolio',
+            portfolio: {
+                contracts: [
+                    {
+                        contract_id: 24834583019,
+                        contract_type: 'DIGITOVER',
+                        underlying_symbol: 'JD10',
+                        buy_price: 1,
+                        purchase_time: 1798016961,
+                    },
+                ],
+            },
+        });
+        expect(result.portfolio.contracts[0]).toMatchObject({
+            contract_id: 24834583019,
+            underlying_symbol: 'JD10',
+            symbol: 'JD10',
+            contract_type: 'DIGITOVER',
+            buy_price: 1,
+        });
+        // An entry that already has symbol keeps its own value.
+        const both = response({
+            msg_type: 'portfolio',
+            portfolio: { contracts: [{ contract_id: 1, symbol: 'R_100', underlying_symbol: 'JD10' }] },
+        });
+        expect(both.portfolio.contracts[0].symbol).toBe('R_100');
+    });
+
     it('keeps error messages unchanged', () => {
         const original = {
             msg_type: 'proposal',

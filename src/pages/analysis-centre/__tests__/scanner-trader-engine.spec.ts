@@ -413,6 +413,23 @@ describe('Digit Scanner low-latency execution engine', () => {
         expect(getExecutionMetrics().confirmed_purchases).toBe(1);
     });
 
+    it('reconciles using the new Options API underlying_symbol portfolio field', async () => {
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        fake.portfolio_use_underlying_symbol = true;
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        fake.buy_failures.push('lost_after_create');
+        fake.emitTick(1);
+        await waitFor(() => getScannerTraderSnapshot().trades === 1, 1500, 'reconciled with underlying_symbol');
+        const snapshot = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(fake.portfolio_requests).toBe(1);
+        expect(snapshot.records[0].contract_id).toBe(5001);
+        expect(snapshot.diagnostics?.request_id).toBe('reconciled-portfolio');
+        expect(snapshot.error).toBe('');
+    });
+
     it('marks a lost purchase as unresolved and stops when no new contract appears', async () => {
         const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
         await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });

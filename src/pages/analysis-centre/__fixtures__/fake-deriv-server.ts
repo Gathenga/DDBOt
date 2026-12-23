@@ -52,6 +52,8 @@ export class FakeDerivServer {
     portfolio_extra: Array<Record<string, unknown>> = [];
     /** If set, the portfolio reply never resolves (timeout test). */
     portfolio_hangs = false;
+    /** Use the new Options API field name underlying_symbol in portfolio entries. */
+    portfolio_use_underlying_symbol = false;
     portfolio_requests = 0;
     portfolio_error: string | null = null;
     proposal_requests = 0;
@@ -196,7 +198,8 @@ export class FakeDerivServer {
                 .filter(item => !item.settled)
                 .map(item => ({
                     contract_id: item.contract_id,
-                    symbol: item.symbol,
+                    ...(this.portfolio_use_underlying_symbol ? {} : { symbol: item.symbol }),
+                    ...(this.portfolio_use_underlying_symbol ? { underlying_symbol: item.symbol } : {}),
                     contract_type: item.contract_type,
                     buy_price: item.stake,
                     payout: item.payout || item.stake * 1.95,
