@@ -23,7 +23,7 @@ const Layout = observer(() => {
     const { isDesktop } = useDevice();
     const { isOnline } = useOfflineDetection();
     const location = useLocation();
-    const is_astra_page = location.pathname === '/astra' || location.pathname.startsWith('/astra/');
+    const is_nexus_page = location.pathname === '/nexus' || location.pathname.startsWith('/nexus/') || location.pathname === '/astra' || location.pathname.startsWith('/astra/');
     const store = useStore();
     const is_quick_strategy_active = store?.quick_strategy?.is_open;
 
@@ -247,7 +247,7 @@ const Layout = observer(() => {
             {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
             <div className='layout__body'>
                 {!isCallbackPage && <PlatformNav />}
-                <Body className={is_astra_page ? 'main-body--astra' : undefined}>
+                <Body className={is_nexus_page ? 'main-body--nexus' : undefined}>
                     <Outlet />
                 </Body>
             </div>

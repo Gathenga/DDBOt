@@ -1,7 +1,7 @@
 /**
- * ASTRA real-time execution engine.
+ * NEXUS real-time execution engine.
  *
- * This is separate from the AI research loop on purpose: Astra approves a
+ * This is separate from the AI research loop on purpose: Nexus approves a
  * strategy and the execution engine watches live ticks, evaluates the
  * approved entry condition immediately, and submits a trade without asking the
  * AI to analyse each tick.
@@ -12,22 +12,22 @@
  * open contracts are still monitored to settlement.
  */
 import {
-    authorizeAstraTrade,
-    recordAstraRiskEvent,
-    recordAstraTrade,
-    type TAstraAuthorizeInput,
-    type TAstraAuthorizeResult,
-} from '@/astra/astra-api';
+    authorizeNexusTrade,
+    recordNexusRiskEvent,
+    recordNexusTrade,
+    type TNexusAuthorizeInput,
+    type TNexusAuthorizeResult,
+} from '@/nexus/nexus-api';
 import { api_base } from '@/external/bot-skeleton';
 import { waitForContractUpdate } from '@/pages/analysis-centre/contract-monitor';
 import { buyProposal, requestProposal, type TProposal } from '@/pages/trading-tools/trading-api';
 import type { TInstrument } from '@/pages/trading-tools/trading-tools-utils';
 import { subscribeToLiveTicks, type TLiveTick, type TLiveTickStatus } from '@/utils/live-ticks';
 
-export type TAstraExecutionMode = 'standard' | 'fast' | 'super';
-export type TAstraExecutionStatus = 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'error';
+export type TNexusExecutionMode = 'standard' | 'fast' | 'super';
+export type TNexusExecutionStatus = 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'error';
 
-export type TAstraStrategyInput = {
+export type TNexusStrategyInput = {
     id: string;
     name: string;
     market: string;
@@ -42,8 +42,8 @@ export type TAstraStrategyInput = {
     version: string;
 };
 
-export type TAstraExecutionConfig = {
-    strategy: TAstraStrategyInput;
+export type TNexusExecutionConfig = {
+    strategy: TNexusStrategyInput;
     account: { loginid: string; currency: string; balance: number; is_demo: boolean; real_authorized: boolean };
     symbol: string;
     contract_type: string;
@@ -56,13 +56,16 @@ export type TAstraExecutionConfig = {
     max_trades: number;
     max_open_contracts: number;
     max_daily_loss: number;
-    execution_mode: TAstraExecutionMode;
+    execution_mode: TNexusExecutionMode;
     allow_recovery: boolean;
+    autonomous?: boolean;
+    max_exposure?: number;
+    max_balance_percent?: number;
     today_pnl?: number;
     ai_decision_latency_ms?: number | null;
 };
 
-export type TAstraOpenContract = {
+export type TNexusOpenContract = {
     contract_id: number;
     stake: number;
     symbol: string;
@@ -71,7 +74,7 @@ export type TAstraOpenContract = {
     opened_perf: number;
 };
 
-export type TAstraStageTiming = {
+export type TNexusStageTiming = {
     tick_id: string;
     tick_epoch: number;
     signal_id: string;
@@ -102,19 +105,19 @@ export type TAstraStageTiming = {
     payout?: number | null;
 };
 
-export type TAstraLatencySummary = {
+export type TNexusLatencySummary = {
     samples: number;
     average_ms: number | null;
     median_ms: number | null;
     p95_ms: number | null;
 };
 
-export type TAstraEngineEvent = { at: number; level: 'info' | 'success' | 'warning' | 'error'; message: string };
+export type TNexusEngineEvent = { at: number; level: 'info' | 'success' | 'warning' | 'error'; message: string };
 
-export type TAstraEngineSnapshot = {
-    status: TAstraExecutionStatus;
+export type TNexusEngineSnapshot = {
+    status: TNexusExecutionStatus;
     stop_reason: string | null;
-    mode: TAstraExecutionMode;
+    mode: TNexusExecutionMode;
     strategy_id: string | null;
     strategy_name: string | null;
     symbol: string | null;
@@ -130,7 +133,7 @@ export type TAstraEngineSnapshot = {
     wins: number;
     losses: number;
     consecutive_losses: number;
-    open_contracts: TAstraOpenContract[];
+    open_contracts: TNexusOpenContract[];
     current_stake: number;
     tick_status: TLiveTickStatus | 'idle';
     last_tick: { epoch: number; quote: number; digit: number; received_at: number } | null;
@@ -143,39 +146,44 @@ export type TAstraEngineSnapshot = {
     duplicate_purchases_blocked: number;
     stale_signals: number;
     queued_ticks: number;
-    events: TAstraEngineEvent[];
-    telemetry_log: TAstraStageTiming[];
-    last_timing: TAstraStageTiming | null;
+    events: TNexusEngineEvent[];
+    telemetry_log: TNexusStageTiming[];
+    last_timing: TNexusStageTiming | null;
     latency_summary: {
-        tick_to_signal_ms: TAstraLatencySummary;
-        proposal_response_ms: TAstraLatencySummary;
-        buy_ack_ms: TAstraLatencySummary;
-        signal_to_purchase_ms: TAstraLatencySummary;
-        total_execution_ms: TAstraLatencySummary;
-        tick_receive_to_eval_ms: TAstraLatencySummary;
+        tick_to_signal_ms: TNexusLatencySummary;
+        proposal_response_ms: TNexusLatencySummary;
+        buy_ack_ms: TNexusLatencySummary;
+        signal_to_purchase_ms: TNexusLatencySummary;
+        total_execution_ms: TNexusLatencySummary;
+        tick_receive_to_eval_ms: TNexusLatencySummary;
     };
     last_ai_decision_latency_ms: number | null;
+    autonomous: boolean;
+    decision: string;
+    max_exposure: number;
+    max_balance_percent: number;
+    trades_limit: number;
 };
 
-export type TAstraEngineDeps = {
+export type TNexusEngineDeps = {
     subscribeTicks: typeof subscribeToLiveTicks;
     requestProposal: typeof requestProposal;
     buyProposal: typeof buyProposal;
     waitForContractUpdate: typeof waitForContractUpdate;
-    authorizeTrade: (input: TAstraAuthorizeInput, account_id?: string) => Promise<TAstraAuthorizeResult>;
-    recordTrade: typeof recordAstraTrade;
-    recordRiskEvent: typeof recordAstraRiskEvent;
+    authorizeTrade: (input: TNexusAuthorizeInput, account_id?: string) => Promise<TNexusAuthorizeResult>;
+    recordTrade: typeof recordNexusTrade;
+    recordRiskEvent: typeof recordNexusRiskEvent;
     getApi: () => unknown;
 };
 
-const defaultDeps: TAstraEngineDeps = {
+const defaultDeps: TNexusEngineDeps = {
     subscribeTicks: subscribeToLiveTicks,
     requestProposal,
     buyProposal,
     waitForContractUpdate,
-    authorizeTrade: authorizeAstraTrade,
-    recordTrade: recordAstraTrade,
-    recordRiskEvent: recordAstraRiskEvent,
+    authorizeTrade: authorizeNexusTrade,
+    recordTrade: recordNexusTrade,
+    recordRiskEvent: recordNexusRiskEvent,
     getApi: () => api_base.api,
 };
 
@@ -188,7 +196,7 @@ const BARRIER_CONTRACTS = new Set(['DIGITOVER', 'DIGITUNDER', 'DIGITMATCH', 'DIG
 const perfNow = (): number =>
     typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 
-export const summariseLatency = (values: number[]): TAstraLatencySummary => {
+export const summariseLatency = (values: number[]): TNexusLatencySummary => {
     const sorted = values.filter(value => Number.isFinite(value)).sort((a, b) => a - b);
     if (!sorted.length) return { samples: 0, average_ms: null, median_ms: null, p95_ms: null };
     const round = (value: number) => Math.round(value * 100) / 100;
@@ -214,7 +222,7 @@ export const extractDigit = (quote: number, pip_size: number): number => {
 };
 
 export const entryConditionMatches = (
-    condition: TAstraStrategyInput['entry_conditions'],
+    condition: TNexusStrategyInput['entry_conditions'],
     observation: { digit: number; price: number; prev_price?: number }
 ): boolean => {
     if (!condition || typeof condition !== 'object') return false;
@@ -243,7 +251,7 @@ export const entryConditionMatches = (
     }
 };
 
-const emptySnapshot = (): TAstraEngineSnapshot => ({
+const emptySnapshot = (): TNexusEngineSnapshot => ({
     status: 'idle',
     stop_reason: null,
     mode: 'standard',
@@ -287,13 +295,18 @@ const emptySnapshot = (): TAstraEngineSnapshot => ({
         tick_receive_to_eval_ms: summariseLatency([]),
     },
     last_ai_decision_latency_ms: null,
+    autonomous: false,
+    decision: 'Engine idle. No session is authorised.',
+    max_exposure: 0,
+    max_balance_percent: 0,
+    trades_limit: 0,
 });
 
-export class AstraExecutionEngine {
-    private deps: TAstraEngineDeps;
+export class NexusExecutionEngine {
+    private deps: TNexusEngineDeps;
     private listeners = new Set<() => void>();
-    private state: TAstraEngineSnapshot = emptySnapshot();
-    private config: TAstraExecutionConfig | null = null;
+    private state: TNexusEngineSnapshot = emptySnapshot();
+    private config: TNexusExecutionConfig | null = null;
     private unsubscribe: (() => void) | null = null;
     private last_epoch = -Infinity;
     private fast_skip_next = false;
@@ -305,7 +318,7 @@ export class AstraExecutionEngine {
     private signal_seq = 0;
     private settlement_watchers = new Set<number>();
 
-    constructor(deps: Partial<TAstraEngineDeps> = {}) {
+    constructor(deps: Partial<TNexusEngineDeps> = {}) {
         this.deps = { ...defaultDeps, ...deps };
     }
 
@@ -314,19 +327,19 @@ export class AstraExecutionEngine {
         return () => this.listeners.delete(listener);
     };
 
-    getSnapshot = (): TAstraEngineSnapshot => this.state;
+    getSnapshot = (): TNexusEngineSnapshot => this.state;
 
-    private setState(patch: Partial<TAstraEngineSnapshot>) {
+    private setState(patch: Partial<TNexusEngineSnapshot>) {
         this.state = { ...this.state, ...patch };
         this.listeners.forEach(listener => listener());
     }
 
-    private event(level: TAstraEngineEvent['level'], message: string) {
+    private event(level: TNexusEngineEvent['level'], message: string) {
         const entry = { at: Date.now(), level, message };
         this.setState({ events: [entry, ...this.state.events].slice(0, 80) });
     }
 
-    private recomputeLatency(log: TAstraStageTiming[]) {
+    private recomputeLatency(log: TNexusStageTiming[]) {
         const confirmed = log.filter(item => item.outcome !== 'rejected' || item.contract_id !== undefined);
         return {
             tick_to_signal_ms: summariseLatency(log.map(item => item.eval_ms)),
@@ -338,7 +351,7 @@ export class AstraExecutionEngine {
         };
     }
 
-    private appendTiming(row: TAstraStageTiming) {
+    private appendTiming(row: TNexusStageTiming) {
         const telemetry_log = [row, ...this.state.telemetry_log].slice(0, 100);
         this.setState({
             telemetry_log,
@@ -347,7 +360,7 @@ export class AstraExecutionEngine {
         });
     }
 
-    private updateTiming(contract_id: number, patch: Partial<TAstraStageTiming>) {
+    private updateTiming(contract_id: number, patch: Partial<TNexusStageTiming>) {
         const telemetry_log = this.state.telemetry_log.map(row => (row.contract_id === contract_id ? { ...row, ...patch } : row));
         this.setState({ telemetry_log, latency_summary: this.recomputeLatency(telemetry_log) });
     }
@@ -396,7 +409,7 @@ export class AstraExecutionEngine {
         }
         this.buying = false;
         this.queue = [];
-        this.setState({ status, stop_reason: reason, open_contracts: this.state.open_contracts, queued_ticks: 0, tick_status: 'idle' });
+        this.setState({ status, stop_reason: reason, open_contracts: this.state.open_contracts, queued_ticks: 0, tick_status: 'idle', decision: `Session ended: ${reason}` });
         this.event(status === 'error' ? 'error' : 'info', `Session ended: ${reason}`);
     }
 
@@ -412,20 +425,20 @@ export class AstraExecutionEngine {
         this.stop_requested = true;
         this.fast_skip_next = false;
         this.queue = [];
-        this.setState({ status: 'stopping', stop_reason: reason, queued_ticks: 0 });
+        this.setState({ status: 'stopping', stop_reason: reason, queued_ticks: 0, decision: reason });
         this.event('warning', reason);
         this.maybeFinishStopping();
     }
 
     pause(): void {
         if (this.state.status !== 'running') return;
-        this.setState({ status: 'paused' });
+        this.setState({ status: 'paused', decision: 'Session paused. New signals are blocked; open contracts stay monitored.' });
         this.event('info', 'Session paused. New signals are blocked; open contracts stay monitored.');
     }
 
     resume(): void {
         if (this.state.status !== 'paused') return;
-        this.setState({ status: 'running' });
+        this.setState({ status: 'running', decision: 'Session resumed. Waiting for the next qualifying tick.' });
         this.event('info', 'Session resumed.');
     }
 
@@ -444,7 +457,7 @@ export class AstraExecutionEngine {
         this.listeners.forEach(listener => listener());
     }
 
-    start(config: TAstraExecutionConfig): { ok: true } | { ok: false; error: string } {
+    start(config: TNexusExecutionConfig): { ok: true } | { ok: false; error: string } {
         if (this.state.status === 'running' || this.state.status === 'paused' || this.state.status === 'stopping') {
             return { ok: false, error: 'A session is already active. Stop it before starting another.' };
         }
@@ -482,6 +495,11 @@ export class AstraExecutionEngine {
             current_stake: this.currentStake(),
             tick_status: 'connecting',
             last_ai_decision_latency_ms: config.ai_decision_latency_ms ?? null,
+            autonomous: config.autonomous === true,
+            decision: 'Session authorised. Waiting for live ticks.',
+            max_exposure: Math.max(0, Number(config.max_exposure) || 0),
+            max_balance_percent: Math.max(0, Number(config.max_balance_percent) || 0),
+            trades_limit: Math.max(0, Math.round(Number(config.max_trades) || 0)),
         };
         this.last_epoch = -Infinity;
         this.fast_skip_next = false;
@@ -491,7 +509,7 @@ export class AstraExecutionEngine {
         this.prev_price = undefined;
         this.processed_tick_ids = new Set();
         this.settlement_watchers = new Set();
-        this.event('info', `ASTRA started in ${config.execution_mode.toUpperCase()} mode on ${config.symbol} (${config.account.is_demo ? 'demo' : 'real'} account ${config.account.loginid}).`);
+        this.event('info', `NEXUS started in ${config.execution_mode.toUpperCase()} mode on ${config.symbol} (${config.account.is_demo ? 'demo' : 'real'} account ${config.account.loginid}).`);
         this.unsubscribe = this.deps.subscribeTicks([config.symbol], {
             onTick: tick => this.handleTick(tick),
             onStatus: (_symbol, status) => {
@@ -572,15 +590,21 @@ export class AstraExecutionEngine {
         const matched = entryConditionMatches(config.strategy.entry_conditions, { digit, price: tick.price, prev_price });
 
         if (!matched) {
-            if (this.state.last_signal) {
-                this.setState({ last_signal: { ...this.state.last_signal, matched: false, reason: `Waiting for ${config.strategy.entry_conditions.kind} entry condition.` } });
-            }
+            const barrier_text = config.strategy.entry_conditions.barrier !== undefined ? ` ${config.strategy.entry_conditions.barrier}` : '';
+            const waiting = `Waiting for ${config.strategy.entry_conditions.kind}${barrier_text}. Last digit ${digit} does not qualify. No trade is justified on this tick.`;
+            this.setState({
+                decision: waiting,
+                ...(this.state.last_signal
+                    ? { last_signal: { ...this.state.last_signal, matched: false, reason: `Waiting for ${config.strategy.entry_conditions.kind}${barrier_text} entry condition.` } }
+                    : {}),
+            });
             if (from_queue) this.drainQueue();
             return;
         }
 
         const blockReason = (reason: string, count: 'missed' | 'skipped') => {
             this.setState({
+                decision: reason,
                 last_signal: { tick_id, at: Date.now(), expires_at: Date.now(), stake: 0, matched: true, reason },
                 missed_ticks: count === 'missed' ? this.state.missed_ticks + 1 : this.state.missed_ticks,
                 skipped_ticks: count === 'skipped' ? this.state.skipped_ticks + 1 : this.state.skipped_ticks,
@@ -609,6 +633,12 @@ export class AstraExecutionEngine {
             return;
         }
         const stake = this.currentStake();
+        if (config.max_exposure && config.max_exposure > 0 && this.openExposure() + stake > config.max_exposure) {
+            return blockReason(`Session exposure limit (${config.max_exposure} ${config.account.currency}) would be exceeded. Eligible tick ${tick.epoch} skipped.`, 'skipped');
+        }
+        if (config.max_balance_percent && config.max_balance_percent > 0 && stake > (this.state.balance * config.max_balance_percent) / 100) {
+            return blockReason(`Next stake ${stake} ${config.account.currency} exceeds ${config.max_balance_percent}% of the available balance.`, 'missed');
+        }
         if (stake > config.max_stake || stake > config.account.balance || stake > this.state.balance) {
             return blockReason(`Next stake ${stake} ${config.account.currency} exceeds the balance or maximum stake.`, 'missed');
         }
@@ -626,6 +656,7 @@ export class AstraExecutionEngine {
         this.processed_tick_ids.add(tick_id);
         if (config.execution_mode === 'fast') this.fast_skip_next = true;
         this.setState({
+            decision: `Signal matched on tick ${tick.epoch}: ${config.strategy.entry_conditions.kind} condition. Preparing the purchase.`,
             last_signal: { tick_id, at: signal_at, expires_at, stake, matched: true, reason: `${config.strategy.entry_conditions.kind} condition matched on tick ${tick.epoch}.` },
         });
         void this.executePurchase({ tick, tick_id, signal_id, digest: digit, eval_ms, eval_perf, received_perf, stake, expires_at, signal_at, from_queue });
@@ -664,10 +695,10 @@ export class AstraExecutionEngine {
         const makeTiming = (
             proposal: { requested_perf: number; received_perf: number; id?: string } | null,
             buy: { requested_perf: number; confirmed_perf: number } | null,
-            outcome: TAstraStageTiming['outcome'],
+            outcome: TNexusStageTiming['outcome'],
             reject_reason?: string,
             contract_id?: number
-        ): TAstraStageTiming => {
+        ): TNexusStageTiming => {
             const buy_requested_perf = buy?.requested_perf ?? perfNow();
             const buy_confirmed_perf = buy?.confirmed_perf ?? perfNow();
             const signal_to_purchase_ms = buy ? Math.max(0, Math.round((buy_confirmed_perf - eval_perf) * 100) / 100) : 0;
@@ -700,7 +731,7 @@ export class AstraExecutionEngine {
             };
         };
 
-        const reject = async (reason: string, code?: string, timing?: TAstraStageTiming) => {
+        const reject = async (reason: string, code?: string, timing?: TNexusStageTiming) => {
             this.setState({
                 rejected_purchases: this.state.rejected_purchases + 1,
                 last_error: reason,
@@ -760,7 +791,7 @@ export class AstraExecutionEngine {
                 return;
             }
             // Independent backend validation before every purchase.
-            const authorize_input: TAstraAuthorizeInput = {
+            const authorize_input: TNexusAuthorizeInput = {
                 account_id: config.account.loginid,
                 currency: config.account.currency.toUpperCase(),
                 symbol: config.symbol,
@@ -781,8 +812,15 @@ export class AstraExecutionEngine {
                 strategy_id: config.strategy.id,
                 signal_id,
                 execution_mode: config.execution_mode,
+                max_exposure: config.max_exposure && config.max_exposure > 0 ? config.max_exposure : undefined,
+                max_balance_percent: config.max_balance_percent && config.max_balance_percent > 0 ? config.max_balance_percent : undefined,
+                max_consecutive_losses: config.max_consecutive_losses,
+                consecutive_losses: this.state.consecutive_losses,
+                max_trades: config.max_trades,
+                trades_done: this.state.trades,
+                autonomous: config.autonomous === true,
             };
-            let authorization: TAstraAuthorizeResult;
+            let authorization: TNexusAuthorizeResult;
             try {
                 authorization = await this.deps.authorizeTrade(authorize_input, config.account.loginid);
             } catch (auth_error) {
@@ -829,7 +867,7 @@ export class AstraExecutionEngine {
             const timing = makeTiming(proposal_timing, buy_timing, 'confirmed', undefined, contract_id);
             timing.contract_opened_at = opened_at;
             timing.contract_opened_perf = opened_perf;
-            const open_contract: TAstraOpenContract = {
+            const open_contract: TNexusOpenContract = {
                 contract_id,
                 stake: purchase.buy_price || stake,
                 symbol: config.symbol,
@@ -846,6 +884,7 @@ export class AstraExecutionEngine {
                 current_stake: this.currentStake(),
             });
             this.appendTiming(timing);
+            this.setState({ decision: `Contract ${contract_id} opened. Monitoring for settlement.` });
             this.event('success', `Contract ${contract_id} opened: ${stake} ${config.account.currency} on ${config.symbol} ${config.contract_type}.`);
             await this.deps.recordTrade(
                 {
@@ -870,7 +909,7 @@ export class AstraExecutionEngine {
                 },
                 config.account.loginid
             ).catch(error => {
-                this.setState({ last_error: `Trade opened but could not be saved to the Astra database: ${error instanceof Error ? error.message : 'unknown error'}` });
+                this.setState({ last_error: `Trade opened but could not be saved to the Nexus database: ${error instanceof Error ? error.message : 'unknown error'}` });
             });
             void this.watchSettlement(contract_id);
             const stop_reason = this.stopReasonAfterState();
@@ -952,6 +991,7 @@ export class AstraExecutionEngine {
             consecutive_losses,
             current_stake: this.currentStake(consecutive_losses),
         });
+        this.setState({ decision: `Contract ${contract_id} settled: ${won ? 'won' : 'lost'} ${profit.toFixed(2)} ${active_config.account.currency}. Waiting for the next qualifying tick.` });
         this.event(won ? 'success' : 'warning', `Contract ${contract_id} settled: ${won ? 'won' : 'lost'} ${profit.toFixed(2)} ${active_config.account.currency}.`);
         await this.deps.recordTrade(
             {
@@ -965,7 +1005,7 @@ export class AstraExecutionEngine {
             active_config.account.loginid
         ).catch(error => {
             const message = error instanceof Error ? error.message : 'unknown error';
-            this.setState({ last_error: `Settlement was real, but saving it to the Astra database failed: ${message}` });
+            this.setState({ last_error: `Settlement was real, but saving it to the Nexus database failed: ${message}` });
             void this.deps.recordRiskEvent('settlement_save_failed', { contract_id, error: message }, active_config.account.loginid);
         });
         const stop_reason = this.stopReasonAfterState();
@@ -983,4 +1023,4 @@ export class AstraExecutionEngine {
 
 const processedContains = (set: Set<string>, id: string) => set.has(id);
 
-export const astraEngine = new AstraExecutionEngine();
+export const nexusEngine = new NexusExecutionEngine();

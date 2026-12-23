@@ -1,7 +1,7 @@
 import { initSurvicate } from '../public-path';
 import { lazy, Suspense } from 'react';
 import React from 'react';
-import { createBrowserRouter, createRoutesFromElements, Route, RouterProvider } from 'react-router-dom';
+import { createBrowserRouter, createRoutesFromElements, Navigate, Route, RouterProvider } from 'react-router-dom';
 import AppearanceBackground from '@/appearance/appearance-background';
 import AppearancePanel from '@/appearance/appearance-panel';
 import ChunkLoader from '@/components/loader/chunk-loader';
@@ -25,7 +25,7 @@ const Layout = lazy(() => import('../components/layout'));
 const AppRoot = lazy(() => import('./app-root'));
 const FreeBots = lazy(() => import('../pages/free-bots'));
 const AnalysisTool = lazy(() => import('../pages/analysis-centre'));
-const AstraTradingCentre = lazy(() => import('../pages/astra'));
+const NexusTradingCentre = lazy(() => import('../pages/nexus'));
 const Chats = lazy(() => import('../pages/chats'));
 
 const { TRANSLATIONS_CDN_URL, R2_PROJECT_NAME, CROWDIN_BRANCH_NAME } = process.env;
@@ -68,7 +68,9 @@ const router = createBrowserRouter(
             <Route path='callback' element={<CallbackPage />} />
             <Route path='free-bots' element={<FreeBots />} />
             <Route path='analysis-tool' element={<AnalysisTool />} />
-            <Route path='astra' element={<AstraTradingCentre />} />
+            <Route path='nexus' element={<NexusTradingCentre />} />
+            {/* Old ASTRA links open the new NEXUS AI workspace. */}
+            <Route path='astra' element={<Navigate to='/nexus' replace />} />
             <Route path='chats' element={<Chats />} />
         </Route>
     )

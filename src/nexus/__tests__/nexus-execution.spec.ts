@@ -1,14 +1,14 @@
 import { api_base } from '@/external/bot-skeleton';
 import { FakeDerivServer, sleep, waitFor } from '../../pages/analysis-centre/__fixtures__/fake-deriv-server';
 import {
-    AstraExecutionEngine,
+    NexusExecutionEngine,
     extractDigit,
     SIGNAL_TTL_MS,
     summariseLatency,
-    type TAstraEngineDeps,
-    type TAstraExecutionConfig,
-    type TAstraStrategyInput,
-} from '../astra-execution';
+    type TNexusEngineDeps,
+    type TNexusExecutionConfig,
+    type TNexusStrategyInput,
+} from '../nexus-execution';
 
 jest.mock('@/external/bot-skeleton', () => ({
     api_base: { api: null, account_info: { currency: 'USD' }, active_symbols: [], pip_sizes: {} },
@@ -20,9 +20,9 @@ jest.mock('@/components/trade-celebration', () => ({
 
 const mock_api_base = api_base as unknown as { api: unknown; account_info: { currency: string } };
 
-const strategy = (overrides: Partial<TAstraStrategyInput> = {}): TAstraStrategyInput => ({
-    id: 'str_astra_1',
-    name: 'Astra Even test',
+const strategy = (overrides: Partial<TNexusStrategyInput> = {}): TNexusStrategyInput => ({
+    id: 'str_nexusa_1',
+    name: 'Nexus Even test',
     market: 'R_100',
     contract_type: 'DIGITEVEN',
     entry_conditions: { kind: 'every_tick' },
@@ -36,7 +36,7 @@ const strategy = (overrides: Partial<TAstraStrategyInput> = {}): TAstraStrategyI
     ...overrides,
 });
 
-const config = (overrides: Partial<TAstraExecutionConfig> = {}): TAstraExecutionConfig => ({
+const config = (overrides: Partial<TNexusExecutionConfig> = {}): TNexusExecutionConfig => ({
     strategy: strategy(),
     account: { loginid: 'VRTC1', currency: 'USD', balance: 1000, is_demo: true, real_authorized: false },
     symbol: 'R_100',
@@ -57,7 +57,7 @@ const config = (overrides: Partial<TAstraExecutionConfig> = {}): TAstraExecution
 });
 
 let fake: FakeDerivServer | null = null;
-let engine: AstraExecutionEngine | null = null;
+let engine: NexusExecutionEngine | null = null;
 let deps: {
     authorizeTrade: jest.Mock;
     recordTrade: jest.Mock;
@@ -72,10 +72,10 @@ const setup = (server_options: ConstructorParameters<typeof FakeDerivServer>[0] 
         recordTrade: jest.fn(async () => ({ trade: {}, idempotent: false })),
         recordRiskEvent: jest.fn(async () => ({ recorded: true })),
     };
-    engine = new AstraExecutionEngine({
-        authorizeTrade: deps.authorizeTrade as unknown as TAstraEngineDeps['authorizeTrade'],
-        recordTrade: deps.recordTrade as unknown as TAstraEngineDeps['recordTrade'],
-        recordRiskEvent: deps.recordRiskEvent as unknown as TAstraEngineDeps['recordRiskEvent'],
+    engine = new NexusExecutionEngine({
+        authorizeTrade: deps.authorizeTrade as unknown as TNexusEngineDeps['authorizeTrade'],
+        recordTrade: deps.recordTrade as unknown as TNexusEngineDeps['recordTrade'],
+        recordRiskEvent: deps.recordRiskEvent as unknown as TNexusEngineDeps['recordRiskEvent'],
     });
     return { fake, engine, deps };
 };
@@ -98,7 +98,7 @@ afterEach(async () => {
     fake = null;
 });
 
-describe('ASTRA execution engine safety and modes', () => {
+describe('NEXUS execution engine safety and modes', () => {
     it('validates strategy approval, real authorization and market/contract consistency before start', () => {
         const { engine: en } = setup();
         expect(en.start(config({ strategy: strategy({ status: 'candidate' }) })).ok).toBe(false);
@@ -326,5 +326,58 @@ describe('ASTRA execution engine safety and modes', () => {
         server.settle(5002, 'lost');
         await waitFor(() => en.getSnapshot().losses === 2 && en.getSnapshot().open_contracts.length === 0, 1200, 'second loss');
         expect(en.getSnapshot().current_stake).toBe(3);
+    });
+
+    it('records a waiting decision when a tick does not qualify and never buys', async () => {
+        const { fake: server, engine: en } = setup();
+        const waiting = strategy({ contract_type: 'DIGITOVER', barrier: 8, entry_conditions: { kind: 'digit_over', barrier: 8 } });
+        expect(en.start(config({ strategy: waiting, contract_type: 'DIGITOVER', autonomous: true })).ok).toBe(true);
+
+        server.emitTick(1, 100.03);
+        await waitFor(() => en.getSnapshot().decision.includes('does not qualify'), 1000, 'waiting decision');
+        expect(server.buy_requests).toBe(0);
+        expect(en.getSnapshot().decision).toMatch(/No trade is justified/);
+
+        server.emitTick(2, 100.09);
+        await waitFor(() => en.getSnapshot().open_contracts.length === 1, 1500, 'qualified trade');
+        expect(server.buy_requests).toBe(1);
+
+        en.stop();
+        server.settleAll('lost');
+        await waitFor(() => en.getSnapshot().status === 'stopped', 1500, 'stopped');
+    });
+
+    it('enforces the session exposure limit and sends the extra limits to the backend', async () => {
+        const { fake: server, engine: en, deps: d } = setup({ buy_latency_ms: 4 });
+        expect(
+            en.start(
+                config({
+                    execution_mode: 'super',
+                    max_open_contracts: 3,
+                    autonomous: true,
+                    max_exposure: 1,
+                    max_balance_percent: 2,
+                    max_trades: 7,
+                    max_consecutive_losses: 4,
+                })
+            ).ok
+        ).toBe(true);
+
+        server.emitTick(1);
+        await waitFor(() => en.getSnapshot().open_contracts.length === 1, 1500, 'first open');
+        expect(d.authorizeTrade).toHaveBeenCalledWith(
+            expect.objectContaining({ autonomous: true, max_exposure: 1, max_balance_percent: 2, max_trades: 7, max_consecutive_losses: 4, trades_done: 0 }),
+            'VRTC1'
+        );
+        expect(en.getSnapshot().autonomous).toBe(true);
+
+        server.emitTick(2);
+        await waitFor(() => en.getSnapshot().skipped_ticks >= 1, 1000, 'exposure blocks second');
+        expect(server.buy_requests).toBe(1);
+        expect(en.getSnapshot().decision).toMatch(/exposure limit/i);
+
+        en.stop();
+        server.settleAll('lost');
+        await waitFor(() => en.getSnapshot().status === 'stopped', 1500, 'stopped');
     });
 });

@@ -61,7 +61,7 @@ const ScanIcon = (
     </Icon>
 );
 
-const AstraIcon = (
+const NexusIcon = (
     <Icon>
         <path d='M12 2.8 14.3 9l6.2 2.3-6.2 2.3L12 19.8l-2.3-6.2L3.5 11.3 9.7 9 12 2.8Z' stroke='currentColor' strokeWidth='1.6' strokeLinejoin='round' />
         <circle cx='18.6' cy='5.2' r='1.4' fill='currentColor' />
@@ -132,7 +132,7 @@ const PLATFORM_NAV: TNavGroup[] = [
     {
         label: 'Intelligence',
         items: [
-            { id: 'astra', label: 'ASTRA AI Trading Centre', path: '/astra', icon: AstraIcon },
+            { id: 'nexus', label: 'NEXUS AI', path: '/nexus', icon: NexusIcon },
             { id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon },
             { id: 'trading-tools', label: 'Trading Tools', tab: 6, icon: ToolsIcon },
         ],

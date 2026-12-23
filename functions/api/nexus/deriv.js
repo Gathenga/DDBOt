@@ -120,7 +120,7 @@ const workerSocketUpgrade = async url => {
                     continue;
                 }
                 try {
-                    socket.__astra_workers_accepted = true;
+                    socket.__nexus_workers_accepted = true;
                 } catch {
                     // The caller accepts the socket when it is not extensible.
                 }
@@ -165,7 +165,7 @@ const defaultSocketFactory = async url => {
 
 const sendWhenOpen = (ws, send) => {
     if (typeof ws.readyState === 'number' && ws.readyState === 1) send();
-    else if (ws.__astra_workers_accepted) send();
+    else if (ws.__nexus_workers_accepted) send();
     else ws.addEventListener('open', send);
 };
 

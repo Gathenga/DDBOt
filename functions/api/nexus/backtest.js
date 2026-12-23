@@ -1,5 +1,5 @@
 /**
- * ASTRA historical backtesting engine.
+ * NEXUS AI historical backtesting engine.
  *
  * It only uses ticks supplied by the caller (which the API fetches from the
  * real Deriv API). Each trade enters on tick i using data available at i and
@@ -98,20 +98,31 @@ const windowStats = (segment, state) => {
     const { digits, prices, condition, contract_type, barrier, duration_ticks, stake_config, recovery_rules, payout_multiplier } = state;
     const start = segment.start;
     const end = segment.end;
-    const result = { start_index: start, end_index: end, ticks: end - start, trades: 0, wins: 0, losses: 0, win_rate: 0, net_profit: 0, expected_value_per_trade: null, max_drawdown: 0, max_losing_streak: 0, current_losing_streak: 0, condition_matches: 0, profit_factor: null };
+    const result = { start_index: start, end_index: end, ticks: end - start, trades: 0, wins: 0, losses: 0, win_rate: 0, net_profit: 0, expected_value_per_trade: null, max_drawdown: 0, max_losing_streak: 0, current_losing_streak: 0, condition_matches: 0, recovery_switches: 0, profit_factor: null };
     let equity = 0;
     let peak = 0;
     let gross_profit = 0;
     let gross_loss = 0;
     let stake = stake_config.initial_stake;
     let recovery_step = 0;
+    const recovery_switches = recovery_rules.enabled === true && Boolean(recovery_rules.contract_type);
+    let active_contract = contract_type;
+    let active_barrier = barrier;
+    let active_condition = condition;
+    const reset_recovery = () => {
+        recovery_step = 0;
+        stake = stake_config.initial_stake;
+        active_contract = contract_type;
+        active_barrier = barrier;
+        active_condition = condition;
+    };
     for (let i = start; i < end; i += 1) {
         if (i + duration_ticks >= digits.length) break;
         const observation = { digit: digits[i], price: prices[i], prev_price: i > start ? prices[i - 1] : undefined };
-        if (!entryConditionMatches(condition, observation)) continue;
+        if (!entryConditionMatches(active_condition, observation)) continue;
         result.condition_matches += 1;
         const effective_stake = Math.min(stake, stake_config.max_stake);
-        const win = contractWins({ contract_type, barrier, digits, prices, entry_index: i, exit_index: i + duration_ticks });
+        const win = contractWins({ contract_type: active_contract, barrier: active_barrier, digits, prices, entry_index: i, exit_index: i + duration_ticks });
         const profit = win ? effective_stake * (payout_multiplier - 1) : -effective_stake;
         result.trades += 1;
         if (win) {
@@ -119,8 +130,7 @@ const windowStats = (segment, state) => {
             gross_profit += profit;
             result.current_losing_streak = 0;
             if (recovery_rules.enabled && recovery_rules.max_steps > 0) {
-                recovery_step = 0;
-                stake = stake_config.initial_stake;
+                reset_recovery();
             }
         } else {
             result.losses += 1;
@@ -130,9 +140,15 @@ const windowStats = (segment, state) => {
             if (recovery_rules.enabled && recovery_rules.max_steps > 0 && recovery_step < recovery_rules.max_steps) {
                 recovery_step += 1;
                 stake = Math.min(stake_config.max_stake, stake_config.initial_stake * recovery_rules.multiplier ** recovery_step);
+                if (recovery_switches) {
+                    active_contract = recovery_rules.contract_type;
+                    active_barrier = recovery_rules.barrier === null || recovery_rules.barrier === undefined ? null : Number(recovery_rules.barrier);
+                    const derived = defaultEntryCondition(active_contract, active_barrier);
+                    active_condition = recovery_rules.entry_conditions && recovery_rules.entry_conditions.kind ? recovery_rules.entry_conditions : derived;
+                    result.recovery_switches += 1;
+                }
             } else {
-                recovery_step = 0;
-                stake = stake_config.initial_stake;
+                reset_recovery();
             }
         }
         equity += profit;
@@ -172,6 +188,9 @@ export const runBacktest = ({
         enabled: strategy.recovery_rules?.enabled === true,
         multiplier: Number(strategy.recovery_rules?.multiplier) || 2,
         max_steps: Math.max(0, Math.round(Number(strategy.recovery_rules?.max_steps) || 0)),
+        contract_type: strategy.recovery_rules?.contract_type || null,
+        barrier: strategy.recovery_rules?.barrier === undefined ? null : strategy.recovery_rules?.barrier,
+        entry_conditions: strategy.recovery_rules?.entry_conditions || null,
     };
     const baseline_probability = baselineWinProbability(contract_type, barrier);
     const stake = stake_config.initial_stake;
@@ -252,7 +271,7 @@ export const runBacktest = ({
     };
 };
 
-/** Compact statistics over real ticks for the AI research tool. */
+/** Compact statistics over real ticks for the NEXUS market study. */
 export const marketStudy = ({ ticks, pip_size = 0.01, contract_type, barrier }) => {
     const { digits, prices, epochs } = extractDigitsAndPrices(ticks, pip_size);
     const n = digits.length;

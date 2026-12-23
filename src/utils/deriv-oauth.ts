@@ -117,7 +117,7 @@ type TOAuthDeps = {
 };
 
 // One-time PKCE values stay in this tab. The signed-in session is shared by
-// every tab (and by /astra) so the whole app uses the same Deriv account.
+// every tab (and by /nexus) so the whole app uses the same Deriv account.
 const getStorage = (storage?: Storage): Storage => storage ?? window.sessionStorage;
 const getSharedStorage = (): Storage => window.localStorage;
 
@@ -384,7 +384,7 @@ export const getOAuthSession = (storage?: Storage): TDerivOAuthSession | null =>
             removeSession();
             return null;
         }
-        // An older tab-only session moves into the shared store so /astra and
+        // An older tab-only session moves into the shared store so /nexus and
         // other tabs use the same account context.
         try {
             getSharedStorage().setItem(SESSION_KEY, JSON.stringify(tab));

@@ -1,7 +1,7 @@
 /**
- * ASTRA strategy schema and validation.
- * Shared rules live in one place so the AI tool, the API and the execution
- * engine agree on what a valid strategy is.
+ * NEXUS AI strategy schema and validation.
+ * Shared rules live in one place so the command interpreter, the strategy
+ * laboratory, the API and the execution engine agree on a valid strategy.
  */
 
 export const CONTRACT_TYPES = [
@@ -133,6 +133,44 @@ export const validateStrategy = (input = {}) => {
     if (recovery_enabled && recovery_max_steps > 0 && recovery_multiplier <= 1) {
         errors.push('A recovery multiplier must be greater than 1 when recovery is enabled.');
     }
+    // Optional recovery contract: after a loss the next trade can switch to a
+    // different contract (for example recover Under 7 after a losing Over 2).
+    const recovery_contract_type = cleanText(recovery_input.contract_type, 24).toUpperCase();
+    let recovery_contract = null;
+    if (recovery_contract_type) {
+        if (!CONTRACT_TYPE_SET.has(recovery_contract_type)) {
+            errors.push(`The recovery contract type must be one of: ${CONTRACT_TYPES.join(', ')}.`);
+        } else {
+            const recovery_barrier_input = recovery_input.barrier ?? recovery_input.prediction ?? recovery_input.entry_conditions?.barrier;
+            let recovery_barrier = null;
+            if (BARRIER_CONTRACTS.includes(recovery_contract_type)) {
+                const number = finiteNumber(recovery_barrier_input);
+                if (number === null || !Number.isInteger(number) || number < 0 || number > 9) {
+                    errors.push(`${recovery_contract_type} recovery needs a whole-number barrier or prediction from 0 to 9.`);
+                } else {
+                    recovery_barrier = number;
+                }
+            }
+            const recovery_condition = defaultEntryCondition(recovery_contract_type, recovery_barrier);
+            recovery_contract = {
+                contract_type: recovery_contract_type,
+                barrier: recovery_barrier,
+                entry_conditions: recovery_condition,
+            };
+        }
+    }
+    const recovery_rules = {
+        enabled: recovery_enabled,
+        multiplier: recovery_multiplier,
+        max_steps: recovery_max_steps,
+        ...(recovery_enabled && recovery_contract
+            ? {
+                  contract_type: recovery_contract.contract_type,
+                  barrier: recovery_contract.barrier,
+                  entry_conditions: recovery_contract.entry_conditions,
+              }
+            : {}),
+    };
 
     const risk_input = raw.risk_limits && typeof raw.risk_limits === 'object' ? raw.risk_limits : {};
     const risk_limits = {
@@ -166,7 +204,7 @@ export const validateStrategy = (input = {}) => {
             exit_conditions,
             barrier,
             stake_config: { initial_stake: Math.round(initial_stake * 100) / 100, max_stake: Math.round(max_stake * 100) / 100 },
-            recovery_rules: { enabled: recovery_enabled, multiplier: recovery_multiplier, max_steps: recovery_max_steps },
+            recovery_rules,
             risk_limits,
             version,
             validation_results: raw.validation_results ?? null,
