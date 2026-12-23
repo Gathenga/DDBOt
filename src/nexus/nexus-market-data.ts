@@ -271,13 +271,30 @@ const collectPack = async (pack: TNexusMarketDataPack, plan: TPlan): Promise<voi
  * Send a NEXUS request with real browser-read Deriv data attached, and repeat
  * once when the server asks for payout quotes for the contracts it selected.
  */
+/** Make sure the shared Deriv WebSocket is open before reading from it. */
+const ensureConnection = async (): Promise<boolean> => {
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+        if (api_base.api) return true;
+        if (attempt === 0) {
+            try {
+                await api_base.init?.();
+            } catch {
+                // Keep waiting for the shared connection.
+            }
+        }
+        await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    return Boolean(api_base.api);
+};
+
 export const withNexusMarketData = async <T extends Record<string, unknown>>(
     path: string,
     body: Record<string, unknown>,
     send: (body_with_market_data: Record<string, unknown>) => Promise<T>
 ): Promise<T> => {
     const plan = planForRequest(path, body);
-    if (!plan.symbols.length || !api_base.api) return send(body);
+    if (!plan.symbols.length) return send(body);
+    if (!(await ensureConnection())) return send(body);
     const pack = emptyPack();
     try {
         await collectPack(pack, plan);

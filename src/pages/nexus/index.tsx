@@ -373,6 +373,22 @@ const NexusTradingCentre = () => {
         void refreshSymbols();
     }, [signed_in, refreshWorkspace, refreshSymbols]);
 
+    // Start the shared Deriv WebSocket when the app shell has not started it,
+    // so NEXUS can read real ticks, contract lists and quotes from Deriv in the
+    // browser when Deriv rate-limits the server gateway.
+    useEffect(() => {
+        if (!signed_in) return;
+        if (!api_base.api) {
+            api_base.init?.()?.catch?.(() => undefined);
+            return;
+        }
+        if (!api_base.active_symbols?.length && !api_base.active_symbols_promise) {
+            const base = api_base as unknown as { getActiveSymbols?: () => Promise<unknown> };
+            const request = base.getActiveSymbols?.();
+            if (request) api_base.active_symbols_promise = request;
+        }
+    }, [signed_in]);
+
     useEffect(() => {
         if (!session_account_id || session_account_id === selected_account_id) return;
         setSelectedAccountId(session_account_id);
