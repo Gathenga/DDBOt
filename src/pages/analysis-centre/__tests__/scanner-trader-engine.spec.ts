@@ -430,6 +430,24 @@ describe('Digit Scanner low-latency execution engine', () => {
         expect(snapshot.error).toBe('');
     });
 
+    it('polls the portfolio briefly when the new contract appears late', async () => {
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        // Two portfolio replies do not show the contract yet; the third does.
+        fake.portfolio_hidden_polls = 2;
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        fake.buy_failures.push('lost_after_create');
+        fake.emitTick(1);
+        await waitFor(() => getScannerTraderSnapshot().trades === 1, 3000, 'late portfolio match');
+        const snapshot = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(fake.portfolio_requests).toBe(3);
+        expect(snapshot.records[0].contract_id).toBe(5001);
+        expect(snapshot.diagnostics?.request_id).toBe('reconciled-portfolio');
+        expect(snapshot.running).toBe(true);
+    }, 8000);
+
     it('marks a lost purchase as unresolved and stops when no new contract appears', async () => {
         const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
         await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
@@ -438,11 +456,12 @@ describe('Digit Scanner low-latency execution engine', () => {
         // The request never reached Deriv, so no contract exists in the portfolio.
         fake.buy_failures.push('lost_before_create');
         fake.emitTick(1);
-        await waitFor(() => !getScannerTraderSnapshot().running, 1500, 'session stops as unresolved');
+        await waitFor(() => !getScannerTraderSnapshot().running, 5000, 'session stops as unresolved');
 
         const snapshot = getScannerTraderSnapshot();
         expect(fake.buy_requests).toBe(1);
-        expect(fake.portfolio_requests).toBe(1);
+        // The portfolio is checked several times before the outcome is marked unknown.
+        expect(fake.portfolio_requests).toBe(5);
         expect(fake.contracts.size).toBe(0);
         expect(snapshot.trades).toBe(0);
         expect(snapshot.open_contracts).toBe(0);

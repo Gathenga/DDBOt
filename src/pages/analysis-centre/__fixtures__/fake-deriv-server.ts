@@ -54,6 +54,8 @@ export class FakeDerivServer {
     portfolio_hangs = false;
     /** Use the new Options API field name underlying_symbol in portfolio entries. */
     portfolio_use_underlying_symbol = false;
+    /** Number of portfolio replies that hide newly created contracts (delayed appearance). */
+    portfolio_hidden_polls = 0;
     portfolio_requests = 0;
     portfolio_error: string | null = null;
     proposal_requests = 0;
@@ -193,6 +195,10 @@ export class FakeDerivServer {
             if (this.portfolio_hangs) return new Promise(() => undefined);
             if (this.portfolio_error) {
                 return { msg_type: 'portfolio', error: { code: this.portfolio_error, message: this.portfolio_error } };
+            }
+            if (this.portfolio_hidden_polls > 0) {
+                this.portfolio_hidden_polls -= 1;
+                return { msg_type: 'portfolio', portfolio: { contracts: [...this.portfolio_extra] } };
             }
             const open = Array.from(this.contracts.values())
                 .filter(item => !item.settled)

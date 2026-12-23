@@ -901,46 +901,58 @@ export const startScannerTrading = async (
         | { status: 'none' }
         | { status: 'timeout' }
         | { status: 'error' };
+    // A new contract can take a moment to appear in Deriv's portfolio. Check a
+    // few times over about 1.5 seconds before reporting an unknown outcome.
+    const PORTFOLIO_CHECK_DELAYS_MS = [0, 200, 350, 450, 500];
     const reconcileLostPurchase = async (rule: TScannerRule, stake: number): Promise<TReconcileResult> => {
         const api = api_base.api as unknown as { send?: (request: Record<string, unknown>) => Promise<unknown> | unknown } | null;
         if (!api || typeof api.send !== 'function') return { status: 'error' };
-        let response: unknown;
-        try {
-            response = await withTimeout(Promise.resolve(api.send({ portfolio: 1 })), 5000, 'portfolio check timed out');
-        } catch (error) {
-            return { status: (error as Error)?.message === 'portfolio check timed out' ? 'timeout' : 'error' };
-        }
-        const typed = response as {
-            portfolio?: { contracts?: Array<Record<string, unknown>> };
-            error?: { message?: string };
-        };
-        if (!typed || typed.error || !Array.isArray(typed.portfolio?.contracts)) return { status: 'error' };
         const known = new Set<number>();
         records.forEach(item => known.add(item.contract_id));
         open_contracts.forEach((_value, id) => known.add(id));
         const wanted_type = ruleContract(rule);
-        const now_ms = Date.now();
-        const matches = typed.portfolio.contracts.filter(entry => {
-            const id = Number(entry.contract_id);
-            if (!Number.isFinite(id) || id <= 0 || known.has(id)) return false;
-            // The new Deriv Options API portfolio uses underlying_symbol.
-            if (String(entry.symbol ?? entry.underlying_symbol ?? '') !== plan.symbol) return false;
-            if (entry.contract_type && String(entry.contract_type) !== wanted_type) return false;
-            const purchase_time = Number(entry.purchase_time);
-            if (Number.isFinite(purchase_time) && purchase_time > 0) {
-                const purchase_ms = purchase_time > 1e12 ? purchase_time : purchase_time * 1000;
-                if (Math.abs(now_ms - purchase_ms) > 30000) return false;
+
+        for (let attempt = 0; attempt < PORTFOLIO_CHECK_DELAYS_MS.length; attempt += 1) {
+            const delay = PORTFOLIO_CHECK_DELAYS_MS[attempt];
+            if (delay > 0) await new Promise<void>(resolve => window.setTimeout(resolve, delay));
+            let response: unknown;
+            try {
+                response = await withTimeout(Promise.resolve(api.send({ portfolio: 1 })), 3500, 'portfolio check timed out');
+            } catch (error) {
+                return { status: (error as Error)?.message === 'portfolio check timed out' ? 'timeout' : 'error' };
             }
-            return true;
-        });
-        if (matches.length !== 1) return { status: 'none' };
-        const found = matches[0];
-        return {
-            status: 'found',
-            contract_id: Number(found.contract_id),
-            buy_price: Number(found.buy_price) > 0 ? Number(found.buy_price) : stake,
-            payout: Number(found.payout) > 0 ? Number(found.payout) : 0,
-        };
+            const typed = response as {
+                portfolio?: { contracts?: Array<Record<string, unknown>> };
+                error?: { message?: string };
+            };
+            if (!typed || typed.error || !Array.isArray(typed.portfolio?.contracts)) return { status: 'error' };
+            const now_ms = Date.now();
+            const matches = typed.portfolio.contracts.filter(entry => {
+                const id = Number(entry.contract_id);
+                if (!Number.isFinite(id) || id <= 0 || known.has(id)) return false;
+                // The new Deriv Options API portfolio uses underlying_symbol.
+                if (String(entry.symbol ?? entry.underlying_symbol ?? '') !== plan.symbol) return false;
+                if (entry.contract_type && String(entry.contract_type) !== wanted_type) return false;
+                const purchase_time = Number(entry.purchase_time);
+                if (Number.isFinite(purchase_time) && purchase_time > 0) {
+                    const purchase_ms = purchase_time > 1e12 ? purchase_time : purchase_time * 1000;
+                    if (Math.abs(now_ms - purchase_ms) > 30000) return false;
+                }
+                return true;
+            });
+            // Two or more new contracts is ambiguous: never guess which one is ours.
+            if (matches.length > 1) return { status: 'none' };
+            if (matches.length === 1) {
+                const found = matches[0];
+                return {
+                    status: 'found',
+                    contract_id: Number(found.contract_id),
+                    buy_price: Number(found.buy_price) > 0 ? Number(found.buy_price) : stake,
+                    payout: Number(found.payout) > 0 ? Number(found.payout) : 0,
+                };
+            }
+        }
+        return { status: 'none' };
     };
 
     const executePurchase = async (tick: TLiveTick, rule: TScannerRule, stake: number, tick_key: string) => {
