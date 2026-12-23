@@ -1990,13 +1990,27 @@ body.theme--light .ds-shell {
         }
     }
 
+    .ds-digits {
+        border-color: rgba(15, 23, 42, 0.12);
+        background-image: none;
+        background-color: #eef3fa;
+    }
+
     .ds-digit {
         border-color: rgba(37, 99, 235, 0.14);
-        background: #f8faff;
+        background: #ffffff;
 
         &__num {
             color: #0f172a;
             text-shadow: none;
+        }
+
+        &.is-lose .ds-digit__num {
+            color: #334155;
+        }
+
+        &:hover {
+            border-color: rgba(37, 99, 235, 0.4);
         }
 
         &__pct {
