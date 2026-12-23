@@ -1,3 +1,4 @@
+import { withNexusMarketData, type TNexusBacktestHint } from '@/nexus/nexus-market-data';
 import { getOAuthSession } from '@/utils/deriv-oauth';
 
 /** Browser client for the NEXUS AI backend. No external AI key exists. */
@@ -424,24 +425,29 @@ export const deleteNexusConversation = (id: string) =>
     nexusRequest<{ message: string }>(`conversations/${encodeURIComponent(id)}`, { method: 'DELETE' });
 
 export const sendNexusMessage = (message: string, conversation_id?: string | null, account_id?: string, default_market?: string) =>
-    nexusRequest<{
-        conversation_id: string;
-        engine: { provider: string; provider_id: string; api: string; engine: string; external_ai: boolean };
-        interpretation: TNexusInterpretation;
-        progress: TNexusProgressStep[];
-        result: Record<string, unknown> | null;
-        action: Record<string, unknown> | null;
-        message: {
-            id: string;
-            role: 'assistant';
-            content: string;
-            model: string;
-            model_name: string;
-            engine: string;
-            task: { interpretation: TNexusInterpretation; progress: TNexusProgressStep[]; result: Record<string, unknown> | null; action: Record<string, unknown> | null };
-            created_at: number;
-        };
-    }>('chat', { method: 'POST', body: { message, conversation_id: conversation_id || undefined, default_market: default_market || undefined }, account_id });
+    withNexusMarketData(
+        'chat',
+        { message, conversation_id: conversation_id || undefined, default_market: default_market || undefined },
+        body =>
+            nexusRequest<{
+                conversation_id: string;
+                engine: { provider: string; provider_id: string; api: string; engine: string; external_ai: boolean };
+                interpretation: TNexusInterpretation;
+                progress: TNexusProgressStep[];
+                result: Record<string, unknown> | null;
+                action: Record<string, unknown> | null;
+                message: {
+                    id: string;
+                    role: 'assistant';
+                    content: string;
+                    model: string;
+                    model_name: string;
+                    engine: string;
+                    task: { interpretation: TNexusInterpretation; progress: TNexusProgressStep[]; result: Record<string, unknown> | null; action: Record<string, unknown> | null };
+                    created_at: number;
+                };
+            }>('chat', { method: 'POST', body, account_id })
+    );
 
 export const fetchNexusStrategies = () => nexusRequest<{ strategies: TNexusStrategy[] }>('strategies');
 
@@ -449,12 +455,16 @@ export const saveNexusStrategy = (strategy: Record<string, unknown>, account_id?
     nexusRequest<{ strategy: TNexusStrategy }>('strategies', { method: 'POST', body: strategy, account_id });
 
 export const generateNexusStrategy = (input: Record<string, unknown>, account_id?: string) =>
-    nexusRequest<{ strategy: TNexusStrategy; generated: boolean }>('strategies/generate', { method: 'POST', body: input, account_id });
+    withNexusMarketData('strategies/generate', input, body => nexusRequest<{ strategy: TNexusStrategy; generated: boolean }>('strategies/generate', { method: 'POST', body, account_id }));
 
 export const fetchNexusBacktests = () => nexusRequest<{ backtests: TNexusBacktest[] }>('backtests');
 
-export const runNexusBacktest = (strategy_id: string, tick_count = 2000, account_id?: string) =>
-    nexusRequest<{ backtest: TNexusBacktest }>('backtests', { method: 'POST', body: { strategy_id, tick_count }, account_id });
+export const runNexusBacktest = (strategy_id: string, tick_count = 2000, account_id?: string, strategy_hint?: TNexusBacktestHint) =>
+    withNexusMarketData(
+        'backtests',
+        { strategy_id, tick_count, ...(strategy_hint ? { strategy_hint } : {}) },
+        body => nexusRequest<{ backtest: TNexusBacktest }>('backtests', { method: 'POST', body, account_id })
+    );
 
 export const fetchNexusSignals = () => nexusRequest<{ signals: TNexusSignal[] }>('signals');
 
@@ -515,13 +525,15 @@ export const analyseNexusMarkets = (
     input: { symbols?: string[]; contract_type?: string; barrier?: number | null; tick_count?: number },
     account_id?: string
 ) =>
-    nexusRequest<{ analysis: TNexusAnalysisResult; summary: TNexusMarketSummary[] }>('markets/analyse', {
-        method: 'POST',
-        body: input,
-        account_id,
-    });
+    withNexusMarketData('markets/analyse', input, body =>
+        nexusRequest<{ analysis: TNexusAnalysisResult; summary: TNexusMarketSummary[] }>('markets/analyse', {
+            method: 'POST',
+            body,
+            account_id,
+        })
+    );
 
 export const buildNexusPlan = (
     input: { symbols?: string[]; contract_type?: string; barrier?: number | null; tick_count?: number; backtest_tick_count?: number; initial_stake?: number; max_stake?: number },
     account_id?: string
-) => nexusRequest<TNexusAutonomousPlan>('autonomous/plan', { method: 'POST', body: input, account_id });
+) => withNexusMarketData('autonomous/plan', input, body => nexusRequest<TNexusAutonomousPlan>('autonomous/plan', { method: 'POST', body, account_id }));

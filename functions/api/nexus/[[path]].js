@@ -181,7 +181,132 @@ async function fetchSymbolsCached(context, options) {
     return request;
 }
 
-const findSymbolCached = async (context, symbol) => (await fetchSymbolsCached(context)).find(item => item.symbol === symbol) || null;
+/* ------------------------------------------------------------------ */
+/* Browser-supplied Deriv market data (optional)                       */
+/* ------------------------------------------------------------------ */
+// Deriv rate-limits the shared Cloudflare egress on its public WebSocket
+// gateway (HTTP 429). The browser already holds a signed-in Deriv WebSocket,
+// so when the server cannot reach Deriv it can receive the same real ticks,
+// contract lists and payout quotes from the browser and analyse them here.
+// NEXUS still does every statistic, ranking, verdict and backtest on the
+// server. No value is invented: the pack is only accepted with known shapes
+// and bounded sizes.
+
+const SUPPLIED_MAX_SYMBOLS = 16;
+const SUPPLIED_MAX_TICKS = 5000;
+
+const payoutKey = (symbol, contract_type, barrier) => `${String(symbol).toUpperCase()}|${String(contract_type).toUpperCase()}|${barrier === null || barrier === undefined ? '' : barrier}`;
+
+const shapeMarketDataPack = pack => {
+    const out = { symbols: [], ticks: {}, contracts: {}, payouts: {} };
+    if (!pack || typeof pack !== 'object') return out;
+    if (Array.isArray(pack.symbols)) {
+        out.symbols = pack.symbols
+            .slice(0, 100)
+            .map(item => ({
+                symbol: cleanText(String(item?.symbol ?? ''), 24).toUpperCase(),
+                display_name: cleanText(String(item?.display_name ?? ''), 80),
+                market: cleanText(String(item?.market ?? ''), 40),
+                submarket: cleanText(String(item?.submarket ?? ''), 40),
+                pip: Number(item?.pip) > 0 ? Number(item.pip) : 0.01,
+                exchange_is_open: item?.exchange_is_open !== false,
+                is_trading_suspended: Boolean(item?.is_trading_suspended),
+            }))
+            .filter(item => item.symbol);
+    }
+    const tick_entries = Object.entries(pack.ticks && typeof pack.ticks === 'object' ? pack.ticks : {}).slice(0, SUPPLIED_MAX_SYMBOLS);
+    for (const [raw_symbol, list] of tick_entries) {
+        const symbol = cleanText(raw_symbol, 24).toUpperCase();
+        if (!symbol || !Array.isArray(list)) continue;
+        const ticks = list
+            .slice(-SUPPLIED_MAX_TICKS)
+            .map(tick =>
+                Array.isArray(tick) ? { epoch: Number(tick[0]), quote: Number(tick[1]) } : { epoch: Number(tick?.epoch ?? tick?.t), quote: Number(tick?.quote ?? tick?.q) }
+            )
+            .filter(tick => Number.isFinite(tick.epoch) && Number.isFinite(tick.quote) && tick.quote > 0 && tick.epoch > 0);
+        if (ticks.length) out.ticks[symbol] = ticks;
+    }
+    const contract_entries = Object.entries(pack.contracts && typeof pack.contracts === 'object' ? pack.contracts : {}).slice(0, SUPPLIED_MAX_SYMBOLS);
+    for (const [raw_symbol, list] of contract_entries) {
+        const symbol = cleanText(raw_symbol, 24).toUpperCase();
+        if (!symbol || !Array.isArray(list)) continue;
+        const contracts = list
+            .slice(0, 100)
+            .map(item => ({
+                contract_type: String(item?.contract_type ?? '').toUpperCase(),
+                contract_category: String(item?.contract_category ?? ''),
+                contract_display: String(item?.contract_display ?? ''),
+            }))
+            .filter(item => item.contract_type);
+        if (contracts.length) out.contracts[symbol] = contracts;
+    }
+    const payout_entries = Object.entries(pack.payouts && typeof pack.payouts === 'object' ? pack.payouts : {}).slice(0, 400);
+    for (const [key, value] of payout_entries) {
+        const multiplier = Number(typeof value === 'object' && value !== null ? value.multiplier : value);
+        if (!(multiplier > 1) || !Number.isFinite(multiplier)) continue;
+        out.payouts[key] = {
+            multiplier: Math.round(multiplier * 10000) / 10000,
+            ask_price: Number(value?.ask_price) > 0 ? Number(value.ask_price) : 1,
+            payout: Number(value?.payout) > 0 ? Number(value.payout) : multiplier,
+        };
+    }
+    return out;
+};
+
+const suppliedTicks = (context, symbol) => {
+    const list = context.market_data?.ticks?.[symbol];
+    return Array.isArray(list) && list.length ? list : null;
+};
+const suppliedContracts = (context, symbol) => {
+    const list = context.market_data?.contracts?.[symbol];
+    return Array.isArray(list) && list.length ? list : null;
+};
+const suppliedPayout = (context, { symbol, contract_type, barrier }) => {
+    const quote = context.market_data?.payouts?.[payoutKey(symbol, contract_type, barrier)];
+    const multiplier = Number(quote?.multiplier);
+    if (!(multiplier > 1)) return null;
+    return { ask_price: Number(quote?.ask_price) || 1, payout: Number(quote?.payout) || multiplier, multiplier, proposal_id: null, supplied_by_browser: true };
+};
+const notePayoutPending = (context, { symbol, contract_type, barrier }) => {
+    if (!context || !Array.isArray(context.payout_pending)) return;
+    const key = payoutKey(symbol, contract_type, barrier);
+    if (!context.payout_pending.some(item => item.key === key)) {
+        context.payout_pending.push({ key, symbol, contract_type, barrier: barrier === null || barrier === undefined ? null : barrier });
+    }
+};
+const suppliedInfo = (context, symbol) => {
+    const list = context.market_data?.symbols;
+    if (Array.isArray(list)) {
+        const found = list.find(item => String(item?.symbol || '').toUpperCase() === symbol);
+        if (found) {
+            return {
+                symbol,
+                display_name: found.display_name || symbol,
+                market: found.market || 'synthetic_index',
+                submarket: found.submarket || 'random_index',
+                pip: Number(found.pip) || 0.01,
+                exchange_is_open: found.exchange_is_open !== false,
+                is_trading_suspended: Boolean(found.is_trading_suspended),
+            };
+        }
+    }
+    return null;
+};
+const suppliedSymbolList = context => {
+    const ticks = context.market_data?.ticks || {};
+    const keys = Object.keys(ticks);
+    if (!keys.length) return null;
+    return keys.map(symbol => suppliedInfo(context, symbol) || { symbol, display_name: symbol, market: 'synthetic_index', submarket: 'random_index', pip: 0.01, exchange_is_open: true, is_trading_suspended: false });
+};
+
+const findSymbolCached = async (context, symbol) => {
+    const supplied = suppliedInfo(context, symbol);
+    if (supplied) return supplied;
+    if (suppliedTicks(context, symbol)) {
+        return { symbol, display_name: symbol, market: 'synthetic_index', submarket: 'random_index', pip: 0.01, exchange_is_open: true, is_trading_suspended: false };
+    }
+    return (await fetchSymbolsCached(context)).find(item => item.symbol === symbol) || null;
+};
 
 const derivOptions = context => ({
     socket_factory: context.deriv_socket_factory,
@@ -355,7 +480,8 @@ const getTicksForSymbol = async (context, symbol, count) => {
     const info = await findSymbolCached(context, symbol);
     if (!info) throw new Error(`Deriv does not list the symbol ${symbol}.`);
     if (!info.exchange_is_open || info.is_trading_suspended) throw new Error(`${symbol} is closed or suspended on Deriv right now.`);
-    const ticks = await fetchTicksHistory({ symbol, count, options: derivOptions(context) });
+    const supplied = suppliedTicks(context, symbol);
+    const ticks = supplied ? supplied.slice(-count) : await fetchTicksHistory({ symbol, count, options: derivOptions(context) });
     if (!ticks.length) throw new Error(`Deriv returned no historical ticks for ${symbol}.`);
     return { info, ticks, pip_size: info.pip || 0.01 };
 };
@@ -390,7 +516,7 @@ async function performBacktest(context, contextData, input = {}) {
     const tick_count = Math.min(MAX_TICK_COUNT, Math.max(MIN_TICK_COUNT, Math.round(Number(input.tick_count) || 2000)));
     const { info, ticks, pip_size } = await getTicksForSymbol(context, symbol, tick_count);
 
-    const contracts = await fetchContractsFor(symbol, derivOptions(context));
+    const contracts = suppliedContracts(context, symbol) || (await fetchContractsFor(symbol, derivOptions(context)));
     if (contracts.length && !contracts.some(item => item.contract_type === strategy.contract_type)) {
         throw new Error(`Deriv does not offer ${strategy.contract_type} on ${symbol}.`);
     }
@@ -398,9 +524,17 @@ async function performBacktest(context, contextData, input = {}) {
     let payout = null;
     let payout_source = 'provided';
     const supplied = Number(input.payout_multiplier);
+    const browser_quote = suppliedPayout(context, { symbol, contract_type: strategy.contract_type, barrier: strategy.barrier });
     if (Number.isFinite(supplied) && supplied > 1) {
         payout = { multiplier: supplied, ask_price: 1, payout: round(supplied, 4), proposal_id: null };
         payout_source = 'supplied_multiplier';
+    } else if (browser_quote) {
+        payout = browser_quote;
+        payout_source = 'deriv_proposal_browser';
+    } else if (context.market_data) {
+        // The browser supplies real Deriv data when the server cannot reach Deriv.
+        notePayoutPending(context, { symbol, contract_type: strategy.contract_type, barrier: strategy.barrier });
+        throw new Error(`The real payout quote for ${symbol} ${strategy.contract_type}${strategy.barrier !== null && strategy.barrier !== undefined ? ` ${strategy.barrier}` : ''} is needed from Deriv.`);
     } else {
         const account_currency = String(user?.account?.currency || 'USD').toUpperCase();
         payout = await fetchPayoutMultiplier({
@@ -673,9 +807,10 @@ async function analyseOneMarket(context, user, { symbol, info, contract, tick_co
     try {
         if (!info) return { ...base, skipped: true, reason: `Deriv does not list ${symbol}.` };
         if (!info.exchange_is_open || info.is_trading_suspended) return { ...base, skipped: true, reason: `${symbol} is closed or suspended right now.` };
-        const ticks = await fetchTicksHistory({ symbol, count: tick_count, options: derivOptions(context) });
+        const supplied_ticks = suppliedTicks(context, symbol);
+        const ticks = supplied_ticks ? supplied_ticks.slice(-tick_count) : await fetchTicksHistory({ symbol, count: tick_count, options: derivOptions(context) });
         if (!ticks.length) return { ...base, skipped: true, reason: `Deriv returned no historical ticks for ${symbol}.` };
-        const contracts = await fetchContractsFor(symbol, derivOptions(context));
+        const contracts = suppliedContracts(context, symbol) || (await fetchContractsFor(symbol, derivOptions(context)));
         const offered = contracts.length ? contracts.map(item => item.contract_type) : [];
         let chosen = contract;
         let screening = null;
@@ -697,17 +832,25 @@ async function analyseOneMarket(context, user, { symbol, info, contract, tick_co
         }
         let payout = null;
         let payout_error = null;
-        try {
-            payout = await fetchPayoutMultiplier({
-                symbol,
-                contract_type: chosen.contract_type,
-                barrier: chosen.barrier,
-                duration: 1,
-                currency: String(user.account.currency || 'USD').toUpperCase(),
-                options: derivOptions(context),
-            });
-        } catch (payout_problem) {
-            payout_error = payout_problem instanceof Error ? payout_problem.message : 'The real payout could not be fetched.';
+        const browser_quote = suppliedPayout(context, { symbol, contract_type: chosen.contract_type, barrier: chosen.barrier });
+        if (browser_quote) {
+            payout = browser_quote;
+        } else if (context.market_data) {
+            payout_error = 'The real payout quote for this contract is being fetched from Deriv by the browser.';
+            notePayoutPending(context, { symbol, contract_type: chosen.contract_type, barrier: chosen.barrier });
+        } else {
+            try {
+                payout = await fetchPayoutMultiplier({
+                    symbol,
+                    contract_type: chosen.contract_type,
+                    barrier: chosen.barrier,
+                    duration: 1,
+                    currency: String(user.account.currency || 'USD').toUpperCase(),
+                    options: derivOptions(context),
+                });
+            } catch (payout_problem) {
+                payout_error = payout_problem instanceof Error ? payout_problem.message : 'The real payout could not be fetched.';
+            }
         }
         const analysis = analyseTicks({
             ticks,
@@ -749,7 +892,7 @@ async function runMarketAnalysis(context, user, options = {}) {
     const parsed = options.contract ? { contract: options.contract } : {};
     if (parsed.error) throw new Error(parsed.error);
     const contract = parsed.contract || null;
-    const all_symbols = await fetchSymbolsCached(context);
+    const all_symbols = suppliedSymbolList(context) || (await fetchSymbolsCached(context));
     const by_symbol = new Map(all_symbols.map(item => [item.symbol, item]));
     const preferred = options.symbols && options.symbols.length ? null : contract ? WIDE_SYNTHETIC : DEFAULT_SYNTHETIC;
     const picked = pickMarkets(options.symbols, preferred);
@@ -793,7 +936,7 @@ async function verifyMarketSupport(context, symbol, contract_type) {
     const info = await findSymbolCached(context, symbol);
     if (!info) throw new Error(`Deriv does not list ${symbol}.`);
     if (!info.exchange_is_open || info.is_trading_suspended) throw new Error(`${symbol} is closed or suspended on Deriv right now.`);
-    const contracts = await fetchContractsFor(symbol, derivOptions(context));
+    const contracts = suppliedContracts(context, symbol) || (await fetchContractsFor(symbol, derivOptions(context)));
     if (contracts.length && !contracts.some(item => item.contract_type === contract_type)) {
         throw new Error(`Deriv does not offer ${contract_type} on ${symbol}.`);
     }
@@ -834,9 +977,22 @@ async function buildAutonomousPlan(context, user, body = {}) {
         contract: body.contract || null,
         tick_count: Math.min(MAX_TICK_COUNT, Math.max(500, Math.round(Number(body.tick_count) || 1500))),
     });
+    const pending_reply = () => ({
+        plan: null,
+        pending_payouts: true,
+        attempts: [],
+        ranking: analysis.ranking,
+        markets_examined: analysis.markets_examined,
+        skipped: analysis.skipped,
+        failed: analysis.failed,
+        reason: 'NEXUS examined the markets and now needs the real payout quotes for the selected contracts. The browser fetches them from Deriv and asks again.',
+        analysed_at: analysis.analysed_at,
+    });
+    if (context.payout_pending?.length) return pending_reply();
     const attempts = [];
     const candidates = analysis.ranking.filter(item => item.analysis?.contract_study?.evidence === 'supported');
     for (const candidate of candidates.slice(0, 4)) {
+        if (context.payout_pending?.length) return pending_reply();
         try {
             const { strategy, backtest } = await createAndBacktest(context, user, {
                 market: candidate.symbol,
@@ -881,6 +1037,7 @@ async function buildAutonomousPlan(context, user, body = {}) {
             attempts.push({ symbol: candidate.symbol, contract: candidate.contract_label, verdict: 'error', reason: error instanceof Error ? error.message : 'The candidate failed.' });
         }
     }
+    if (context.payout_pending?.length) return pending_reply();
     return {
         plan: null,
         attempts,
@@ -938,6 +1095,7 @@ async function handleChat(context, user) {
         if (!conversation) return fail('Conversation not found.', 404);
     }
     const timestamp = now();
+    const created_conversation = !conversation;
     if (!conversation) {
         conversation_id = makeId('conv');
         await db
@@ -1187,6 +1345,14 @@ async function handleChat(context, user) {
         addProgress('Task failed', 'failed', task_error instanceof Error ? task_error.message : 'The task failed.');
         response_text = `NEXUS could not complete this task: ${task_error instanceof Error ? task_error.message : 'unknown error'}. No trade was placed.`;
         await logRiskEvent(db, user.loginid, 'command_failed', { instruction: message.slice(0, 200), error: task_error instanceof Error ? task_error.message : 'unknown' });
+    }
+
+    if (context.payout_pending?.length) {
+        // Do not save a half-finished reply. The browser fetches the real payout
+        // quotes from Deriv and sends the instruction again with them.
+        await db.prepare('DELETE FROM nexus_messages WHERE id = ?').bind(user_message_id).run();
+        if (created_conversation) await db.prepare('DELETE FROM nexus_conversations WHERE id = ?').bind(conversation_id).run();
+        return json({ pending_payouts: true, conversation_id: created_conversation ? null : conversation_id, engine: ENGINE_INFO, interpretation, progress, result: null, action: null });
     }
 
     const assistant_id = makeId('msg');
@@ -1953,8 +2119,36 @@ export async function onRequest(context) {
             },
         });
     }
+    // Optional real Deriv market data supplied by the browser (see the helper
+    // notes above). Bounded and validated; never required.
+    context.payout_pending = [];
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+        try {
+            const raw_body = await request.clone().text();
+            if (raw_body && raw_body.length <= 3000000) {
+                const parsed = JSON.parse(raw_body);
+                if (parsed && typeof parsed === 'object' && parsed.market_data && typeof parsed.market_data === 'object') {
+                    context.market_data = shapeMarketDataPack(parsed.market_data);
+                }
+            }
+        } catch {
+            // No body, or JSON that readJson will report. No supplied data.
+        }
+    }
     try {
-        return await handle(context, path, method);
+        const response = await handle(context, path, method);
+        if (context.payout_pending.length && response && (response.headers.get('content-type') || '').includes('application/json')) {
+            try {
+                const data = await response.clone().json();
+                if (data && typeof data === 'object' && !Array.isArray(data)) {
+                    data.payout_pending = context.payout_pending;
+                    return json(data, response.status);
+                }
+            } catch {
+                // Keep the original response when it is not plain JSON.
+            }
+        }
+        return response;
     } catch (error) {
         console.error(`[nexus] ${method} ${path} failed:`, error?.message || error);
         const reason = String(error?.message || '');

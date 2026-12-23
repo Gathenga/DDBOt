@@ -459,4 +459,86 @@ describe('NEXUS backend API with real SQLite schema', () => {
         const logs = await call({ path: 'audit-logs', env });
         expect(logs.payload.logs.map(item => item.action)).toEqual(expect.arrayContaining(['session_started', 'session_updated']));
     });
+
+    it('analyses real browser-supplied Deriv data when the server has no Deriv socket access and asks only for the payout quotes it needs', async () => {
+        const db = new FakeD1();
+        const env = { NEXUS_DB: db };
+        let socket_calls = 0;
+        const blocked_socket = () => {
+            socket_calls += 1;
+            return { readyState: 1, addEventListener() {}, send() {}, close() {} };
+        };
+        const ticks = Array.from({ length: 600 }, (_, index) => [
+            1700000000 + index,
+            Number((100 + BIASED_CYCLE[index % BIASED_CYCLE.length] * 0.01).toFixed(2)),
+        ]);
+        const market_data = {
+            symbols: [{ symbol: 'R_100', display_name: 'Volatility 100 Index', market: 'synthetic_index', submarket: 'random_index', pip: 0.01, exchange_is_open: true, is_trading_suspended: false }],
+            ticks: { R_100: ticks },
+            contracts: { R_100: [{ contract_type: 'DIGITOVER' }, { contract_type: 'DIGITUNDER' }, { contract_type: 'DIGITEVEN' }, { contract_type: 'DIGITMATCH' }] },
+            payouts: {},
+        };
+
+        const first = await call({ path: 'markets/analyse', method: 'POST', env, body: { symbols: ['R_100'], tick_count: 500, market_data }, socket_factory: blocked_socket });
+        expect(first.status).toBe(200);
+        expect(first.payload.analysis.markets_examined).toBe(1);
+        expect(first.payload.analysis.examined[0].tick_count).toBe(500);
+        expect(first.payload.payout_pending.length).toBeGreaterThan(0);
+        expect(socket_calls).toBe(0);
+
+        const pending = first.payload.payout_pending[0];
+        expect(pending.symbol).toBe('R_100');
+        const payouts = { [pending.key]: { multiplier: 1.9, ask_price: 1, payout: 1.9 } };
+        const second = await call({
+            path: 'markets/analyse',
+            method: 'POST',
+            env,
+            body: { symbols: ['R_100'], tick_count: 500, market_data: { ...market_data, payouts } },
+            socket_factory: blocked_socket,
+        });
+        expect(second.status).toBe(200);
+        expect(second.payload.payout_pending).toBeUndefined();
+        expect(second.payload.summary[0].payout_multiplier).toBeCloseTo(1.9, 3);
+        expect(socket_calls).toBe(0);
+    });
+
+    it('keeps a chat reply pending (not saved) until browser payout quotes arrive, then completes it once', async () => {
+        const db = new FakeD1();
+        const env = { NEXUS_DB: db };
+        const blocked_socket = () => ({ readyState: 1, addEventListener() {}, send() {}, close() {} });
+        const ticks = Array.from({ length: 600 }, (_, index) => [
+            1700000000 + index,
+            Number((100 + BIASED_CYCLE[index % BIASED_CYCLE.length] * 0.01).toFixed(2)),
+        ]);
+        const market_data = {
+            symbols: [
+                { symbol: 'R_100', display_name: 'Volatility 100 Index', market: 'synthetic_index', submarket: 'random_index', pip: 0.01, exchange_is_open: true, is_trading_suspended: false },
+                { symbol: 'R_75', display_name: 'Volatility 75 Index', market: 'synthetic_index', submarket: 'random_index', pip: 0.0001, exchange_is_open: true, is_trading_suspended: false },
+            ],
+            ticks: { R_100: ticks, R_75: ticks },
+            contracts: {
+                R_100: [{ contract_type: 'DIGITOVER' }, { contract_type: 'DIGITUNDER' }, { contract_type: 'DIGITEVEN' }, { contract_type: 'DIGITMATCH' }],
+                R_75: [{ contract_type: 'CALL' }, { contract_type: 'PUT' }],
+            },
+            payouts: {},
+        };
+        const message = 'Find the best market for Under 7.';
+        const first = await call({ path: 'chat', method: 'POST', env, body: { message, market_data }, socket_factory: blocked_socket });
+        expect(first.status).toBe(200);
+        expect(first.payload.pending_payouts).toBe(true);
+        expect(first.payload.payout_pending.length).toBeGreaterThan(0);
+
+        const saved_after_first = db.db.prepare('SELECT COUNT(*) AS count FROM nexus_messages').get().count;
+        expect(saved_after_first).toBe(0);
+
+        const pending = first.payload.payout_pending[0];
+        const payouts = { [pending.key]: { multiplier: 1.9, ask_price: 1, payout: 1.9 } };
+        const second = await call({ path: 'chat', method: 'POST', env, body: { message, market_data: { ...market_data, payouts } }, socket_factory: blocked_socket });
+        expect(second.status).toBe(200);
+        expect(second.payload.pending_payouts).toBeUndefined();
+        expect(second.payload.message.content.length).toBeGreaterThan(20);
+        expect(second.payload.payout_pending).toBeUndefined();
+        const saved_after_second = db.db.prepare('SELECT COUNT(*) AS count FROM nexus_messages').get().count;
+        expect(saved_after_second).toBe(2);
+    });
 });

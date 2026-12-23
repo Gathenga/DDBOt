@@ -845,7 +845,11 @@ const NexusTradingCentre = () => {
         setLabError(null);
         try {
             const count = Math.min(5000, Math.max(200, Math.round(Number(lab_tick_count) || 2000)));
-            await runNexusBacktest(strategy.id, count, selected_account?.loginid);
+            await runNexusBacktest(strategy.id, count, selected_account?.loginid, {
+                market: strategy.market,
+                contract_type: strategy.contract_type,
+                barrier: strategy.barrier,
+            });
             await refreshWorkspace();
         } catch (error) {
             setLabError(error instanceof Error ? error.message : 'The backtest could not run.');
