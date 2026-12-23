@@ -377,6 +377,115 @@ describe('Digit Scanner low-latency execution engine', () => {
         await waitFor(() => getScannerTraderSnapshot().wins === 2, 1000, 'second settlement');
     });
 
+    it('reconciles a lost buy reply from the Deriv portfolio and never retries the purchase', async () => {
+        mock_api_base.pip_sizes = { R_100: 2 };
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3, max_trades: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        // Deriv accepted the purchase, but the buy reply was lost on the way back.
+        fake.buy_failures.push('lost_after_create');
+        fake.emitTick(1);
+        await waitFor(() => getScannerTraderSnapshot().trades === 1, 1500, 'reconciled purchase recorded');
+
+        const snapshot = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(fake.portfolio_requests).toBe(1);
+        expect(snapshot.open_contracts).toBe(1);
+        expect(snapshot.running).toBe(true);
+        expect(snapshot.status_text).toContain('Contract 5001 bought');
+        expect(snapshot.records[0].contract_id).toBe(5001);
+        const diag = snapshot.diagnostics;
+        expect(diag?.request_id).toBe('reconciled-portfolio');
+        expect(diag?.outcome).toBe('confirmed');
+        expect(diag?.contract_id).toBe(5001);
+
+        // Settlement still comes from the normal contract update, and no retry was sent.
+        fake.settle(5001, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 1, 1000, 'settlement after reconciliation');
+        const settled = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(settled.records[0].outcome).toBe('won');
+        expect(settled.records[0].observed_digit).toBe(1);
+        expect(settled.records[0].entry_spot).toBe(100.1);
+        expect(settled.records[0].entry_digit).toBe(0);
+        expect(settled.diagnostics?.entry_digit).toBe(0);
+        expect(getExecutionMetrics().confirmed_purchases).toBe(1);
+    });
+
+    it('marks a lost purchase as unresolved and stops when no new contract appears', async () => {
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        // The request never reached Deriv, so no contract exists in the portfolio.
+        fake.buy_failures.push('lost_before_create');
+        fake.emitTick(1);
+        await waitFor(() => !getScannerTraderSnapshot().running, 1500, 'session stops as unresolved');
+
+        const snapshot = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(fake.portfolio_requests).toBe(1);
+        expect(fake.contracts.size).toBe(0);
+        expect(snapshot.trades).toBe(0);
+        expect(snapshot.open_contracts).toBe(0);
+        expect(snapshot.error).toContain('No new contract appeared in the Deriv portfolio');
+        expect(snapshot.error).toContain('not confirmed');
+        expect(snapshot.stop_reason).toContain('No new contract appeared in the Deriv portfolio');
+        expect(snapshot.diagnostics?.outcome).toBe('rejected');
+        expect(snapshot.diagnostics?.reject_reason).toContain('not confirmed');
+        expect(getExecutionMetrics().confirmed_purchases).toBe(0);
+    });
+
+    it('stops as unresolved when the portfolio check times out, without a retry', async () => {
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        fake.buy_failures.push('lost_before_create');
+        fake.portfolio_hangs = true;
+        fake.emitTick(1);
+        await waitFor(() => !getScannerTraderSnapshot().running, 7000, 'portfolio timeout stop');
+
+        const snapshot = getScannerTraderSnapshot();
+        expect(fake.buy_requests).toBe(1);
+        expect(fake.portfolio_requests).toBe(1);
+        expect(snapshot.error).toContain('portfolio check did not reply in time');
+        expect(snapshot.error).toContain('not confirmed');
+        expect(snapshot.trades).toBe(0);
+        expect(snapshot.records).toHaveLength(0);
+    }, 12000);
+
+    it('ignores known contracts and rejects an ambiguous portfolio match after a lost reply', async () => {
+        const fake = new FakeDerivServer({ stream_proposal_latency_ms: 2, buy_latency_ms: 5 });
+        await start(fake, { execution_speed: 'super', max_concurrent_contracts: 3 });
+        await waitFor(() => scannerProposalStream.getFresh() !== null, 1000, 'prepared proposal');
+
+        // First a normal purchase, then settle it. Contract 5001 is known to the session.
+        fake.emitTick(1);
+        await waitFor(() => getScannerTraderSnapshot().trades === 1, 1500, 'first purchase');
+        fake.settle(5001, 'won');
+        await waitFor(() => getScannerTraderSnapshot().wins === 1, 1000, 'first settlement');
+
+        const now_sec = Math.floor(Date.now() / 1000);
+        fake.portfolio_extra = [
+            { contract_id: 5001, symbol: 'R_100', contract_type: 'DIGITOVER', purchase_time: now_sec },
+            { contract_id: 6001, symbol: 'R_100', contract_type: 'DIGITOVER', purchase_time: now_sec },
+            { contract_id: 6002, symbol: 'R_100', contract_type: 'DIGITOVER', purchase_time: now_sec },
+        ];
+        fake.buy_failures.push('lost_before_create');
+        fake.emitTick(2);
+        await waitFor(() => !getScannerTraderSnapshot().running, 1500, 'ambiguous match stops the session');
+
+        const snapshot = getScannerTraderSnapshot();
+        // Two buy requests: one for each signal tick. Nothing was retried.
+        expect(fake.buy_requests).toBe(2);
+        expect(snapshot.trades).toBe(1);
+        expect(snapshot.open_contracts).toBe(0);
+        expect(snapshot.error).toContain('not confirmed');
+        expect(fake.contracts.has(6001)).toBe(false);
+    });
+
     it('uses the exact prepared proposal key for the active instrument and stake', () => {
         const instrument = {
             symbol: 'R_100',

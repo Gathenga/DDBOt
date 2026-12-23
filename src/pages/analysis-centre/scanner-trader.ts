@@ -896,27 +896,25 @@ export const startScannerTrading = async (
      * session, is treated as our reconciled purchase. The purchase is never
      * retried blindly.
      */
-    const reconcileLostPurchase = async (
-        rule: TScannerRule,
-        stake: number
-    ): Promise<{ contract_id: number; buy_price: number; payout: number } | null> => {
+    type TReconcileResult =
+        | { status: 'found'; contract_id: number; buy_price: number; payout: number }
+        | { status: 'none' }
+        | { status: 'timeout' }
+        | { status: 'error' };
+    const reconcileLostPurchase = async (rule: TScannerRule, stake: number): Promise<TReconcileResult> => {
         const api = api_base.api as unknown as { send?: (request: Record<string, unknown>) => Promise<unknown> | unknown } | null;
-        if (!api || typeof api.send !== 'function') return null;
+        if (!api || typeof api.send !== 'function') return { status: 'error' };
         let response: unknown;
         try {
-            response = await withTimeout(
-                Promise.resolve(api.send({ portfolio: 1 })),
-                5000,
-                'Deriv did not answer the portfolio check in time.'
-            );
-        } catch {
-            return null;
+            response = await withTimeout(Promise.resolve(api.send({ portfolio: 1 })), 5000, 'portfolio check timed out');
+        } catch (error) {
+            return { status: (error as Error)?.message === 'portfolio check timed out' ? 'timeout' : 'error' };
         }
         const typed = response as {
             portfolio?: { contracts?: Array<Record<string, unknown>> };
             error?: { message?: string };
         };
-        if (!typed || typed.error || !Array.isArray(typed.portfolio?.contracts)) return null;
+        if (!typed || typed.error || !Array.isArray(typed.portfolio?.contracts)) return { status: 'error' };
         const known = new Set<number>();
         records.forEach(item => known.add(item.contract_id));
         open_contracts.forEach((_value, id) => known.add(id));
@@ -934,9 +932,10 @@ export const startScannerTrading = async (
             }
             return true;
         });
-        if (matches.length !== 1) return null;
+        if (matches.length !== 1) return { status: 'none' };
         const found = matches[0];
         return {
+            status: 'found',
             contract_id: Number(found.contract_id),
             buy_price: Number(found.buy_price) > 0 ? Number(found.buy_price) : stake,
             payout: Number(found.payout) > 0 ? Number(found.payout) : 0,
@@ -1120,15 +1119,29 @@ export const startScannerTrading = async (
                         BUY_TIMEOUT_MS,
                         'The purchase request did not get a reply in time.'
                     );
+                    // buyProposal catches socket and transport errors and returns
+                    // them as a failed result. Without a Deriv error code we do
+                    // not know whether Deriv accepted the purchase. Treat it as
+                    // uncertain and reconcile with the portfolio, exactly like a
+                    // timeout. Only a real Deriv rejection with a code is final.
+                    if (!result.ok && (result.error_source === 'transport' || !result.error_code)) {
+                        throw new Error(result.error || 'The purchase request failed before a reply arrived.');
+                    }
                 } catch (buy_error) {
                     // The outcome is uncertain. Reconcile with Deriv first and
                     // never send the same purchase again.
                     const message = (buy_error as Error)?.message || 'The purchase request failed.';
                     scannerProposalStream.consume(quote_id);
                     const reconciled = await reconcileLostPurchase(rule, stake);
-                    if (!reconciled) {
+                    if (reconciled.status !== 'found') {
+                        const detail =
+                            reconciled.status === 'timeout'
+                                ? 'The Deriv portfolio check did not reply in time, so the purchase is not confirmed.'
+                                : reconciled.status === 'error'
+                                  ? 'The Deriv portfolio check failed, so the purchase is not confirmed.'
+                                  : 'No new contract appeared in the Deriv portfolio, so the purchase is not confirmed.';
                         finishRejected(
-                            `${message} No new contract appeared in the Deriv portfolio, so the purchase is not confirmed. Check the open contracts in Deriv before you start again.`,
+                            `${message} ${detail} Check the open contracts in Deriv before you start again.`,
                             true
                         );
                         return;
@@ -1136,7 +1149,13 @@ export const startScannerTrading = async (
                     request_id_label = 'reconciled-portfolio';
                     result = {
                         ok: true,
-                        purchase: { ...reconciled, transaction_id: 0, longcode: 'Reconciled from the Deriv open portfolio after a lost purchase reply.' },
+                        purchase: {
+                            contract_id: reconciled.contract_id,
+                            buy_price: reconciled.buy_price,
+                            payout: reconciled.payout,
+                            transaction_id: 0,
+                            longcode: 'Reconciled from the Deriv open portfolio after a lost purchase reply.',
+                        },
                         received_at: Date.now(),
                     } as unknown as Awaited<ReturnType<typeof buyProposal>>;
                 }

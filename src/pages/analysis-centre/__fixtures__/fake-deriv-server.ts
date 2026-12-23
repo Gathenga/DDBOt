@@ -24,7 +24,13 @@ export type TFakeContract = {
     profit: number | null;
     payout: number;
     proposal_id: string;
+    symbol: string;
+    contract_type: string;
+    purchase_time: number;
 };
+
+/** Simulates an interrupted buy: the reply is lost, with or without the contract being created. */
+export type TFakeBuyFailure = 'lost_after_create' | 'lost_before_create';
 
 const wait = (ms: number) => (ms > 0 ? new Promise<void>(resolve => setTimeout(resolve, ms)) : Promise.resolve());
 
@@ -39,12 +45,20 @@ export class FakeDerivServer {
     readonly requests: Array<Record<string, unknown>> = [];
     readonly contracts = new Map<number, TFakeContract>();
     readonly buy_error_codes: string[] = [];
+    readonly buy_failures: TFakeBuyFailure[] = [];
     readonly sent_buy_ids: string[] = [];
     readonly sent_proposal_ids: string[] = [];
+    /** Extra contracts to include in the portfolio reply (for reconciliation tests). */
+    portfolio_extra: Array<Record<string, unknown>> = [];
+    /** If set, the portfolio reply never resolves (timeout test). */
+    portfolio_hangs = false;
+    portfolio_requests = 0;
+    portfolio_error: string | null = null;
     proposal_requests = 0;
     stream_requests = 0;
     buy_requests = 0;
     stream_proposals_emitted = 0;
+    private readonly proposal_meta = new Map<string, { symbol: string; contract_type: string }>();
     private proposal_seq = 0;
     private contract_seq = 0;
     private stream_request: Record<string, unknown> | null = null;
@@ -111,12 +125,18 @@ export class FakeDerivServer {
 
     private nextProposal(request: Record<string, unknown>, prefix: string) {
         this.proposal_seq += 1;
+        const id = `s${this.instance_id}-${prefix}-${this.proposal_seq}`;
+        const meta = {
+            symbol: String(request.symbol ?? this.symbol),
+            contract_type: String(request.contract_type ?? 'DIGITOVER'),
+        };
+        this.proposal_meta.set(id, meta);
         return {
-            id: `s${this.instance_id}-${prefix}-${this.proposal_seq}`,
+            id,
             ask_price: Number(request.amount ?? 1),
             payout: Number(request.amount ?? 1) * 1.95,
-            contract_type: String(request.contract_type ?? 'DIGITOVER'),
-            symbol: this.symbol,
+            contract_type: meta.contract_type,
+            symbol: meta.symbol,
             barrier: request.barrier,
             date_expiry: Math.floor(Date.now() / 1000) + 30,
         };
@@ -165,6 +185,26 @@ export class FakeDerivServer {
             this.sent_proposal_ids.push(proposal.id);
             return { msg_type: 'proposal', proposal };
         }
+        if (request.portfolio === 1) {
+            this.portfolio_requests += 1;
+            await wait(2);
+            if (this.portfolio_hangs) return new Promise(() => undefined);
+            if (this.portfolio_error) {
+                return { msg_type: 'portfolio', error: { code: this.portfolio_error, message: this.portfolio_error } };
+            }
+            const open = Array.from(this.contracts.values())
+                .filter(item => !item.settled)
+                .map(item => ({
+                    contract_id: item.contract_id,
+                    symbol: item.symbol,
+                    contract_type: item.contract_type,
+                    buy_price: item.stake,
+                    payout: item.payout || item.stake * 1.95,
+                    purchase_time: item.purchase_time,
+                    status: 'open',
+                }));
+            return { msg_type: 'portfolio', portfolio: { contracts: [...open, ...this.portfolio_extra] } };
+        }
         if (typeof request.buy === 'string') {
             this.buy_requests += 1;
             this.sent_buy_ids.push(request.buy);
@@ -172,6 +212,11 @@ export class FakeDerivServer {
             const error_code = this.buy_error_codes.shift();
             if (error_code) {
                 return { msg_type: 'buy', error: { code: error_code, message: error_code } };
+            }
+            const meta = this.proposal_meta.get(String(request.buy)) ?? { symbol: this.symbol, contract_type: 'DIGITOVER' };
+            const failure = this.buy_failures.shift();
+            if (failure === 'lost_before_create') {
+                throw new Error('The connection closed before the buy request reached Deriv.');
             }
             this.contract_seq += 1;
             const contract_id = 5000 + this.contract_seq;
@@ -182,9 +227,17 @@ export class FakeDerivServer {
                 status: 'open',
                 settled: false,
                 profit: null,
-                payout: 0,
+                payout: stake * 1.95,
                 proposal_id: String(request.buy),
+                symbol: meta.symbol,
+                contract_type: meta.contract_type,
+                purchase_time: Math.floor(Date.now() / 1000),
             });
+            if (failure === 'lost_after_create') {
+                // Deriv accepted the purchase, but the reply never reached the client.
+                setTimeout(() => this.emitStreamProposal(), 0);
+                throw new Error('The connection closed before the buy reply arrived.');
+            }
             // Deriv refreshes a streaming proposal after a purchase.
             setTimeout(() => this.emitStreamProposal(), 0);
             const auto_settle_ms = this.options.auto_settle_ms;
@@ -228,6 +281,9 @@ export class FakeDerivServer {
             buy_price: contract.stake,
             payout: contract.status === 'won' ? contract.stake + profit : 0,
             profit: contract.settled ? profit : 0,
+            symbol: contract.symbol,
+            contract_type: contract.contract_type,
+            purchase_time: contract.purchase_time,
             status: contract.status === 'open' ? 'open' : contract.status,
             is_sold: contract.settled ? 1 : 0,
             is_expired: contract.settled ? 1 : 0,
