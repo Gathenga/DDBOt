@@ -88,6 +88,14 @@ const ensureSymbols = async (pack: TNexusMarketDataPack): Promise<void> => {
         list = Array.isArray(response.active_symbols) ? (response.active_symbols as TRawSymbol[]) : [];
     }
     const pip_sizes = (api_base as unknown as { pip_sizes?: Record<string, number> }).pip_sizes || {};
+    // The app stores either the pip size (0.01) or the decimal count (2) for a
+    // symbol, depending on the connection type. The server needs the pip size.
+    const normalisePip = (raw: unknown): number => {
+        const value = Number(raw);
+        if (Number.isFinite(value) && value > 0 && value < 1) return value;
+        if (Number.isFinite(value) && value >= 1 && value <= 8) return Number((10 ** -Math.round(value)).toFixed(8));
+        return 0.01;
+    };
     pack.symbols = list
         .map(item => {
             const symbol = String(item.symbol ?? item.underlying_symbol ?? '').toUpperCase();
@@ -96,7 +104,7 @@ const ensureSymbols = async (pack: TNexusMarketDataPack): Promise<void> => {
                 display_name: String(item.display_name ?? item.underlying_symbol_name ?? symbol),
                 market: String(item.market ?? 'synthetic_index'),
                 submarket: String(item.submarket ?? ''),
-                pip: Number(pip_sizes[symbol] ?? item.pip) || 0.01,
+                pip: normalisePip(Number(pip_sizes[symbol]) > 0 ? pip_sizes[symbol] : item.pip),
                 exchange_is_open: item.exchange_is_open === undefined ? true : item.exchange_is_open === 1 || item.exchange_is_open === true,
                 is_trading_suspended: item.is_trading_suspended === 1 || item.is_trading_suspended === true,
             };

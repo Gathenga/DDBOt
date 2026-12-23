@@ -473,7 +473,8 @@ describe('NEXUS backend API with real SQLite schema', () => {
             Number((100 + BIASED_CYCLE[index % BIASED_CYCLE.length] * 0.01).toFixed(2)),
         ]);
         const market_data = {
-            symbols: [{ symbol: 'R_100', display_name: 'Volatility 100 Index', market: 'synthetic_index', submarket: 'random_index', pip: 0.01, exchange_is_open: true, is_trading_suspended: false }],
+            // The browser can report the decimal count (2) instead of the pip size (0.01).
+            symbols: [{ symbol: 'R_100', display_name: 'Volatility 100 Index', market: 'synthetic_index', submarket: 'random_index', pip: 2, exchange_is_open: true, is_trading_suspended: false }],
             ticks: { R_100: ticks },
             contracts: { R_100: [{ contract_type: 'DIGITOVER' }, { contract_type: 'DIGITUNDER' }, { contract_type: 'DIGITEVEN' }, { contract_type: 'DIGITMATCH' }] },
             payouts: {},
@@ -483,6 +484,8 @@ describe('NEXUS backend API with real SQLite schema', () => {
         expect(first.status).toBe(200);
         expect(first.payload.analysis.markets_examined).toBe(1);
         expect(first.payload.analysis.examined[0].tick_count).toBe(500);
+        // pip 2 is read as 0.01, so the last price 100.03 gives digit 3.
+        expect(first.payload.analysis.examined[0].analysis.latest_digit).toBe(3);
         expect(first.payload.payout_pending.length).toBeGreaterThan(0);
         expect(socket_calls).toBe(0);
 

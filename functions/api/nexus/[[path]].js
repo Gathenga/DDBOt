@@ -195,6 +195,14 @@ async function fetchSymbolsCached(context, options) {
 const SUPPLIED_MAX_SYMBOLS = 16;
 const SUPPLIED_MAX_TICKS = 5000;
 
+// The browser may report the pip size (0.01) or the decimal count (2).
+const normaliseSuppliedPip = raw => {
+    const value = Number(raw);
+    if (Number.isFinite(value) && value > 0 && value < 1) return value;
+    if (Number.isFinite(value) && value >= 1 && value <= 8) return Number((10 ** -Math.round(value)).toFixed(8));
+    return 0.01;
+};
+
 const payoutKey = (symbol, contract_type, barrier) => `${String(symbol).toUpperCase()}|${String(contract_type).toUpperCase()}|${barrier === null || barrier === undefined ? '' : barrier}`;
 
 const shapeMarketDataPack = pack => {
@@ -208,7 +216,7 @@ const shapeMarketDataPack = pack => {
                 display_name: cleanText(String(item?.display_name ?? ''), 80),
                 market: cleanText(String(item?.market ?? ''), 40),
                 submarket: cleanText(String(item?.submarket ?? ''), 40),
-                pip: Number(item?.pip) > 0 ? Number(item.pip) : 0.01,
+                pip: normaliseSuppliedPip(item?.pip),
                 exchange_is_open: item?.exchange_is_open !== false,
                 is_trading_suspended: Boolean(item?.is_trading_suspended),
             }))
@@ -284,7 +292,7 @@ const suppliedInfo = (context, symbol) => {
                 display_name: found.display_name || symbol,
                 market: found.market || 'synthetic_index',
                 submarket: found.submarket || 'random_index',
-                pip: Number(found.pip) || 0.01,
+                pip: normaliseSuppliedPip(found.pip),
                 exchange_is_open: found.exchange_is_open !== false,
                 is_trading_suspended: Boolean(found.is_trading_suspended),
             };
