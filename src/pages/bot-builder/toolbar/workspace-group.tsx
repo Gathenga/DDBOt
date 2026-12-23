@@ -215,9 +215,10 @@ const WorkspaceGroup = observer(() => {
                                 </span>
                             }
                         />
-                        <AnalyticsShortcut />
                     </>
                 )}
+                {/* The live digit analysis shortcut stays available on phones and tablets. */}
+                <AnalyticsShortcut />
                 <div className='vertical-divider' />
                 <ToolbarIcon
                     popover_message={localize('Undo')}
