@@ -407,7 +407,10 @@ const AppContent = observer(() => {
         <AuthLoadingWrapper>
             <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
                 <BlocklyLoading />
-                <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
+                <div
+                    className={is_kforce_route ? 'bot-dashboard bot kforce-route' : 'bot-dashboard bot'}
+                    data-testid='dt_bot_dashboard'
+                >
                     {!is_connected && (
                         <div className='app-connection-status' role='status' aria-live='polite'>
                             {getConnectionMessage()}

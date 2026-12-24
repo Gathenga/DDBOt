@@ -120,7 +120,11 @@ const create_harness = (options: THarnessOptions = {}) => {
         shadow: false,
         ...options.settings,
     };
-    let handlers: { onTick: (tick: unknown) => void } | null = null;
+    let handlers: {
+        onTick: (tick: unknown) => void;
+        onError?: (symbol: string, message: string) => void;
+        onStatus?: (symbol: string, status: string) => void;
+    } | null = null;
     const prep = {
         arm: jest.fn(),
         getFresh: jest.fn<ReturnType<TKforceProposalPrep['getFresh']>, []>(() => null),
@@ -162,7 +166,7 @@ const create_harness = (options: THarnessOptions = {}) => {
     });
     const createProposalPrep = jest.fn(() => prep as unknown as TKforceProposalPrep);
     const deps: Partial<TKforceEngineDeps> = {
-        subscribeTicks: ((_symbols: string[], value: { onTick: (tick: unknown) => void }) => {
+        subscribeTicks: ((_symbols: string[], value: typeof handlers) => {
             handlers = value;
             return () => {
                 handlers = null;
@@ -188,6 +192,7 @@ const create_harness = (options: THarnessOptions = {}) => {
     const tick = (epoch: number, price: number) => {
         handlers?.onTick({ symbol: 'R_100', price, epoch, time: epoch, received_at: now_ms, received_perf: perf_ms });
     };
+    const tickError = (message: string) => handlers?.onError?.('R_100', message);
     const fire = (contract_type: string, epoch: number | null, extra: Record<string, unknown> = {}) =>
         interceptBotBuilderPurchase({
             contract_type,
@@ -241,6 +246,7 @@ const create_harness = (options: THarnessOptions = {}) => {
         snapshot,
         step,
         tick,
+        tickError,
         fire,
         start,
         trade,
@@ -637,6 +643,19 @@ describe('K-FORCE engine', () => {
             });
         });
 
+        it('clears a tick subscription error from the banner when live ticks arrive', async () => {
+            const h = create_harness({ settings: { shadow: true } });
+            await h.start();
+            h.tickError('The live tick subscription failed.');
+            expect(h.snapshot().last_error).toBe('The live tick subscription failed.');
+            expect(h.snapshot().events[0].level).toBe('error');
+            h.step();
+            h.tick(4451, 1234.54);
+            expect(h.snapshot().last_error).toBeNull();
+            expect(h.snapshot().stats.ticks_observed).toBe(1);
+            expect(h.snapshot().last_tick?.digit).toBe(4);
+        });
+
         it('blocks a duplicate signal for the same tick and contract', async () => {
             const h = create_harness();
             await h.start();
@@ -832,6 +851,37 @@ describe('K-FORCE engine', () => {
             expect(snap.stats.open_contracts).toBe(0);
             expect(snap.status).toBe('running');
             expect(h.buyProposal).toHaveBeenCalledTimes(1);
+        });
+
+        it('treats a buy reply without a contract id or error code as uncertain and reconciles it', async () => {
+            const h = create_harness();
+            // This is what trading-api returns when the reply has no `buy` field.
+            h.buyProposal.mockResolvedValueOnce({
+                ok: false as const,
+                error: 'Deriv did not confirm the purchase. Check the open contracts before trying again.',
+                error_source: 'api',
+            } as never);
+            h.reconcile.mockResolvedValueOnce([
+                {
+                    contract_id: 910,
+                    buy_price: 1,
+                    purchase_time: Math.floor(Date.now() / 1000),
+                    symbol: 'R_100',
+                    raw_contract_type: 'DIGITEVEN',
+                },
+            ]);
+            await h.start();
+            await h.trade(6251, 1234.54, 'DIGITEVEN');
+            await flush(6);
+            // No retry of the same signal, even though the reply came from the API.
+            expect(h.buyProposal).toHaveBeenCalledTimes(1);
+            expect(h.reconcile).toHaveBeenCalledTimes(1);
+            const snap = h.snapshot();
+            expect(snap.purchases[0]).toMatchObject({ status: 'open', contract_id: 910, attempts: 1 });
+            expect(snap.signals[0]).toMatchObject({ decision: 'dispatched', reason_code: 'reconciled', contract_id: 910 });
+            expect(snap.stats.purchases_uncertain).toBe(1);
+            expect(snap.stats.purchases_confirmed).toBe(1);
+            expect(snap.stats.open_contracts).toBe(1);
         });
 
         it('does not adopt a contract when more than one new contract matches', async () => {

@@ -227,6 +227,7 @@ export class KforceEngine {
     private tick_waiters = new Map<number, Array<(tick: TKforceTick | null) => void>>();
     private last_tick_epoch = -Infinity;
     private last_dispatch_at = -Infinity;
+    private market_data_error: string | null = null;
     private known_contract_ids = new Set<number>();
     private purchase_seq = 0;
     private latency = {
@@ -748,6 +749,7 @@ export class KforceEngine {
         this.tick_waiters = new Map();
         this.last_tick_epoch = -Infinity;
         this.last_dispatch_at = -Infinity;
+        this.market_data_error = null;
         this.known_contract_ids = new Set();
         this.purchase_seq = 0;
         this.latency = { signal_to_dispatch: [], dispatch_to_ack: [], tick_to_ack: [] };
@@ -769,6 +771,7 @@ export class KforceEngine {
             },
             onError: (_symbol, message) => {
                 if (!this.active) return;
+                this.market_data_error = message;
                 this.setState({ last_error: message });
                 this.event('error', `Market data error: ${message}`);
             },
@@ -802,11 +805,22 @@ export class KforceEngine {
             last_tick: record,
             stats: { ...this.state.stats, ticks_observed: this.state.stats.ticks_observed + 1 },
         });
+        // A tick proves that the market data stream works again. Remove a
+        // stale subscription error from the page banner.
+        this.clearMarketDataError();
         const waiters = this.tick_waiters.get(epoch);
         if (waiters) {
             this.tick_waiters.delete(epoch);
             waiters.forEach(resolve => resolve(record));
         }
+    }
+
+    /** Clear the tick subscription error once live ticks arrive again. */
+    private clearMarketDataError(): void {
+        if (!this.market_data_error) return;
+        const message = this.market_data_error;
+        this.market_data_error = null;
+        if (this.state.last_error === message) this.setState({ last_error: null });
     }
 
     private waitForTick(epoch: number, timeout_ms: number): Promise<TKforceTick | null> {
@@ -1265,7 +1279,7 @@ export class KforceEngine {
                         dispatched_signals: this.state.stats.dispatched_signals + 1,
                     });
                     this.updateLatencySummaries();
-                    this.setState({ balance: round2(this.state.balance - buy_price) });
+                    this.setState({ balance: round2(this.state.balance - buy_price), last_error: null });
                     this.patchSignal(signal_id, {
                         decision: 'dispatched',
                         reason_code: 'confirmed',
@@ -1437,8 +1451,11 @@ export class KforceEngine {
                         error: failure.error || 'Deriv rejected the purchase.',
                         error_code: failure.error_code || 'REJECTED',
                         error_source: source,
-                        // Only a clear API error proves the buy was not accepted.
-                        uncertain: source !== 'api',
+                        // Only a Deriv error with a code proves that the buy was
+                        // not accepted. A reply without a contract and without an
+                        // error code (for example a missing `buy` field) leaves
+                        // the outcome unknown.
+                        uncertain: source !== 'api' || !failure.error_code,
                     });
                 })
                 .catch((error: unknown) => {

@@ -1,5 +1,14 @@
 /* K-FORCE · Autonomous Trade Executor — Bot Builder integration */
 
+/* The shared .bot-dashboard wrapper is fixed to the viewport height for the
+   Bot Builder. On the K-FORCE route it grows with the page, so the layout
+   .main-body--nexus container scrolls the whole K-FORCE page. */
+.bot-dashboard.kforce-route {
+    height: auto;
+    min-height: calc(100vh - 4.4rem);
+    overflow: visible;
+}
+
 .kforce-page {
     --kf-bg: var(--general-section-2, #f4f6fb);
     --kf-panel: var(--general-main-1, #ffffff);
@@ -563,7 +572,8 @@ body.theme--dark .kforce-page {
 /* Tables */
 
 .kforce-table-wrap {
-    overflow-x: auto;
+    max-height: 470px;
+    overflow: auto;
     border: 1px solid var(--kf-border);
     border-radius: 12px;
 }
