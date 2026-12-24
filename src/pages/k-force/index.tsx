@@ -253,7 +253,10 @@ const KForcePage = observer(() => {
     const open_purchases = snapshot.purchases.filter(item => item.status === 'open' || item.status === 'sending');
     const completed_purchases = snapshot.purchases.filter(item => !['open', 'sending'].includes(item.status));
     const builder = snapshot.builder;
-    const strategy_summary = snapshot.strategy ?? live_strategy;
+    // While a session runs, show the strategy captured at its start. While
+    // idle or stopped, show the strategy now in the Bot Builder workspace.
+    const session_live = snapshot.status !== 'idle' && snapshot.status !== 'stopped';
+    const strategy_summary = session_live && snapshot.strategy ? snapshot.strategy : live_strategy ?? snapshot.strategy;
 
     const digit_qualifies = (digit: number): boolean => {
         if (!isSupportedDigitContract(selected_contract)) return false;

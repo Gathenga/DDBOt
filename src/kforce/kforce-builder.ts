@@ -166,7 +166,11 @@ export const readKforceBuilderStrategy = (root_store?: TKforceStoreLike | null):
 
         const engine = getKforceTradeEngine(root_store);
         const live = (engine?.tradeOptions ?? {}) as Record<string, unknown>;
-        const has_live = Boolean(engine && engine.tradeOptions && Object.keys(live).length > 0);
+        // Use the engine trade options only while the Bot Builder analysis is
+        // running. After a stop the engine keeps the last session's options,
+        // which can be stale after the strategy is edited in the workspace.
+        const analysis_running = Boolean(root_store?.run_panel?.is_running);
+        const has_live = Boolean(analysis_running && engine && engine.tradeOptions && Object.keys(live).length > 0);
 
         const live_stake = Number(live.amount);
         const live_duration = Number(live.duration);
