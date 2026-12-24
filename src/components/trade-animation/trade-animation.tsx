@@ -6,6 +6,7 @@ import { DBOT_TABS } from '@/constants/bot-contents';
 import { contract_stages } from '@/constants/contract-stage';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
+import { useKforceExclusive } from '@/kforce/use-kforce-bridge';
 import { LabelPairedPlayLgFillIcon, LabelPairedSquareLgFillIcon } from '@deriv/quill-icons/LabelPaired';
 import { Localize, localize } from '@deriv-com/translations';
 import { useDevice } from '@deriv-com/ui';
@@ -42,6 +43,8 @@ const TradeAnimation = observer(({ className, should_show_overlay }: TTradeAnima
     const [shouldDisable, setShouldDisable] = React.useState(false);
     const is_unavailable_for_payment_agent = cashier_validation?.includes('WithdrawServiceUnavailableForPA');
     const { isAuthorizing, isAuthorized } = useApiBase();
+    // K-FORCE holds exclusive execution control while it is active.
+    const kforce_exclusive = useKforceExclusive();
 
     // perform self-exclusion checks which will be stored under the self-exclusion-store
     React.useEffect(() => {
@@ -211,11 +214,14 @@ const TradeAnimation = observer(({ className, should_show_overlay }: TTradeAnima
                 </div>
             ) : (
                 <Button
-                    is_disabled={(is_disabled && !is_unavailable_for_payment_agent) || contract_stage === 3}
+                    is_disabled={
+                        kforce_exclusive || (is_disabled && !is_unavailable_for_payment_agent) || contract_stage === 3
+                    }
                     className={button_props.class}
                     id={button_props.id}
                     icon={button_props.icon}
                     onClick={() => {
+                        if (kforce_exclusive) return;
                         setShouldDisable(true);
                         if (is_stop_button_visible) {
                             onStopBotClick();

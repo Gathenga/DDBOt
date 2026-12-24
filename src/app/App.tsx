@@ -69,6 +69,9 @@ const router = createBrowserRouter(
             <Route path='free-bots' element={<FreeBots />} />
             <Route path='analysis-tool' element={<AnalysisTool />} />
             <Route path='nexus' element={<NexusTradingCentre />} />
+            {/* K-FORCE runs inside the app shell so the real Bot Builder (its
+                workspace, interpreter and Run Bot process) stays mounted. */}
+            <Route path='k-force' element={<AppRoot />} />
             {/* Old ASTRA links open the new NEXUS AI workspace. */}
             <Route path='astra' element={<Navigate to='/nexus' replace />} />
             <Route path='chats' element={<Chats />} />

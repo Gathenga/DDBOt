@@ -68,6 +68,12 @@ const NexusIcon = (
     </Icon>
 );
 
+const KForceIcon = (
+    <Icon>
+        <path d='M13.2 2.6 5.4 13.4h5.2l-1.3 8 8.3-11.2h-5.4l1-7.6Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
+    </Icon>
+);
+
 const ChartIcon = (
     <Icon>
         <path d='M4 19V5M4 19h16' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
@@ -133,6 +139,7 @@ const PLATFORM_NAV: TNavGroup[] = [
         label: 'Intelligence',
         items: [
             { id: 'nexus', label: 'NEXUS AI', path: '/nexus', icon: NexusIcon },
+            { id: 'k-force', label: 'K-FORCE', path: '/k-force', icon: KForceIcon },
             { id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon },
             { id: 'trading-tools', label: 'Trading Tools', tab: 6, icon: ToolsIcon },
         ],

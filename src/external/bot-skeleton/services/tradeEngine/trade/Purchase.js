@@ -1,3 +1,4 @@
+import { interceptKforceFromEngine, isKforceExclusive } from '@/kforce/kforce-bridge';
 import {
     getExecutionMode,
     getMaxOpenContracts,
@@ -27,6 +28,15 @@ export default Engine =>
             // Stop blocks every new purchase, including one that a tick signal
             // triggered just before the Stop button was pressed.
             if (api_base.is_running === false) {
+                return Promise.resolve();
+            }
+            // K-FORCE exclusive control. The Bot Builder still evaluates its
+            // strategy and reaches this purchase block, but it does not send
+            // its own buy. The live signal goes to K-FORCE, which executes it
+            // through its own fast path. This returns at once so the strategy
+            // keeps evaluating the next ticks.
+            if (isKforceExclusive()) {
+                interceptKforceFromEngine(this, contract_type);
                 return Promise.resolve();
             }
             // SUPER uses its own contract map and does not enter the sequential

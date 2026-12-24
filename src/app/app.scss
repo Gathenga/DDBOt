@@ -51,3 +51,16 @@
 strong {
     font-weight: bold;
 }
+
+/* K-FORCE keeps the real Bot Builder mounted and working off-screen, so its
+   workspace, interpreter and Run Bot process stay available to K-FORCE. */
+.kforce-builder-host {
+    position: fixed;
+    top: 0;
+    left: -20000px;
+    width: 1280px;
+    height: 900px;
+    overflow: hidden;
+    pointer-events: none;
+    transform: translateZ(0);
+}

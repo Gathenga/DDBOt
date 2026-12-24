@@ -93,6 +93,7 @@ const config: Config = {
         '^@/appearance/(.*)$': '<rootDir>/src/appearance/$1',
         '^@/pages/(.*)$': '<rootDir>/src/pages/$1',
         '^@/nexus/(.*)$': '<rootDir>/src/nexus/$1',
+        '^@/kforce/(.*)$': '<rootDir>/src/kforce/$1',
     },
 
     // An array of regexp pattern strings, matched against all module paths before considered 'visible' to the module loader

@@ -582,3 +582,15 @@
         font-variant-numeric: tabular-nums;
     }
 }
+
+/* K-FORCE holds exclusive execution while a session is active. */
+.exec-panel__kforce-note {
+    margin: 0.8rem 1.2rem 0;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid rgb(245 158 11 / 45%);
+    border-radius: 0.9rem;
+    background: rgb(245 158 11 / 12%);
+    color: var(--text-general);
+    font-size: 1.1rem;
+    line-height: 1.45;
+}
