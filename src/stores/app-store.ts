@@ -215,9 +215,9 @@ export default class AppStore {
     onUnmount = () => {
         DBot.terminateBot();
         // Do not close the Deriv connection here. The socket is shared by the
-        // whole app (header, K-FORCE and the Bot Builder). Closing it on a
-        // route change (for example Bot Builder to K-FORCE) made every page
-        // look signed out until a full reload. Sign-out closes it explicitly.
+        // whole app (header and the Bot Builder). Closing it on a route change
+        // made every page look signed out until a full reload. Sign-out closes
+        // it explicitly.
         if (window.Blockly?.derivWorkspace) {
             clearInterval(window.Blockly?.derivWorkspace.save_workspace_interval);
             window.Blockly.derivWorkspace?.dispose();

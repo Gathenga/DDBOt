@@ -61,19 +61,6 @@ const ScanIcon = (
     </Icon>
 );
 
-const NexusIcon = (
-    <Icon>
-        <path d='M12 2.8 14.3 9l6.2 2.3-6.2 2.3L12 19.8l-2.3-6.2L3.5 11.3 9.7 9 12 2.8Z' stroke='currentColor' strokeWidth='1.6' strokeLinejoin='round' />
-        <circle cx='18.6' cy='5.2' r='1.4' fill='currentColor' />
-    </Icon>
-);
-
-const KForceIcon = (
-    <Icon>
-        <path d='M13.2 2.6 5.4 13.4h5.2l-1.3 8 8.3-11.2h-5.4l1-7.6Z' stroke='currentColor' strokeWidth='1.7' strokeLinejoin='round' />
-    </Icon>
-);
-
 const ChartIcon = (
     <Icon>
         <path d='M4 19V5M4 19h16' stroke='currentColor' strokeWidth='1.7' strokeLinecap='round' />
@@ -138,8 +125,6 @@ const PLATFORM_NAV: TNavGroup[] = [
     {
         label: 'Intelligence',
         items: [
-            { id: 'nexus', label: 'NEXUS AI', path: '/nexus', icon: NexusIcon },
-            { id: 'k-force', label: 'K-FORCE', path: '/k-force', icon: KForceIcon },
             { id: 'analysis-tool', label: 'Analysis Tool', tab: 5, icon: ScanIcon },
             { id: 'trading-tools', label: 'Trading Tools', tab: 6, icon: ToolsIcon },
         ],

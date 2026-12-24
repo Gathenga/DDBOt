@@ -6,7 +6,6 @@ import { contract_stages } from '@/constants/contract-stage';
 import { CONNECTION_STATUS } from '@/external/bot-skeleton/services/api/observables/connection-status-stream';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useStore } from '@/hooks/useStore';
-import { useKforceExclusive } from '@/kforce/use-kforce-bridge';
 import { formatDisplayAmount, formatNativeAmount, useDisplayMoney } from '@/utils/display-currency';
 import { EXECUTION_MODES, TExecutionMode, useExecutionTiming } from '@/utils/execution-mode';
 import { localize } from '@deriv-com/translations';
@@ -73,7 +72,6 @@ const ExecutionPanel = observer(() => {
         setMaxOpenContracts,
     } = useExecutionTiming();
     const { display_currency, convert } = useDisplayMoney();
-    const kforce_exclusive = useKforceExclusive();
     const native_currency = String(client?.currency || 'USD').toUpperCase();
     const showMoney = (value: number, signed = false) => {
         const converted = convert(value, native_currency);
@@ -443,13 +441,6 @@ const ExecutionPanel = observer(() => {
                 </div>
             )}
 
-            {kforce_exclusive && (
-                <div className='exec-panel__kforce-note' data-testid='dt_execution_kforce_note' role='status'>
-                    K-FORCE holds execution control. Bot Builder analysis still runs and sends its signals to K-FORCE. The
-                    Bot Builder purchase path is disabled, so no trade is sent twice. Use the K-FORCE page to pause or
-                    stop.
-                </div>
-            )}
             <div className='exec-panel__bar'>
                 <div className='exec-panel__status' aria-live='polite'>
                     <span
@@ -494,9 +485,7 @@ const ExecutionPanel = observer(() => {
                             className='exec-panel__button exec-panel__button--stop'
                             onClick={stop}
                             disabled={
-                                kforce_exclusive ||
-                                is_stopping ||
-                                (is_stop_button_disabled && !run_panel.is_contracy_buying_in_progress)
+                                is_stopping || (is_stop_button_disabled && !run_panel.is_contracy_buying_in_progress)
                             }
                             data-testid='dt_execution_stop'
                         >
@@ -511,7 +500,6 @@ const ExecutionPanel = observer(() => {
                             type='button'
                             className='exec-panel__button exec-panel__button--run'
                             onClick={onRunButtonClick}
-                            disabled={kforce_exclusive}
                             data-testid='dt_execution_run'
                         >
                             <span className='exec-panel__button-icon exec-panel__button-icon--run' aria-hidden='true' />

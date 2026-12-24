@@ -19,18 +19,6 @@
         min-width: 0;
         min-height: 0;
         overflow: hidden;
-
-        &--nexus {
-            height: 100%;
-            overflow-x: hidden;
-            overflow-y: auto;
-            overscroll-behavior: contain;
-            -webkit-overflow-scrolling: touch;
-
-            > * {
-                flex: 0 0 auto;
-            }
-        }
     }
 
     .deriv-header {

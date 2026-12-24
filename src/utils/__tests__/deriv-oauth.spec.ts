@@ -204,7 +204,7 @@ describe('Deriv OAuth 2.0 (PKCE) flow', () => {
         expect(accounts_init.headers['Deriv-App-ID']).toBeUndefined();
 
         // One-time values are removed. The session is shared by all tabs so
-        // /nexus uses the same signed-in Deriv account as the rest of the site.
+        // the whole site uses the same signed-in Deriv account.
         expect(window.sessionStorage.getItem('davies-deriv-oauth-verifier')).toBeNull();
         expect(window.sessionStorage.getItem('davies-deriv-oauth-state')).toBeNull();
         expect(getOAuthSession()).not.toBeNull();

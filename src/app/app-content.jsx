@@ -1,6 +1,5 @@
-import React, { Suspense, useEffect } from 'react';
+import React, { useEffect } from 'react';
 import { observer } from 'mobx-react-lite';
-import { useLocation } from 'react-router-dom';
 import { ToastContainer } from 'react-toastify';
 import AuthLoadingWrapper from '@/components/auth-loading-wrapper';
 import useLiveChat from '@/components/chat/useLiveChat';
@@ -34,8 +33,6 @@ import './app.scss';
 import 'react-toastify/dist/ReactToastify.css';
 import '../components/bot-notification/bot-notification.scss';
 
-const KForcePage = React.lazy(() => import('../pages/k-force'));
-
 // Maximum time the app waits for the Deriv connection before it shows the shell.
 const INITIAL_LOADING_TIMEOUT = 10000;
 
@@ -61,8 +58,6 @@ const AppContent = observer(() => {
     const is_subscribed_to_msg_listener = React.useRef(false);
     const msg_listener = React.useRef(null);
     const { connectionStatus } = useApiBase();
-    const location = useLocation();
-    const is_kforce_route = location.pathname === '/k-force' || location.pathname.startsWith('/k-force/');
     const { initTrackJS } = useTrackjs();
 
     initTrackJS(client.loginid);
@@ -407,10 +402,7 @@ const AppContent = observer(() => {
         <AuthLoadingWrapper>
             <ThemeProvider theme={is_dark_mode_on ? 'dark' : 'light'}>
                 <BlocklyLoading />
-                <div
-                    className={is_kforce_route ? 'bot-dashboard bot kforce-route' : 'bot-dashboard bot'}
-                    data-testid='dt_bot_dashboard'
-                >
+                <div className='bot-dashboard bot' data-testid='dt_bot_dashboard'>
                     {!is_connected && (
                         <div className='app-connection-status' role='status' aria-live='polite'>
                             {getConnectionMessage()}
@@ -418,23 +410,8 @@ const AppContent = observer(() => {
                     )}
                     {/* <PWAInstallModalTest /> */}
                     <Audio />
-                    {is_kforce_route ? (
-                        <>
-                            {/* The real Bot Builder stays mounted and loaded off-screen.
-                                K-FORCE starts its Run Bot process and reads its signals. */}
-                            <div className='kforce-builder-host' aria-hidden='true'>
-                                <BotBuilder />
-                            </div>
-                            <Suspense fallback={<ChunkLoader message={localize('Loading K-FORCE...')} />}>
-                                <KForcePage />
-                            </Suspense>
-                        </>
-                    ) : (
-                        <>
-                            <Main />
-                            <BotBuilder />
-                        </>
-                    )}
+                    <Main />
+                    <BotBuilder />
                     <BotStopped />
                     <TransactionDetailsModal />
                     <PWAInstallModal />

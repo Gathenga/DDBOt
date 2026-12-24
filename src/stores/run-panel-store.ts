@@ -8,7 +8,6 @@ import { run_panel } from '@/constants/run-panel';
 import { api_base, ErrorTypes, MessageTypes, observer, unrecoverable_errors } from '@/external/bot-skeleton';
 import { getSelectedTradeType } from '@/external/bot-skeleton/scratch/utils';
 // import { journalError, switch_account_notification } from '@/utils/bot-notifications';
-import { isKforceBuilderAction, isKforceExclusive } from '@/kforce/kforce-bridge';
 import { buildOAuthAuthData } from '@/utils/deriv-options';
 import { getOAuthSession } from '@/utils/deriv-oauth';
 import { getOAuthConfig } from '@/utils/oauth-config';
@@ -25,23 +24,6 @@ export type TContractState = {
     contract?: ProposalOpenContract;
     data: number;
     id: string;
-};
-
-/**
- * While K-FORCE holds exclusive execution control, direct clicks on the Bot
- * Builder Run and Stop controls are blocked. K-FORCE's own Run and Stop calls
- * pass through `runKforceBuilderAction`, so they are not blocked.
- */
-const blockedByKforce = (): boolean => {
-    if (isKforceExclusive() && !isKforceBuilderAction()) {
-        botNotification(
-            'K-FORCE controls execution right now. Use the K-FORCE page to pause or stop it. The Bot Builder controls return when K-FORCE stops.',
-            undefined,
-            { type: 'warning', autoClose: 4500 }
-        );
-        return true;
-    }
-    return false;
 };
 
 export default class RunPanelStore {
@@ -192,7 +174,6 @@ export default class RunPanelStore {
     };
 
     onRunButtonClick = async () => {
-        if (blockedByKforce()) return;
         let timer_counter = 1;
         if (window.sendRequestsStatistic) {
             performance.clearMeasures();
@@ -312,7 +293,6 @@ export default class RunPanelStore {
     };
 
     onStopButtonClick = () => {
-        if (blockedByKforce()) return;
         this.is_contracy_buying_in_progress = false;
         const { is_multiplier } = this.root_store.summary_card;
 
@@ -324,7 +304,6 @@ export default class RunPanelStore {
     };
 
     onStopBotClick = () => {
-        if (blockedByKforce()) return;
         const { is_multiplier } = this.root_store.summary_card;
         const { summary_card } = this.root_store;
 

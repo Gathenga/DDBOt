@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import clsx from 'clsx';
 import Cookies from 'js-cookie';
 import { observer } from 'mobx-react-lite';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet } from 'react-router-dom';
 import PWAUpdateNotification from '@/components/pwa-update-notification';
 import { api_base } from '@/external/bot-skeleton';
 import { useOfflineDetection } from '@/hooks/useOfflineDetection';
@@ -22,9 +22,6 @@ import './layout.scss';
 const Layout = observer(() => {
     const { isDesktop } = useDevice();
     const { isOnline } = useOfflineDetection();
-    const location = useLocation();
-    const is_nexus_page = location.pathname === '/nexus' || location.pathname.startsWith('/nexus/') || location.pathname === '/astra' || location.pathname.startsWith('/astra/');
-    const is_kforce_page = location.pathname === '/k-force' || location.pathname.startsWith('/k-force/');
     const store = useStore();
     const is_quick_strategy_active = store?.quick_strategy?.is_open;
 
@@ -248,7 +245,7 @@ const Layout = observer(() => {
             {!isCallbackPage && <AppHeader isAuthenticating={isAuthenticating || !isInitialAuthCheckComplete} />}
             <div className='layout__body'>
                 {!isCallbackPage && <PlatformNav />}
-                <Body className={is_nexus_page || is_kforce_page ? 'main-body--nexus' : undefined}>
+                <Body>
                     <Outlet />
                 </Body>
             </div>
