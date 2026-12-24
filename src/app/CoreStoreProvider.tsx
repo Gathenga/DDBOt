@@ -49,7 +49,10 @@ const CoreStoreProvider: React.FC<{ children: React.ReactNode }> = observer(({ c
         [tmb_enabled_from_hook]
     );
 
-    const isLoggedOutCookie = Cookies.get('logged_state') === 'false' && !is_tmb_enabled;
+    // The legacy logged_state cookie belongs to the old OIDC / TMB sign-in.
+    // The new OAuth 2.0 (Options API) flow keeps its own session and must not
+    // be signed out by a leftover legacy cookie.
+    const isLoggedOutCookie = !is_options_api && Cookies.get('logged_state') === 'false' && !is_tmb_enabled;
 
     useEffect(() => {
         if (isLoggedOutCookie && client?.is_logged_in) {

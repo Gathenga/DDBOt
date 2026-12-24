@@ -202,13 +202,15 @@ const KForcePage = observer(() => {
         return from_strategy.length ? from_strategy : [...KFORCE_DIGIT_CONTRACT_TYPES];
     }, [live_strategy]);
 
-    // Follow the strategy: if K-FORCE has no valid selection yet, use the
-    // first supported contract type that the Bot Builder strategy purchases.
+    // Follow the strategy. K-FORCE can only execute a contract that the Bot
+    // Builder strategy purchases. When the saved selection is not in the
+    // strategy's purchase blocks, switch to the first supported one so the
+    // start button works without a manual change.
     useEffect(() => {
         const selected = normaliseContractType(settings.selected_contract_type);
-        if (selected && isSupportedDigitContract(selected)) return;
+        if (contract_options.length > 0 && selected && contract_options.includes(selected)) return;
         const first = contract_options[0];
-        if (first) setSettings(prev => ({ ...prev, selected_contract_type: first }));
+        if (first && first !== selected) setSettings(prev => ({ ...prev, selected_contract_type: first }));
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [contract_options]);
 

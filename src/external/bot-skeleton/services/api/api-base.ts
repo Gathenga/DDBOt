@@ -374,6 +374,12 @@ class APIBase {
         setIsAuthorized(false);
         setAccountList([]);
         setAuthData(null);
+        // A reconnect must not look like a sign-out. When the OAuth session is
+        // still valid, keep the signed-in account visible on the header and on
+        // every page while the new socket opens. A real sign-out clears the
+        // session before this teardown.
+        const session = getOAuthSession();
+        if (session) this.applyOAuthAccount(session);
         setConnectionStatus(CONNECTION_STATUS.CLOSED);
         this.toggleRunButton(false);
     }

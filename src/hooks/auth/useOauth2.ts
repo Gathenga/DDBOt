@@ -37,7 +37,8 @@ export const useOauth2 = ({
     const isSilentLoginExcluded =
         window.location.pathname.includes('callback') || window.location.pathname.includes('endpoint');
 
-    const loggedState = Cookies.get('logged_state');
+    // The logged_state cookie is only used by the legacy OIDC sign-in.
+    const loggedState = getOAuthConfig().is_legacy_app ? Cookies.get('logged_state') : undefined;
 
     useEffect(() => {
         window.addEventListener('unhandledrejection', event => {
