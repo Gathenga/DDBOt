@@ -106,6 +106,8 @@ const defaultDeps: TKforceEngineDeps = {
 };
 
 export const KFORCE_TICK_LOOKUP_TIMEOUT_MS = 1500;
+/** A tick subscription error is only logged when it lasts longer than this. */
+export const KFORCE_MARKET_DATA_GRACE_MS = 3000;
 export const KFORCE_SIGNAL_MAX_AGE_MS = 2000;
 export const KFORCE_MIN_DISPATCH_INTERVAL_MS = 250;
 export const KFORCE_PROPOSAL_TIMEOUT_MS = 6000;
@@ -228,6 +230,7 @@ export class KforceEngine {
     private last_tick_epoch = -Infinity;
     private last_dispatch_at = -Infinity;
     private market_data_error: string | null = null;
+    private market_data_error_timer: ReturnType<typeof setTimeout> | null = null;
     private known_contract_ids = new Set<number>();
     private purchase_seq = 0;
     private latency = {
@@ -412,6 +415,7 @@ export class KforceEngine {
     private finalizeStopped(): void {
         if (!this.active) return;
         this.active = false;
+        this.cancelMarketDataErrorTimer();
         this.processing = false;
         this.signal_queue = [];
         this.disarmProposal();
@@ -749,7 +753,7 @@ export class KforceEngine {
         this.tick_waiters = new Map();
         this.last_tick_epoch = -Infinity;
         this.last_dispatch_at = -Infinity;
-        this.market_data_error = null;
+        this.cancelMarketDataErrorTimer();
         this.known_contract_ids = new Set();
         this.purchase_seq = 0;
         this.latency = { signal_to_dispatch: [], dispatch_to_ack: [], tick_to_ack: [] };
@@ -773,7 +777,16 @@ export class KforceEngine {
                 if (!this.active) return;
                 this.market_data_error = message;
                 this.setState({ last_error: message });
-                this.event('error', `Market data error: ${message}`);
+                // The shared tick stream can fail once while the Bot Builder
+                // starts its own socket work. Log the error only if the
+                // stream does not recover within the grace time.
+                if (this.market_data_error_timer) return;
+                this.market_data_error_timer = setTimeout(() => {
+                    this.market_data_error_timer = null;
+                    if (this.active && this.market_data_error) {
+                        this.event('error', `Market data error: ${this.market_data_error}`);
+                    }
+                }, KFORCE_MARKET_DATA_GRACE_MS);
             },
         });
     }
@@ -817,10 +830,22 @@ export class KforceEngine {
 
     /** Clear the tick subscription error once live ticks arrive again. */
     private clearMarketDataError(): void {
+        if (this.market_data_error_timer) {
+            clearTimeout(this.market_data_error_timer);
+            this.market_data_error_timer = null;
+        }
         if (!this.market_data_error) return;
         const message = this.market_data_error;
         this.market_data_error = null;
         if (this.state.last_error === message) this.setState({ last_error: null });
+    }
+
+    private cancelMarketDataErrorTimer(): void {
+        if (this.market_data_error_timer) {
+            clearTimeout(this.market_data_error_timer);
+            this.market_data_error_timer = null;
+        }
+        this.market_data_error = null;
     }
 
     private waitForTick(epoch: number, timeout_ms: number): Promise<TKforceTick | null> {

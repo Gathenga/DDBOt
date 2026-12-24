@@ -643,17 +643,42 @@ describe('K-FORCE engine', () => {
             });
         });
 
-        it('clears a tick subscription error from the banner when live ticks arrive', async () => {
+        it('clears a short tick subscription error when live ticks arrive, without an error event', async () => {
             const h = create_harness({ settings: { shadow: true } });
             await h.start();
             h.tickError('The live tick subscription failed.');
             expect(h.snapshot().last_error).toBe('The live tick subscription failed.');
-            expect(h.snapshot().events[0].level).toBe('error');
+            // No error event while the stream is inside the grace time.
+            expect(h.snapshot().events.some(item => item.level === 'error')).toBe(false);
             h.step();
             h.tick(4451, 1234.54);
             expect(h.snapshot().last_error).toBeNull();
             expect(h.snapshot().stats.ticks_observed).toBe(1);
             expect(h.snapshot().last_tick?.digit).toBe(4);
+            expect(h.snapshot().events.some(item => item.level === 'error')).toBe(false);
+        });
+
+        it('logs a tick subscription error when the stream does not recover in time', async () => {
+            jest.useFakeTimers();
+            try {
+                const h = create_harness({ settings: { shadow: true } });
+                const started = h.start();
+                await jest.advanceTimersByTimeAsync(0);
+                await started;
+                h.tickError('The live tick subscription failed.');
+                expect(h.snapshot().events.some(item => item.level === 'error')).toBe(false);
+                await jest.advanceTimersByTimeAsync(3000);
+                const error_event = h.snapshot().events.find(item => item.level === 'error');
+                expect(error_event).toBeDefined();
+                expect(error_event?.message).toContain('Market data error: The live tick subscription failed.');
+                expect(h.snapshot().last_error).toBe('The live tick subscription failed.');
+                // A tick after the error clears the banner.
+                h.step();
+                h.tick(4452, 1234.56);
+                expect(h.snapshot().last_error).toBeNull();
+            } finally {
+                jest.useRealTimers();
+            }
         });
 
         it('blocks a duplicate signal for the same tick and contract', async () => {
