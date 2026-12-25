@@ -4,25 +4,27 @@ import { subscribeToLiveTicks, TLiveTick, TLiveTickStatus } from '@/utils/live-t
 import { normaliseContractUpdate, waitForContractUpdate } from '@/pages/analysis-centre/contract-monitor';
 import { nextRequestId } from '@/pages/trading-tools/trading-api';
 import {
+    buildContractCatalog,
     computeNextStakes,
     computePairMath,
-    currentPair,
-    effectiveStakes,
+    getPair,
     initialRecoveryState,
     loadDailyRecord,
+    maxCycles,
     parsePositive,
     parseWhole,
     round2,
     saveDailyRecord,
+    TContractOption,
+    TContractSide,
     TCycleResult,
     TDailyRecord,
-    TPairDefinition,
     TPairMath,
+    TPairRuntime,
     TProposalLite,
     TRecoveryState,
     TSettings,
     TOffer,
-    TPairSide,
 } from './hedger-model';
 
 export type THedgerApi = {
@@ -36,6 +38,7 @@ export type THedgerApi = {
 
 export const getHedgerApi = (): THedgerApi | null => (api_base.api as unknown as THedgerApi | null) ?? null;
 
+/** Read the real contract offers for one symbol from the Deriv API. */
 export const fetchSymbolOffers = async (symbol: string): Promise<TOffer[]> => {
     const api = getHedgerApi();
     if (!api || typeof api.send !== 'function' || !symbol) return [];
@@ -61,6 +64,12 @@ export const fetchSymbolOffers = async (symbol: string): Promise<TOffer[]> => {
     }
 };
 
+/** Build the selectable contract catalog from the live Deriv response. */
+export const fetchContractCatalog = async (symbol: string): Promise<TContractOption[]> => {
+    const offers = await fetchSymbolOffers(symbol);
+    return buildContractCatalog(offers);
+};
+
 export type TCardStatus = 'idle' | 'preparing' | 'buying' | 'open' | 'won' | 'lost' | 'sold' | 'error' | 'unfilled';
 
 export type THedgerCard = {
@@ -77,6 +86,8 @@ export type THedgerCard = {
     profit: number | null;
     contract_id: number | null;
     error: string | null;
+    executed_at: number | null;
+    settled_at: number | null;
 };
 
 export type THedgerLog = {
@@ -126,8 +137,11 @@ export type THedgerStats = {
     realized_pnl: number;
     session_pnl: number;
     daily_pnl: number;
+    current_cycle: number;
     cycles_completed: number;
     cycles_total: number;
+    cycles_remaining: number | null;
+    consecutive_losses: number;
 };
 
 export type THedgerPhase = 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'error';
@@ -137,7 +151,7 @@ export type THedgerSnapshot = {
     reason: string | null;
     status_text: string;
     symbol: string;
-    pair: TPairDefinition;
+    pair: TPairRuntime;
     cards: { a: THedgerCard; b: THedgerCard };
     pre_trade: TPairMath | null;
     preview_error: string | null;
@@ -150,6 +164,7 @@ export type THedgerSnapshot = {
     telemetry: THedgerTelemetry;
     current_spot: number | null;
     reference_tick_epoch: number | null;
+    next_cycle_at: number | null;
     active_contracts: number;
     account: { loginid: string; currency: string; is_virtual: boolean; balance: number };
     last_tick: TLiveTick | null;
@@ -188,23 +203,48 @@ const errorCode = (value: unknown): string => {
     return typeof nested.code === 'string' ? nested.code : '';
 };
 
-const emptyCard = (side: 'A' | 'B', pair: TPairDefinition, symbol: string): THedgerCard => {
-    const config = side === 'A' ? pair.a : pair.b;
-    return {
-        side,
-        label: config.label,
-        contract_type: config.contract_type,
-        symbol,
-        stake: 0,
-        entry_spot: null,
-        current_spot: null,
-        exit_spot: null,
-        status: 'idle',
-        payout: 0,
-        profit: null,
-        contract_id: null,
-        error: null,
-    };
+const emptyCard = (side: 'A' | 'B', config: TContractSide, symbol: string): THedgerCard => ({
+    side,
+    label: config.label,
+    contract_type: config.contract_type,
+    symbol,
+    stake: 0,
+    entry_spot: null,
+    current_spot: null,
+    exit_spot: null,
+    status: 'idle',
+    payout: 0,
+    profit: null,
+    contract_id: null,
+    error: null,
+    executed_at: null,
+    settled_at: null,
+});
+
+const emptyStats = (cycles_total: number, daily_pnl: number): THedgerStats => ({
+    paired_trades: 0,
+    winning_pairs: 0,
+    losing_pairs: 0,
+    winning_contracts: 0,
+    losing_contracts: 0,
+    realized_pnl: 0,
+    session_pnl: 0,
+    daily_pnl,
+    current_cycle: 0,
+    cycles_completed: 0,
+    cycles_total,
+    cycles_remaining: cycles_total > 0 ? cycles_total : null,
+    consecutive_losses: 0,
+});
+
+const settlementTime = (raw: Record<string, unknown>): number => {
+    const value = raw.sell_time ?? raw.date_expiry ?? raw.purchase_time;
+    const number = Number(value);
+    if (Number.isFinite(number) && number > 0) {
+        // Deriv timestamps are in seconds.
+        return number > 10_000_000_000 ? number : number * 1000;
+    }
+    return Date.now();
 };
 
 /**
@@ -218,6 +258,12 @@ const emptyCard = (side: 'A' | 'B', pair: TPairDefinition, symbol: string): THed
  *   START -> subscribe -> first tick (reference, skipped)
  *   -> next tick: request both quotes in parallel -> buy both back to back
  *   -> monitor each contract by its own contract_id -> settle -> next cycle.
+ *
+ * Execution modes:
+ *   once       -> one paired cycle, then stop.
+ *   limited    -> run `cycles` paired cycles, then stop.
+ *   continuous -> repeat until STOP or a safety limit is reached.
+ * Cycles never overlap. A configurable delay is applied before the next cycle.
  */
 export class HedgerEngine {
     private api: THedgerApi | null;
@@ -244,15 +290,23 @@ export class HedgerEngine {
     };
     private start_perf: number | null = null;
     private settings: TSettings;
-    private pair: TPairDefinition;
+    private catalog: TContractOption[];
+    private pair: TPairRuntime;
+    private next_cycle_at: number | null = null;
 
-    constructor(settings: TSettings, account: THedgerAccount, callbacks: THedgerCallbacks) {
+    constructor(
+        settings: TSettings,
+        account: THedgerAccount,
+        callbacks: THedgerCallbacks,
+        catalog: TContractOption[] = []
+    ) {
         this.settings = { ...settings };
-        this.pair = currentPair(settings);
+        this.catalog = catalog;
+        this.pair = getPair(settings, catalog);
         this.callbacks = callbacks;
         this.api = getHedgerApi();
         this.daily = loadDailyRecord(account.loginid);
-        const { stake_a, stake_b } = effectiveStakes(settings);
+        const cycles_total = maxCycles(settings);
         this.snapshot = {
             phase: 'idle',
             reason: null,
@@ -260,29 +314,18 @@ export class HedgerEngine {
             symbol: settings.symbol,
             pair: this.pair,
             cards: {
-                a: emptyCard('A', this.pair, settings.symbol),
-                b: emptyCard('B', this.pair, settings.symbol),
+                a: emptyCard('A', this.pair.a, settings.symbol),
+                b: emptyCard('B', this.pair.b, settings.symbol),
             },
             pre_trade: null,
             preview_error: null,
             preview_loading: false,
             next_stakes: {
-                a: Number.isFinite(stake_a) ? stake_a : 0,
-                b: Number.isFinite(stake_b) ? stake_b : 0,
+                a: this.pair.a.stake,
+                b: this.pair.b.stake,
             },
             recovery_status: 'Fixed stake',
-            stats: {
-                paired_trades: 0,
-                winning_pairs: 0,
-                losing_pairs: 0,
-                winning_contracts: 0,
-                losing_contracts: 0,
-                realized_pnl: 0,
-                session_pnl: 0,
-                daily_pnl: this.daily.realized_pnl,
-                cycles_completed: 0,
-                cycles_total: Math.max(0, Math.trunc(parseWhole(settings.cycles) || 0)),
-            },
+            stats: emptyStats(cycles_total, this.daily.realized_pnl),
             history: [],
             log: [],
             telemetry: {
@@ -299,6 +342,7 @@ export class HedgerEngine {
             },
             current_spot: null,
             reference_tick_epoch: null,
+            next_cycle_at: null,
             active_contracts: 0,
             account: {
                 loginid: account.loginid,
@@ -328,6 +372,7 @@ export class HedgerEngine {
                 active_subscriptions: (this.unsubscribe_ticks ? 1 : 0) + this.open_contract_ids.size,
             },
             active_contracts: this.open_contract_ids.size,
+            next_cycle_at: this.next_cycle_at,
         };
         this.callbacks.onUpdate(this.snapshot);
     }
@@ -339,11 +384,12 @@ export class HedgerEngine {
     }
 
     private setCard(side: 'A' | 'B', patch: Partial<THedgerCard>): void {
+        const key = side === 'A' ? 'a' : 'b';
         this.snapshot = {
             ...this.snapshot,
             cards: {
                 ...this.snapshot.cards,
-                [side.toLowerCase()]: { ...this.snapshot.cards[side.toLowerCase() as 'a' | 'b'], ...patch },
+                [key]: { ...this.snapshot.cards[key], ...patch },
             },
         };
     }
@@ -351,6 +397,28 @@ export class HedgerEngine {
     private setStatus(phase: THedgerPhase, status_text: string, reason: string | null = null): void {
         this.snapshot = { ...this.snapshot, phase, status_text, reason };
         this.emit();
+    }
+
+    private applyStakes(stake_a: number, stake_b: number): void {
+        const base_a = this.pair.a.stake;
+        const base_b = this.pair.b.stake;
+        this.pair = {
+            ...this.pair,
+            a: { ...this.pair.a, stake: stake_a },
+            b: { ...this.pair.b, stake: stake_b },
+        };
+        this.snapshot = {
+            ...this.snapshot,
+            pair: this.pair,
+            next_stakes: { a: stake_a, b: stake_b },
+            cards: {
+                a: { ...this.snapshot.cards.a, stake: stake_a, label: this.pair.a.label, contract_type: this.pair.a.contract_type },
+                b: { ...this.snapshot.cards.b, stake: stake_b, label: this.pair.b.label, contract_type: this.pair.b.contract_type },
+            },
+        };
+        // Keep the base stakes in the sides for recovery math through the engine settings.
+        void base_a;
+        void base_b;
     }
 
     isRunning(): boolean {
@@ -370,10 +438,12 @@ export class HedgerEngine {
             this.emit();
             return null;
         }
-        const pair = currentPair(this.settings);
-        this.pair = pair;
-        const { stake_a, stake_b } = effectiveStakes(this.settings);
-        if (!Number.isFinite(stake_a) || !Number.isFinite(stake_b)) {
+        this.pair = getPair(this.settings, this.catalog);
+        const side_a = { ...this.pair.a, stake: this.snapshot.next_stakes.a || this.pair.a.stake };
+        const side_b = { ...this.pair.b, stake: this.snapshot.next_stakes.b || this.pair.b.stake };
+        const stake_a = side_a.stake;
+        const stake_b = side_b.stake;
+        if (!Number.isFinite(stake_a) || !Number.isFinite(stake_b) || stake_a <= 0 || stake_b <= 0) {
             this.snapshot = { ...this.snapshot, preview_error: 'Enter a valid stake for both contracts.', preview_loading: false };
             this.emit();
             return null;
@@ -382,11 +452,11 @@ export class HedgerEngine {
         this.emit();
         try {
             const [left, right] = await Promise.all([
-                this.requestSideProposal(api, 'A', stake_a, pair),
-                this.requestSideProposal(api, 'B', stake_b, pair),
+                this.requestSideProposal(api, side_a),
+                this.requestSideProposal(api, side_b),
             ]);
             if (!left.ok || !right.ok) {
-                const message = !left.ok ? left.error : !right.ok ? right.error : 'Deriv did not return both quotes.';
+                const message = !left.ok ? `${side_a.label}: ${left.error}` : `${side_b.label}: ${(right as { error: string }).error}`;
                 this.snapshot = { ...this.snapshot, preview_error: message, preview_loading: false, pre_trade: null };
                 this.emit();
                 return null;
@@ -406,41 +476,38 @@ export class HedgerEngine {
         }
     }
 
-    private proposalRequest(
-        side_key: 'A' | 'B',
-        side: TPairSide,
-        stake: number,
-        pair: TPairDefinition
-    ): Record<string, unknown> {
+    private proposalRequest(side: TContractSide): Record<string, unknown> {
         const request: Record<string, unknown> = {
             proposal: 1,
-            amount: round2(stake),
+            amount: round2(side.stake),
             basis: 'stake',
             contract_type: side.contract_type,
             currency: this.account.currency,
-            duration: Math.trunc(parsePositive(this.settings.duration)),
-            duration_unit: this.settings.duration_unit,
+            duration: Math.trunc(side.duration),
+            duration_unit: side.duration_unit,
             symbol: this.settings.symbol,
             req_id: nextRequestId(),
         };
-        if (pair.id === 'higher_lower' || pair.id === 'touch_notouch') {
-            request.barrier = (side_key === 'A' ? this.settings.barrier_a : this.settings.barrier_b).trim();
-        }
-        if (side.needs_prediction) {
-            request.barrier = String(Math.trunc(Number(this.settings.prediction)));
+        if (side.param_kind === 'digit') {
+            request.barrier = String(Math.trunc(Number(side.prediction)));
+        } else if (side.param_kind === 'barrier') {
+            if (side.second_barrier) {
+                const parts = side.barrier.split(',').map(part => part.trim());
+                request.barrier = parts[0];
+                if (parts[1]) request.barrier2 = parts[1];
+            } else {
+                request.barrier = side.barrier;
+            }
         }
         return request;
     }
 
     private async requestSideProposal(
         api: THedgerApi,
-        side_key: 'A' | 'B',
-        stake: number,
-        pair: TPairDefinition
+        side: TContractSide
     ): Promise<{ ok: true; proposal: TProposalLite & { id: string } } | { ok: false; error: string; code: string }> {
-        const side = side_key === 'A' ? pair.a : pair.b;
         try {
-            const response = (await api.send(this.proposalRequest(side_key, side, stake, pair))) as {
+            const response = (await api.send(this.proposalRequest(side))) as {
                 proposal?: Record<string, unknown>;
                 error?: unknown;
             };
@@ -521,9 +588,11 @@ export class HedgerEngine {
         this.waiting_for_entry = false;
         this.reference_epoch = null;
         this.last_tick_epoch = null;
+        this.next_cycle_at = null;
         this.recovery = initialRecoveryState();
-        this.pair = currentPair(this.settings);
+        this.pair = getPair(this.settings, this.catalog);
         this.daily = loadDailyRecord(this.account.loginid);
+        const cycles_total = maxCycles(this.settings);
         this.snapshot = {
             ...this.snapshot,
             phase: 'running',
@@ -532,25 +601,16 @@ export class HedgerEngine {
             symbol: this.settings.symbol,
             pair: this.pair,
             cards: {
-                a: emptyCard('A', this.pair, this.settings.symbol),
-                b: emptyCard('B', this.pair, this.settings.symbol),
+                a: emptyCard('A', this.pair.a, this.settings.symbol),
+                b: emptyCard('B', this.pair.b, this.settings.symbol),
             },
             pre_trade: null,
             preview_error: null,
             history: [],
             reference_tick_epoch: null,
-            stats: {
-                paired_trades: 0,
-                winning_pairs: 0,
-                losing_pairs: 0,
-                winning_contracts: 0,
-                losing_contracts: 0,
-                realized_pnl: 0,
-                session_pnl: 0,
-                daily_pnl: this.daily.realized_pnl,
-                cycles_completed: 0,
-                cycles_total: Math.max(0, Math.trunc(parseWhole(this.settings.cycles) || 0)),
-            },
+            next_stakes: { a: this.pair.a.stake, b: this.pair.b.stake },
+            recovery_status: 'Fixed stake',
+            stats: emptyStats(cycles_total, this.daily.realized_pnl),
             telemetry: {
                 ...this.snapshot.telemetry,
                 tick_latency_ms: null,
@@ -563,7 +623,7 @@ export class HedgerEngine {
             },
         };
         this.start_perf = perfNow();
-        this.log('info', `Starting paired session on ${this.settings.symbol} (${this.pair.a.label} + ${this.pair.b.label}).`);
+        this.log('info', `Starting paired session on ${this.settings.symbol} (${this.pair.label}).`);
         this.subscribeTicks();
         this.callbacks.onSound?.('start');
         this.emit();
@@ -638,6 +698,13 @@ export class HedgerEngine {
             this.emit();
             return;
         }
+        if (this.next_cycle_at !== null) {
+            if (Date.now() < this.next_cycle_at) {
+                this.emit();
+                return;
+            }
+            this.next_cycle_at = null;
+        }
         this.waiting_for_entry = false;
         void this.runCycle(tick);
     }
@@ -651,7 +718,13 @@ export class HedgerEngine {
         const balance = this.account.getBalance();
 
         if (stats.cycles_total > 0 && stats.cycles_completed >= stats.cycles_total) {
-            return `All ${stats.cycles_total} cycles are complete.`;
+            return stats.cycles_total === 1
+                ? 'Run once is complete. The bot stopped after one cycle.'
+                : `All ${stats.cycles_total} cycles are complete. The bot stopped.`;
+        }
+        const max_consecutive = parseWhole(this.settings.max_consecutive_losses);
+        if (Number.isFinite(max_consecutive) && max_consecutive >= 1 && stats.consecutive_losses >= max_consecutive) {
+            return `Maximum consecutive losing cycles reached (${max_consecutive}).`;
         }
         if (Number.isFinite(tp) && tp > 0 && stats.session_pnl >= tp) {
             return `Take profit reached (${round2(stats.session_pnl)} ${this.account.currency}).`;
@@ -675,6 +748,7 @@ export class HedgerEngine {
     private finish(phase: THedgerPhase, status_text: string, reason: string | null = null, sound: 'stop' | 'error' = 'stop'): void {
         this.unsubscribeFromTicks();
         this.waiting_for_entry = false;
+        this.next_cycle_at = null;
         this.busy = false;
         this.paused = false;
         this.setStatus(phase, status_text, reason);
@@ -698,17 +772,58 @@ export class HedgerEngine {
         }
 
         const pair = this.pair;
-        const { stake_a, stake_b } = effectiveStakes(this.settings);
+        const side_a: TContractSide = { ...pair.a, stake: this.snapshot.next_stakes.a || pair.a.stake };
+        const side_b: TContractSide = { ...pair.b, stake: this.snapshot.next_stakes.b || pair.b.stake };
+        const stake_a = side_a.stake;
+        const stake_b = side_b.stake;
         const cycle_number = this.snapshot.stats.cycles_completed + 1;
+        const cycles_remaining =
+            this.snapshot.stats.cycles_total > 0
+                ? Math.max(0, this.snapshot.stats.cycles_total - this.snapshot.stats.cycles_completed)
+                : null;
+        this.snapshot = {
+            ...this.snapshot,
+            stats: {
+                ...this.snapshot.stats,
+                current_cycle: cycle_number,
+                cycles_remaining,
+            },
+        };
         this.setStatus('running', `Cycle ${cycle_number}: requesting both quotes`);
-        this.setCard('A', { label: pair.a.label, contract_type: pair.a.contract_type, stake: stake_a, status: 'preparing', error: null, profit: null, exit_spot: null, entry_spot: null, contract_id: null, payout: 0 });
-        this.setCard('B', { label: pair.b.label, contract_type: pair.b.contract_type, stake: stake_b, status: 'preparing', error: null, profit: null, exit_spot: null, entry_spot: null, contract_id: null, payout: 0 });
+        this.setCard('A', {
+            label: pair.a.label,
+            contract_type: pair.a.contract_type,
+            stake: stake_a,
+            status: 'preparing',
+            error: null,
+            profit: null,
+            exit_spot: null,
+            entry_spot: null,
+            contract_id: null,
+            payout: 0,
+            executed_at: null,
+            settled_at: null,
+        });
+        this.setCard('B', {
+            label: pair.b.label,
+            contract_type: pair.b.contract_type,
+            stake: stake_b,
+            status: 'preparing',
+            error: null,
+            profit: null,
+            exit_spot: null,
+            entry_spot: null,
+            contract_id: null,
+            payout: 0,
+            executed_at: null,
+            settled_at: null,
+        });
         this.emit();
 
         const quote_started = perfNow();
         const [left, right] = await Promise.all([
-            this.requestSideProposal(api, 'A', stake_a, pair),
-            this.requestSideProposal(api, 'B', stake_b, pair),
+            this.requestSideProposal(api, side_a),
+            this.requestSideProposal(api, side_b),
         ]);
         const proposal_ms = Math.round(perfNow() - quote_started);
 
@@ -728,7 +843,7 @@ export class HedgerEngine {
                 this.finish('error', 'Bot stopped', message, 'error');
                 return;
             }
-            this.setStatus('running', `Quote failed. Waiting for the next tick to retry.`);
+            this.setStatus('running', 'Quote failed. Waiting for the next tick to retry.');
             this.emit();
             return;
         }
@@ -786,6 +901,7 @@ export class HedgerEngine {
         };
         this.emit();
 
+        const bought_at = Date.now();
         if (bought_a) {
             this.open_contract_ids.add(bought_a.contract_id);
             this.setCard('A', {
@@ -795,6 +911,7 @@ export class HedgerEngine {
                 payout: bought_a.payout || proposal_a.payout,
                 entry_spot: proposal_a.spot ?? this.snapshot.current_spot,
                 error: null,
+                executed_at: bought_at,
             });
             this.log('success', `${pair.a.label} bought: contract ${bought_a.contract_id}, stake ${bought_a.buy_price}.`);
         } else {
@@ -810,6 +927,7 @@ export class HedgerEngine {
                 payout: bought_b.payout || proposal_b.payout,
                 entry_spot: proposal_b.spot ?? this.snapshot.current_spot,
                 error: null,
+                executed_at: bought_at,
             });
             this.log('success', `${pair.b.label} bought: contract ${bought_b.contract_id}, stake ${bought_b.buy_price}.`);
         } else {
@@ -822,7 +940,7 @@ export class HedgerEngine {
         // Partial execution policy: one side filled, the other did not.
         if (bought_a && !bought_b && this.settings.unmatched_policy === 'retry' && !this.stop_requested && !this.halted) {
             this.log('warn', `${pair.b.label} was not filled. Retrying the opposite side once with a new quote.`);
-            const retry_quote = await this.requestSideProposal(api, 'B', stake_b, pair);
+            const retry_quote = await this.requestSideProposal(api, side_b);
             if (retry_quote.ok) {
                 const retry_buy = await this.buySide(api, retry_quote.proposal);
                 if (retry_buy.ok) {
@@ -835,6 +953,7 @@ export class HedgerEngine {
                         payout: retry_buy.payout || retry_quote.proposal.payout,
                         entry_spot: retry_quote.proposal.spot ?? this.snapshot.current_spot,
                         error: null,
+                        executed_at: Date.now(),
                     });
                     this.log('warn', `${pair.b.label} retry filled as contract ${retry_buy.contract_id}. Entry time and spot can differ from ${pair.a.label}.`);
                     this.emit();
@@ -843,7 +962,7 @@ export class HedgerEngine {
         }
         if (bought_b && !bought_a && this.settings.unmatched_policy === 'retry' && !this.stop_requested && !this.halted) {
             this.log('warn', `${pair.a.label} was not filled. Retrying the opposite side once with a new quote.`);
-            const retry_quote = await this.requestSideProposal(api, 'A', stake_a, pair);
+            const retry_quote = await this.requestSideProposal(api, side_a);
             if (retry_quote.ok) {
                 const retry_buy = await this.buySide(api, retry_quote.proposal);
                 if (retry_buy.ok) {
@@ -856,6 +975,7 @@ export class HedgerEngine {
                         payout: retry_buy.payout || retry_quote.proposal.payout,
                         entry_spot: retry_quote.proposal.spot ?? this.snapshot.current_spot,
                         error: null,
+                        executed_at: Date.now(),
                     });
                     this.log('warn', `${pair.a.label} retry filled as contract ${retry_buy.contract_id}. Entry time and spot can differ from ${pair.b.label}.`);
                     this.emit();
@@ -885,7 +1005,8 @@ export class HedgerEngine {
             expected_payout: number
         ): Promise<{ settlement_pnl: number; update_status: string }> => {
             if (!bought) return { settlement_pnl: 0, update_status: 'unfilled' };
-            this.setStatus('running', `Monitoring contract ${bought.contract_id} (${side === 'A' ? pair.a.label : pair.b.label})`);
+            const label = side === 'A' ? pair.a.label : pair.b.label;
+            this.setStatus('running', `Monitoring contract ${bought.contract_id} (${label})`);
             const result = await waitForContractUpdate(bought.contract_id, 30 * 60 * 1000);
             this.open_contract_ids.delete(bought.contract_id);
             if (!result.ok) {
@@ -893,9 +1014,7 @@ export class HedgerEngine {
                 this.setCard(side, { status: 'error', error: result.error });
                 this.log('error', `Contract ${bought.contract_id} status failed: ${result.error}`);
                 this.emit();
-                // Report the worse case (stake lost) only as an estimate? No:
-                // the result is unverified, so keep P/L at 0 for the total and
-                // stop the bot. The contract remains in Deriv's open list.
+                // The result is unverified. Keep P/L at 0 for the total and stop the bot.
                 this.halted = true;
                 this.snapshot = {
                     ...this.snapshot,
@@ -907,6 +1026,7 @@ export class HedgerEngine {
             const won = settled.status === 'won' || (settled.profit !== null && settled.profit > 0);
             const profit =
                 settled.profit !== null ? settled.profit : won ? expected_payout - bought.buy_price : -bought.buy_price;
+            const settled_at = settlementTime(settled.raw);
             this.setCard(side, {
                 status: won ? 'won' : settled.status === 'sold' ? 'sold' : 'lost',
                 profit: round2(profit),
@@ -914,6 +1034,7 @@ export class HedgerEngine {
                 entry_spot: settled.entry_tick ?? this.snapshot.cards[side.toLowerCase() as 'a' | 'b'].entry_spot,
                 payout: settled.payout ?? expected_payout,
                 contract_id: bought.contract_id,
+                settled_at,
             });
             this.log('info', `Contract ${bought.contract_id} settled: ${settled.status}, profit ${round2(profit)}.`);
             this.emit();
@@ -938,6 +1059,8 @@ export class HedgerEngine {
         stats.cycles_completed += 1;
         stats.session_pnl = round2(stats.session_pnl + pnl);
         stats.realized_pnl = round2(stats.realized_pnl + pnl);
+        stats.consecutive_losses = pnl < 0 ? stats.consecutive_losses + 1 : 0;
+        stats.cycles_remaining = stats.cycles_total > 0 ? Math.max(0, stats.cycles_total - stats.cycles_completed) : null;
         if (both_bought) {
             stats.paired_trades += 1;
             if (pnl > 0) stats.winning_pairs += 1;
@@ -963,6 +1086,7 @@ export class HedgerEngine {
         const cycle_result: TCycleResult = { pnl, session_pnl: stats.session_pnl, a_won, b_won };
         const recovery = computeNextStakes(this.settings, cycle_result, this.recovery);
         this.recovery = { steps: recovery.steps, streak_a: recovery.streak_a, streak_b: recovery.streak_b };
+        this.applyStakes(recovery.stake_a, recovery.stake_b);
 
         const row: THedgerHistoryRow = {
             id: makeId('row'),
@@ -986,7 +1110,6 @@ export class HedgerEngine {
             ...this.snapshot,
             stats: { ...stats, daily_pnl: this.daily.realized_pnl },
             history: [row, ...this.snapshot.history].slice(0, 100),
-            next_stakes: { a: recovery.stake_a, b: recovery.stake_b },
             recovery_status: recovery.note,
         };
         this.log(
@@ -1023,9 +1146,16 @@ export class HedgerEngine {
         }
         this.busy = false;
         this.waiting_for_entry = true;
+        const delay = parseWhole(this.settings.cycle_delay_ms) || 0;
+        this.next_cycle_at = delay > 0 ? Date.now() + delay : null;
+        const next_cycle = stats.cycles_completed + 1;
+        const schedule_text =
+            delay > 0
+                ? `Next cycle in ${(delay / 1000).toFixed(delay % 1000 === 0 ? 0 : 1)} s`
+                : 'Waiting for the next tick';
         this.setStatus(
             'running',
-            `Waiting for the next tick (cycle ${stats.cycles_completed + 1} of ${stats.cycles_total || 'unlimited'})`
+            `${schedule_text} for cycle ${next_cycle}${stats.cycles_total > 0 ? ` of ${stats.cycles_total}` : ''}`
         );
         this.emit();
     }
@@ -1033,6 +1163,7 @@ export class HedgerEngine {
     stop(): void {
         this.stop_requested = true;
         this.halted = true;
+        this.next_cycle_at = null;
         if (this.unsubscribe_ticks && !this.busy && !this.hasOpenContracts()) {
             this.finish('stopped', 'Stopped', 'Stopped by user.');
             return;
@@ -1049,6 +1180,7 @@ export class HedgerEngine {
         this.halted = true;
         this.stop_requested = true;
         this.waiting_for_entry = false;
+        this.next_cycle_at = null;
         if (this.unsubscribe_ticks) {
             this.unsubscribeFromTicks();
         }
@@ -1061,6 +1193,7 @@ export class HedgerEngine {
         if (this.snapshot.phase !== 'running') return;
         this.paused = true;
         this.waiting_for_entry = false;
+        this.next_cycle_at = null;
         this.setStatus('paused', this.hasOpenContracts() ? 'Paused - open contracts stay monitored' : 'Paused');
         this.log('info', 'Bot paused. No new cycle will start. Open contracts stay monitored.');
     }
@@ -1068,6 +1201,7 @@ export class HedgerEngine {
     resume(): void {
         if (this.snapshot.phase !== 'paused') return;
         this.paused = false;
+        this.next_cycle_at = null;
         this.setStatus('running', 'Resumed - waiting for the next tick');
         this.log('info', 'Bot resumed. The next tick will be evaluated.');
         // A queued tick must not trigger a purchase; wait for a fresh tick.

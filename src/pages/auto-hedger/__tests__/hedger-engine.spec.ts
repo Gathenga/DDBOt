@@ -1,5 +1,8 @@
 const mock_send = jest.fn();
 const mock_tick_handlers: { current: null | { onTick: (tick: Record<string, unknown>) => void } } = { current: null };
+const mock_fail_buy = new Set<string>();
+const mock_outcome: Record<number, 'won' | 'lost'> = { 111: 'won', 222: 'lost', 333: 'won', 444: 'lost', 555: 'lost' };
+let mock_proposal_seq = 0;
 
 jest.mock('@/external/bot-skeleton', () => ({
     api_base: {
@@ -12,7 +15,7 @@ jest.mock('@/external/bot-skeleton', () => ({
 }));
 
 jest.mock('@/utils/live-ticks', () => ({
-    subscribeToLiveTicks: jest.fn((symbols: string[], handlers: Record<string, unknown>) => {
+    subscribeToLiveTicks: jest.fn((_symbols: string[], handlers: Record<string, unknown>) => {
         mock_tick_handlers.current = handlers as { onTick: (tick: Record<string, unknown>) => void };
         return jest.fn();
     }),
@@ -25,13 +28,13 @@ jest.mock('@/pages/analysis-centre/contract-monitor', () => ({
             settled: {
                 contract_id,
                 is_sold: true,
-                status: contract_id === 111 ? 'won' : 'lost',
-                profit: contract_id === 111 ? 0.9 : -1,
-                payout: contract_id === 111 ? 1.9 : 0,
+                status: mock_outcome[contract_id] ?? 'lost',
+                profit: mock_outcome[contract_id] === 'won' ? 0.9 : -1,
+                payout: mock_outcome[contract_id] === 'won' ? 1.9 : 0,
                 buy_price: 1,
                 entry_tick: 100.1,
                 exit_tick: 100.2,
-                raw: {},
+                raw: { sell_time: 1_700_000_000 },
             },
         })
     ),
@@ -43,77 +46,121 @@ jest.mock('@/pages/trading-tools/trading-api', () => ({
 }));
 
 import { HedgerEngine, THedgerSnapshot } from '../hedger-engine';
-import { DEFAULT_SETTINGS } from '../hedger-model';
+import { buildContractCatalog, DEFAULT_SETTINGS, TSettings } from '../hedger-model';
 
 const flush = async (rounds = 8) => {
     for (let i = 0; i < rounds; i += 1) await new Promise(resolve => setTimeout(resolve, 0));
 };
 
-const make_settings = {
+const make_settings = (overrides: Partial<TSettings> = {}): TSettings => ({
     ...DEFAULT_SETTINGS,
     symbol: 'R_100',
-    pair_id: 'rise_fall' as const,
+    contract_a: 'CALL',
+    contract_b: 'PUT',
     stake_a: '1',
     stake_b: '1',
     equal_stake: true,
     duration: '5',
-    duration_unit: 't' as const,
+    duration_unit: 't',
     cycles: '1',
+    execution_mode: 'once',
     take_profit: '5',
-    stop_loss: '5',
-    max_exposure: '10',
-    max_daily_loss: '10',
-    recovery_mode: 'fixed' as const,
+    stop_loss: '20',
+    max_exposure: '20',
+    max_daily_loss: '20',
+    max_consecutive_losses: '3',
+    recovery_mode: 'fixed',
+    ...overrides,
+});
+
+const account = { loginid: 'VRTC1', currency: 'USD', is_virtual: true, getBalance: () => 1000 };
+
+const tick = (epoch: number, price = 100) => ({
+    symbol: 'R_100',
+    price,
+    epoch,
+    time: epoch,
+    received_at: Date.now(),
+    received_perf: performance.now(),
+});
+
+const type_from_proposal_id = (proposal_id: string): string => proposal_id.replace(/^p-/, '').replace(/-\d+$/, '');
+
+const buy_id_for = (proposal_id: string): number => {
+    const type = type_from_proposal_id(proposal_id);
+    if (type === 'CALL') return 111;
+    if (type === 'PUT') return 222;
+    if (type === 'DIGITOVER') return 333;
+    if (type === 'DIGITUNDER') return 444;
+    return 555;
 };
+
+const buy_types = () => buys().map(request => type_from_proposal_id(String(request.buy))).sort();
+
+const proposals = () =>
+    mock_send.mock.calls.map(call => call[0] as Record<string, unknown>).filter(request => request.proposal);
+const buys = () => mock_send.mock.calls.map(call => call[0] as Record<string, unknown>).filter(request => request.buy);
 
 describe('Auto Hedger engine tick flow and paired purchase', () => {
     beforeEach(() => {
         mock_send.mockReset();
         mock_tick_handlers.current = null;
+        mock_fail_buy.clear();
+        mock_proposal_seq = 0;
+        mock_outcome[111] = 'won';
+        mock_outcome[222] = 'lost';
         window.localStorage.clear();
         mock_send.mockImplementation(async (request: Record<string, unknown>) => {
             if (request.proposal) {
+                const type = String(request.contract_type);
                 return {
                     proposal: {
-                        id: request.contract_type === 'CALL' ? 'p-call' : 'p-put',
-                        ask_price: 1,
-                        payout: request.contract_type === 'CALL' ? 1.9 : 1.9,
+                        id: `p-${type}-${++mock_proposal_seq}`,
+                        ask_price: Number(request.amount),
+                        payout: Number(request.amount) * 1.9,
                         spot: 100,
-                        contract_type: request.contract_type,
+                        contract_type: type,
                     },
                 };
             }
             if (request.buy) {
-                return { buy: { contract_id: request.buy === 'p-call' ? 111 : 222, buy_price: 1, payout: 1.9 } };
+                const id = String(request.buy);
+                if (mock_fail_buy.has(type_from_proposal_id(id))) return { error: { code: 'BuyFailed', message: 'Buy failed' } };
+                const contract_id = buy_id_for(id);
+                return { buy: { contract_id, buy_price: 1, payout: 1.9 } };
             }
             return {};
         });
     });
 
-    it('skips the first reference tick, then buys both contracts on the next tick and settles the pair', async () => {
+    afterEach(() => {
+        jest.restoreAllMocks();
+    });
+
+    it('skips the first reference tick, then buys both contracts on the next tick and settles a run-once cycle', async () => {
         const snapshots: THedgerSnapshot[] = [];
-        const engine = new HedgerEngine(make_settings, { loginid: 'VRTC1', currency: 'USD', is_virtual: true, getBalance: () => 1000 }, { onUpdate: s => snapshots.push(s) });
+        const engine = new HedgerEngine(make_settings(), account, { onUpdate: s => snapshots.push(s) });
 
         await engine.start();
         expect(mock_tick_handlers.current).not.toBeNull();
         const on_tick = mock_tick_handlers.current!.onTick;
 
         // First tick: reference only. No quote, no purchase.
-        on_tick({ symbol: 'R_100', price: 100, epoch: 1000, time: 1000, received_at: Date.now(), received_perf: performance.now() });
+        on_tick(tick(1000));
         await flush();
         expect(mock_send).not.toHaveBeenCalled();
         expect(engine.isRunning()).toBe(true);
 
         // Second tick: both quotes, then both purchases in the same tick turn.
-        on_tick({ symbol: 'R_100', price: 100.1, epoch: 1001, time: 1001, received_at: Date.now(), received_perf: performance.now() });
+        on_tick(tick(1001, 100.1));
         await flush(20);
 
         const requests = mock_send.mock.calls.map(call => call[0] as Record<string, unknown>);
         const kinds = requests.map(request => (request.proposal ? 'proposal' : request.buy ? 'buy' : 'other'));
         expect(kinds).toEqual(['proposal', 'proposal', 'buy', 'buy']);
-        expect(kinds.indexOf('buy')).toBeGreaterThan(-1);
         const buy_requests = requests.filter(request => request.buy);
-        expect(buy_requests.map(request => request.buy).sort()).toEqual(['p-call', 'p-put']);
+        expect(buy_requests.map(request => request.buy).sort()).toHaveLength(2);
+        expect(buy_types()).toEqual(['CALL', 'PUT']);
 
         const last = snapshots[snapshots.length - 1];
         expect(last.stats.paired_trades).toBe(1);
@@ -122,25 +169,221 @@ describe('Auto Hedger engine tick flow and paired purchase', () => {
         expect(last.stats.winning_contracts).toBe(1);
         expect(last.stats.losing_contracts).toBe(1);
         expect(last.stats.session_pnl).toBe(-0.1);
+        expect(last.stats.cycles_completed).toBe(1);
+        expect(last.stats.cycles_total).toBe(1);
+        expect(last.stats.cycles_remaining).toBe(0);
         expect(last.history[0].pnl).toBe(-0.1);
         expect(last.cards.a.profit).toBe(0.9);
         expect(last.cards.b.profit).toBe(-1);
+        expect(last.cards.a.executed_at).toBeGreaterThan(0);
+        expect(last.cards.a.settled_at).toBe(1700000000000);
         expect(last.phase).toBe('stopped');
-        expect(last.reason).toMatch(/All 1 cycles/);
+        expect(last.reason).toMatch(/complete/);
     });
 
     it('never buys twice when the same tick epoch is repeated', async () => {
-        const engine = new HedgerEngine(make_settings, { loginid: 'VRTC1', currency: 'USD', is_virtual: true, getBalance: () => 1000 }, { onUpdate: () => undefined });
+        const engine = new HedgerEngine(make_settings(), account, { onUpdate: () => undefined });
         await engine.start();
         const on_tick = mock_tick_handlers.current!.onTick;
-        on_tick({ symbol: 'R_100', price: 100, epoch: 2000, time: 2000, received_at: Date.now(), received_perf: performance.now() });
-        on_tick({ symbol: 'R_100', price: 100, epoch: 2000, time: 2000, received_at: Date.now(), received_perf: performance.now() });
+        on_tick(tick(2000));
+        on_tick(tick(2000));
         await flush();
         expect(mock_send).not.toHaveBeenCalled();
-        on_tick({ symbol: 'R_100', price: 100.2, epoch: 2001, time: 2001, received_at: Date.now(), received_perf: performance.now() });
-        on_tick({ symbol: 'R_100', price: 100.2, epoch: 2001, time: 2001, received_at: Date.now(), received_perf: performance.now() });
+        on_tick(tick(2001, 100.2));
+        on_tick(tick(2001, 100.2));
         await flush(20);
-        const buys = mock_send.mock.calls.filter(call => (call[0] as Record<string, unknown>).buy);
-        expect(buys).toHaveLength(2);
+        expect(buys()).toHaveLength(2);
+    });
+
+    it('stops after the configured cycles in limited mode', async () => {
+        const snapshots: THedgerSnapshot[] = [];
+        const engine = new HedgerEngine(make_settings({ execution_mode: 'limited', cycles: '2' }), account, {
+            onUpdate: s => snapshots.push(s),
+        });
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(3000));
+        on_tick(tick(3001));
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        expect(engine.isRunning()).toBe(true);
+        on_tick(tick(3002));
+        await flush(20);
+        expect(buys()).toHaveLength(4);
+        on_tick(tick(3003));
+        await flush(10);
+        expect(buys()).toHaveLength(4);
+        expect(engine.isRunning()).toBe(false);
+        const last = snapshots[snapshots.length - 1];
+        expect(last.reason).toMatch(/All 2 cycles are complete/);
+    });
+
+    it('keeps running in continuous mode until stopped', async () => {
+        const snapshots: THedgerSnapshot[] = [];
+        const engine = new HedgerEngine(make_settings({ execution_mode: 'continuous', cycles: '1' }), account, {
+            onUpdate: s => snapshots.push(s),
+        });
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(4000));
+        on_tick(tick(4001));
+        await flush(20);
+        let last = snapshots[snapshots.length - 1];
+        expect(last.phase).toBe('running');
+        expect(last.stats.cycles_total).toBe(0);
+        expect(last.stats.cycles_remaining).toBeNull();
+        expect(last.stats.cycles_completed).toBe(1);
+        expect(buys()).toHaveLength(2);
+
+        engine.stop();
+        last = snapshots[snapshots.length - 1];
+        expect(last.phase).toBe('stopped');
+        on_tick(tick(4002));
+        await flush(10);
+        expect(buys()).toHaveLength(2);
+    });
+
+    it('sends the prediction digit as the barrier for digit contracts', async () => {
+        const catalog = buildContractCatalog([{ contract_type: 'DIGITOVER' }, { contract_type: 'DIGITUNDER' }]);
+        const settings = make_settings({
+            contract_a: 'DIGITOVER',
+            contract_b: 'DIGITUNDER',
+            prediction_a: '3',
+            prediction_b: '4',
+        });
+        const engine = new HedgerEngine(settings, account, { onUpdate: () => undefined }, catalog);
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(5000));
+        on_tick(tick(5001));
+        await flush(20);
+        const requests = proposals();
+        expect(requests).toHaveLength(2);
+        const over = requests.find(request => request.contract_type === 'DIGITOVER')!;
+        const under = requests.find(request => request.contract_type === 'DIGITUNDER')!;
+        expect(over.barrier).toBe('3');
+        expect(under.barrier).toBe('4');
+        expect(buy_types()).toEqual(['DIGITOVER', 'DIGITUNDER']);
+    });
+
+    it('sends barriers for Higher/Lower and supports independent durations with the same end time', async () => {
+        const catalog = buildContractCatalog([
+            { contract_type: 'CALL', barrier_category: 'euro_non_atm' },
+            { contract_type: 'PUT', barrier_category: 'euro_non_atm' },
+        ]);
+        const settings = make_settings({
+            contract_a: 'CALL|euro_non_atm',
+            contract_b: 'PUT|euro_non_atm',
+            barrier_a: '+0.10',
+            barrier_b: '-0.10',
+            same_duration: false,
+            duration: '1',
+            duration_unit: 'm',
+            duration_b: '60',
+            duration_unit_b: 's',
+        });
+        const engine = new HedgerEngine(settings, account, { onUpdate: () => undefined }, catalog);
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(6000));
+        on_tick(tick(6001));
+        await flush(20);
+        const requests = proposals();
+        const call = requests.find(request => request.contract_type === 'CALL')!;
+        const put = requests.find(request => request.contract_type === 'PUT')!;
+        expect(call.barrier).toBe('+0.10');
+        expect(put.barrier).toBe('-0.10');
+        expect(call.duration).toBe(1);
+        expect(call.duration_unit).toBe('m');
+        expect(put.duration).toBe(60);
+        expect(put.duration_unit).toBe('s');
+    });
+
+    it('stops when the maximum consecutive losing cycles is reached', async () => {
+        mock_outcome[111] = 'lost';
+        mock_outcome[222] = 'lost';
+        const snapshots: THedgerSnapshot[] = [];
+        const engine = new HedgerEngine(
+            make_settings({ execution_mode: 'continuous', max_consecutive_losses: '1' }),
+            account,
+            { onUpdate: s => snapshots.push(s) }
+        );
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(7000));
+        on_tick(tick(7001));
+        await flush(20);
+        const last = snapshots[snapshots.length - 1];
+        expect(last.phase).toBe('stopped');
+        expect(last.reason).toMatch(/consecutive losing cycles/);
+        expect(buys()).toHaveLength(2);
+    });
+
+    it('uses recovered stakes for the next cycle in martingale mode', async () => {
+        mock_outcome[111] = 'lost';
+        mock_outcome[222] = 'lost';
+        const engine = new HedgerEngine(
+            make_settings({
+                execution_mode: 'limited',
+                cycles: '2',
+                recovery_mode: 'martingale',
+                martingale_multiplier: '2',
+                max_martingale_steps: '3',
+            }),
+            account,
+            { onUpdate: () => undefined }
+        );
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(8000));
+        on_tick(tick(8001));
+        await flush(20);
+        on_tick(tick(8002));
+        await flush(20);
+        expect(proposals().map(request => request.amount)).toEqual([1, 1, 2, 2]);
+        expect(buys()).toHaveLength(4);
+    });
+
+    it('waits for the configured cycle delay before the next cycle', async () => {
+        let mock_now = 1_700_000_000_000;
+        jest.spyOn(Date, 'now').mockImplementation(() => mock_now);
+        const engine = new HedgerEngine(
+            make_settings({ execution_mode: 'limited', cycles: '2', cycle_delay_ms: '5000' }),
+            account,
+            { onUpdate: () => undefined }
+        );
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(9000));
+        on_tick(tick(9001));
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        // Delay is still active: a new tick does not start the next cycle.
+        on_tick(tick(9002));
+        await flush(10);
+        expect(buys()).toHaveLength(2);
+        mock_now += 6000;
+        on_tick(tick(9003));
+        await flush(20);
+        expect(buys()).toHaveLength(4);
+    });
+
+    it('stops safely when only one side is bought and the policy is stop', async () => {
+        mock_fail_buy.add('PUT');
+        const snapshots: THedgerSnapshot[] = [];
+        const engine = new HedgerEngine(make_settings({ unmatched_policy: 'stop', cycles: '2' }), account, {
+            onUpdate: s => snapshots.push(s),
+        });
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(10000));
+        on_tick(tick(10001));
+        await flush(20);
+        const last = snapshots[snapshots.length - 1];
+        expect(buys()).toHaveLength(2); // both buy requests are sent; the second is rejected by Deriv
+        expect(last.cards.b.status).toBe('unfilled');
+        expect(last.stats.paired_trades).toBe(0);
+        expect(last.phase).toBe('stopped');
+        expect(last.reason).toMatch(/Only one side/);
     });
 });

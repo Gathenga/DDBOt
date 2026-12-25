@@ -22,7 +22,7 @@ type TNavGroup = {
 };
 
 const Icon = ({ children }: { children: React.ReactNode }) => (
-    <svg viewBox='0 0 24 24' width='18' height='18' aria-hidden='true' focusable='false' fill='none'>
+    <svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='true' focusable='false' fill='none'>
         {children}
     </svg>
 );
@@ -175,6 +175,28 @@ const TAB_HASHES = [
     'chats',
 ];
 
+const CollapseIcon = ({ collapsed }: { collapsed: boolean }) => (
+    <svg viewBox='0 0 24 24' width='18' height='18' aria-hidden='true' focusable='false' fill='none'>
+        <path
+            d='M14.5 7 9.5 12l5 5'
+            stroke='currentColor'
+            strokeWidth='2'
+            strokeLinecap='round'
+            strokeLinejoin='round'
+            transform={collapsed ? 'rotate(180 12 12)' : undefined}
+        />
+        <path d='M18.5 7 13.5 12l5 5' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' opacity='0.45' transform={collapsed ? 'rotate(180 12 12)' : undefined} />
+    </svg>
+);
+
+const BrandMark = () => (
+    <span className='platform-nav__brand-mark' aria-hidden='true'>
+        <svg viewBox='0 0 24 24' width='20' height='20' fill='none'>
+            <path d='M4 18V9l5 4 3-7 3 7 5-4v9' stroke='currentColor' strokeWidth='2' strokeLinecap='round' strokeLinejoin='round' />
+        </svg>
+    </span>
+);
+
 const PlatformNav = observer(() => {
     // Layout renders before the store provider is ready on a cold start.
     const dashboard = useStore()?.dashboard;
@@ -194,11 +216,16 @@ const PlatformNav = observer(() => {
 
     useEffect(() => {
         if (!is_drawer_open) return;
+        const previous = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
         const on_key = (event: KeyboardEvent) => {
             if (event.key === 'Escape') setIsDrawerOpen(false);
         };
         document.addEventListener('keydown', on_key);
-        return () => document.removeEventListener('keydown', on_key);
+        return () => {
+            document.body.style.overflow = previous;
+            document.removeEventListener('keydown', on_key);
+        };
     }, [is_drawer_open]);
 
     const openItem = (item: TNavItem) => {
@@ -218,12 +245,15 @@ const PlatformNav = observer(() => {
         setIsDrawerOpen(false);
     };
 
+    const on_dashboard = location.pathname === '/' || location.pathname === '';
     const renderItems = () =>
         PLATFORM_NAV.map(group => (
             <div className='platform-nav__group' key={group.label}>
                 <div className='platform-nav__group-label'>{group.label}</div>
                 {group.items.map(item => {
-                    const is_active = item.path ? location.pathname === item.path : typeof item.tab === 'number' && dashboard?.active_tab === item.tab;
+                    const is_active = item.path
+                        ? location.pathname === item.path
+                        : on_dashboard && typeof item.tab === 'number' && dashboard?.active_tab === item.tab;
                     return (
                         <button
                             key={item.id}
@@ -236,6 +266,7 @@ const PlatformNav = observer(() => {
                         >
                             <span className='platform-nav__icon'>{item.icon}</span>
                             <span className='platform-nav__label'>{item.label}</span>
+                            {is_active && <span className='platform-nav__active-dot' aria-hidden='true' />}
                         </button>
                     );
                 })}
@@ -245,18 +276,19 @@ const PlatformNav = observer(() => {
     if (!isDesktop) {
         return (
             <>
-                <button
-                    type='button'
-                    className='platform-nav__mobile-trigger'
-                    aria-label='Open platform menu'
-                    aria-expanded={is_drawer_open}
-                    onClick={() => setIsDrawerOpen(true)}
-                >
-                    <svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='true'>
-                        <path d='M4 7h16M4 12h16M4 17h10' stroke='currentColor' strokeWidth='2' strokeLinecap='round' />
-                    </svg>
-                    <span>Sections</span>
-                </button>
+                {!is_drawer_open && (
+                    <button
+                        type='button'
+                        className='platform-nav__mobile-trigger'
+                        aria-label='Open platform menu'
+                        aria-expanded={is_drawer_open}
+                        onClick={() => setIsDrawerOpen(true)}
+                    >
+                        <svg viewBox='0 0 24 24' width='20' height='20' aria-hidden='true' fill='none'>
+                            <path d='M4 7h16M4 12h16M4 17h10' stroke='currentColor' strokeWidth='2' strokeLinecap='round' />
+                        </svg>
+                    </button>
+                )}
                 {is_drawer_open && (
                     <div
                         className='platform-nav__overlay'
@@ -264,18 +296,25 @@ const PlatformNav = observer(() => {
                     >
                         <aside className='platform-nav__drawer' role='dialog' aria-modal='true' aria-label='Platform sections'>
                             <div className='platform-nav__drawer-head'>
-                                <span>Platform</span>
+                                <span className='platform-nav__brand'>
+                                    <BrandMark />
+                                    <span className='platform-nav__brand-text'>
+                                        <strong>DAVIES</strong>
+                                        <small>Trading Hub</small>
+                                    </span>
+                                </span>
                                 <button
                                     type='button'
                                     className='platform-nav__close'
                                     aria-label='Close platform menu'
                                     onClick={() => setIsDrawerOpen(false)}
                                 >
-                                    ×
+                                    <svg viewBox='0 0 24 24' width='16' height='16' aria-hidden='true' fill='none'>
+                                        <path d='m6 6 12 12M18 6 6 18' stroke='currentColor' strokeWidth='2' strokeLinecap='round' />
+                                    </svg>
                                 </button>
                             </div>
-                            {renderItems()}
-                            <p className='platform-nav__note'>Planned pages appear when they are built.</p>
+                            <div className='platform-nav__items'>{renderItems()}</div>
                         </aside>
                     </div>
                 )}
@@ -284,24 +323,31 @@ const PlatformNav = observer(() => {
     }
 
     return (
-        <nav
-            className={`platform-nav ${is_collapsed ? 'is-collapsed' : ''}`}
-            aria-label='Platform sections'
-        >
+        <nav className={`platform-nav ${is_collapsed ? 'is-collapsed' : ''}`} aria-label='Platform sections'>
             <div className='platform-nav__head'>
-                {!is_collapsed && <span className='platform-nav__heading'>Platform</span>}
+                <span className='platform-nav__brand'>
+                    <BrandMark />
+                    <span className='platform-nav__brand-text'>
+                        <strong>DAVIES</strong>
+                        <small>Trading Hub</small>
+                    </span>
+                </span>
                 <button
                     type='button'
                     className='platform-nav__collapse'
                     aria-label={is_collapsed ? 'Expand navigation' : 'Collapse navigation'}
                     aria-expanded={!is_collapsed}
+                    title={is_collapsed ? 'Expand navigation' : 'Collapse navigation'}
                     onClick={() => setIsCollapsed(value => !value)}
                 >
-                    {is_collapsed ? '»' : '«'}
+                    <CollapseIcon collapsed={is_collapsed} />
                 </button>
             </div>
             <div className='platform-nav__items'>{renderItems()}</div>
-            <p className='platform-nav__note'>Only built pages are listed.</p>
+            <div className='platform-nav__foot'>
+                <span className='platform-nav__foot-dot' />
+                <span>Deriv automated trading</span>
+            </div>
         </nav>
     );
 });
