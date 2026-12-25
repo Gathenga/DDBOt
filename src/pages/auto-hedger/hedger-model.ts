@@ -60,6 +60,7 @@ export type TContractOption = {
     barrier_category?: string;
     param_kind: TContractParamKind;
     second_barrier: boolean;
+    duration_bounds: TDurationBound[];
 };
 
 export type TOffer = {
@@ -67,6 +68,16 @@ export type TOffer = {
     contract_category?: string;
     contract_display?: string;
     barrier_category?: string;
+    min_duration?: string;
+    max_duration?: string;
+};
+
+/** One duration range from `contracts_for`, for example 5t to 10t or 15s to 1d. */
+export type TDurationBound = {
+    min: number;
+    min_unit: TDurationUnit;
+    max: number;
+    max_unit: TDurationUnit;
 };
 
 export type TContractSide = {
@@ -81,6 +92,7 @@ export type TContractSide = {
     stake: number;
     duration: number;
     duration_unit: TDurationUnit;
+    duration_bounds: TDurationBound[];
 };
 
 export type TPairRuntime = {
@@ -367,13 +379,33 @@ const optionIdFor = (offer: TOffer): string => {
  * CALL/PUT keep separate ids for at-the-money (Rise/Fall) and out-of-the-money
  * (Higher/Lower) offers so the barrier requirement stays clear.
  */
+const DURATION_TOKEN = /^(\d+)([tsmhd])$/i;
+
+const parseDurationBound = (offer: TOffer): TDurationBound | null => {
+    const min_match = DURATION_TOKEN.exec((offer.min_duration ?? '').trim());
+    const max_match = DURATION_TOKEN.exec((offer.max_duration ?? '').trim());
+    if (!min_match || !max_match) return null;
+    return {
+        min: Number(min_match[1]),
+        min_unit: min_match[2].toLowerCase() as TDurationUnit,
+        max: Number(max_match[1]),
+        max_unit: max_match[2].toLowerCase() as TDurationUnit,
+    };
+};
+
 export const buildContractCatalog = (offers: TOffer[]): TContractOption[] => {
     const by_id = new Map<string, TContractOption>();
     for (const offer of offers) {
         const raw_type = (offer.contract_type ?? '').toUpperCase();
         if (!raw_type) continue;
         const id = optionIdFor({ ...offer, contract_type: raw_type });
-        if (by_id.has(id)) continue;
+        const bound = parseDurationBound(offer);
+        const existing = by_id.get(id);
+        if (existing) {
+            // The API returns one offer per duration range. Merge all ranges.
+            if (bound) existing.duration_bounds.push(bound);
+            continue;
+        }
         const { param_kind, second_barrier } = contractParamKind(raw_type, offer.barrier_category);
         const is_barrier_call = (raw_type === 'CALL' || raw_type === 'PUT') && param_kind === 'barrier';
         const contract_type = is_barrier_call ? (raw_type === 'CALL' ? 'HIGHER' : 'LOWER') : raw_type;
@@ -393,9 +425,69 @@ export const buildContractCatalog = (offers: TOffer[]): TContractOption[] => {
             barrier_category: offer.barrier_category,
             param_kind,
             second_barrier,
+            duration_bounds: bound ? [bound] : [],
         });
     }
     return Array.from(by_id.values());
+};
+
+const boundSeconds = (value: number, unit: TDurationUnit): number | null =>
+    unit === 't' ? null : value * UNIT_SECONDS[unit];
+
+const tickDurationBounds = (bounds: TDurationBound[]): { min: number; max: number } | null => {
+    const ticks = bounds.filter(bound => bound.min_unit === 't' && bound.max_unit === 't');
+    if (!ticks.length) return null;
+    return {
+        min: Math.min(...ticks.map(bound => bound.min)),
+        max: Math.max(...ticks.map(bound => bound.max)),
+    };
+};
+
+const timeDurationBounds = (bounds: TDurationBound[]): { min: number; max: number } | null => {
+    const times = bounds.filter(bound => bound.min_unit !== 't' && bound.max_unit !== 't');
+    if (!times.length) return null;
+    const mins = times.map(bound => boundSeconds(bound.min, bound.min_unit)).filter((v): v is number => v !== null);
+    const maxs = times.map(bound => boundSeconds(bound.max, bound.max_unit)).filter((v): v is number => v !== null);
+    if (!mins.length || !maxs.length) return null;
+    return { min: Math.min(...mins), max: Math.max(...maxs) };
+};
+
+/** True when Deriv reports no duration ranges, so the check is skipped. */
+export const durationBoundsFor = (
+    option: Pick<TContractOption, 'duration_bounds'>,
+    unit: TDurationUnit
+): { min: number; max: number; label: string } | null => {
+    const bounds = option.duration_bounds ?? [];
+    if (!bounds.length) return null;
+    if (unit === 't') {
+        const ticks = tickDurationBounds(bounds);
+        if (!ticks) return { min: NaN, max: NaN, label: 'ticks' };
+        return {
+            min: ticks.min,
+            max: ticks.max,
+            label: `${ticks.min} to ${ticks.max} ticks`,
+        };
+    }
+    const times = timeDurationBounds(bounds);
+    if (!times) return { min: NaN, max: NaN, label: 'time units' };
+    return {
+        min: Math.ceil(times.min / UNIT_SECONDS[unit]),
+        max: Math.floor(times.max / UNIT_SECONDS[unit]),
+        label: `${times.min} seconds to ${times.max} seconds`,
+    };
+};
+
+/** First valid duration for this contract, or null when the current one already fits. */
+export const fitDuration = (
+    option: Pick<TContractOption, 'duration_bounds'>,
+    duration: number,
+    unit: TDurationUnit
+): number | null => {
+    const range = durationBoundsFor(option, unit);
+    if (!range || !Number.isFinite(range.min) || !Number.isFinite(range.max)) return null;
+    if (Number.isFinite(duration) && duration >= range.min && duration <= range.max) return null;
+    if (Number.isFinite(duration) && duration > range.max) return Math.max(1, range.max);
+    return Math.max(1, range.min);
 };
 
 /** Reference types that the selected market does not offer. Shown disabled. */
@@ -438,6 +530,7 @@ export const getContractOption = (option_id: string, catalog: TContractOption[])
         category: ref.category,
         param_kind,
         second_barrier,
+        duration_bounds: [],
     };
 };
 
@@ -506,6 +599,7 @@ export const getSide = (settings: TSettings, side: 'A' | 'B', catalog: TContract
         category: 'Other',
         param_kind: 'none' as TContractParamKind,
         second_barrier: false,
+        duration_bounds: [],
     };
     const durations = effectiveDurations(settings);
     const stakes = effectiveStakes(settings);
@@ -521,6 +615,7 @@ export const getSide = (settings: TSettings, side: 'A' | 'B', catalog: TContract
         stake: side === 'A' ? stakes.stake_a : stakes.stake_b,
         duration: side === 'A' ? durations.duration_a : durations.duration_b,
         duration_unit: side === 'A' ? durations.unit_a : durations.unit_b,
+        duration_bounds: option.duration_bounds ?? [],
     };
 };
 
@@ -573,6 +668,8 @@ export const validatePairCompatibility = (
         if (side.param_kind === 'barrier') {
             if (!side.barrier) {
                 errors.push(`Enter a barrier for Contract ${key}.`);
+            } else if (!side.second_barrier && side.barrier.includes(',')) {
+                errors.push(`Contract ${key} needs one barrier only (for example +0.10).`);
             } else if (side.second_barrier) {
                 const parts = side.barrier.split(',').map(part => part.trim());
                 if (parts.length !== 2 || !parts[0] || !parts[1]) {
@@ -600,6 +697,32 @@ export const validatePairCompatibility = (
         errors.push(
             'Contract A and Contract B end at different times. A matched hedge needs the same duration for both sides.'
         );
+    }
+
+    // Duration limits from the live Derive contract list (for example Higher/Lower ticks need 5 to 10).
+    const checkDurationBounds = (side: TContractSide, key: 'A' | 'B') => {
+        const range = durationBoundsFor(side, side.duration_unit);
+        if (!range || !Number.isFinite(side.duration)) return;
+        if (!Number.isFinite(range.min) || !Number.isFinite(range.max)) {
+            errors.push(`Contract ${key} (${side.label}) is not offered with this duration unit. Choose another unit.`);
+            return;
+        }
+        if (side.duration < range.min || side.duration > range.max) {
+            errors.push(`Contract ${key} (${side.label}) duration must be from ${range.label}.`);
+        }
+    };
+    checkDurationBounds(side_a, 'A');
+    if (!settings.same_duration) checkDurationBounds(side_b, 'B');
+    else if (side_a.option_id !== side_b.option_id || side_a.duration_bounds !== side_b.duration_bounds) {
+        // Same duration value, but the second contract can have tighter limits.
+        const range = durationBoundsFor(side_b, side_b.duration_unit);
+        if (range && Number.isFinite(side_b.duration) && Number.isFinite(range.min) && Number.isFinite(range.max)) {
+            if (side_b.duration < range.min || side_b.duration > range.max) {
+                errors.push(`Contract B (${side_b.label}) duration must be from ${range.label}.`);
+            }
+        } else if (range && Number.isFinite(side_b.duration) && (!Number.isFinite(range.min) || !Number.isFinite(range.max))) {
+            errors.push(`Contract B (${side_b.label}) is not offered with this duration unit. Choose another unit.`);
+        }
     }
 
     // Settlement relationship.
@@ -709,6 +832,30 @@ export const validatePairCompatibility = (
     ];
 
     return { errors, warnings, relation, note, timing, outcomes };
+};
+
+/**
+ * Move the duration into the valid range of the selected contracts.
+ * Used when a contract or unit changes, or when a saved session loads.
+ */
+export const optionDurationFit = (settings: TSettings, catalog: TContractOption[]): Partial<TSettings> => {
+    const patch: Partial<TSettings> = {};
+    const durations = effectiveDurations(settings);
+    const option_a = getContractOption(resolveOptionId(settings.contract_a, catalog), catalog);
+    const option_b = getContractOption(resolveOptionId(settings.contract_b, catalog), catalog);
+    const fit_a = option_a ? fitDuration(option_a, durations.duration_a, durations.unit_a) : null;
+    const fit_b = option_b ? fitDuration(option_b, durations.duration_b, durations.unit_b) : null;
+    if (settings.same_duration) {
+        const target = fit_a ?? fit_b;
+        if (target !== null) {
+            patch.duration = String(target);
+            patch.duration_b = String(target);
+        }
+    } else {
+        if (fit_a !== null) patch.duration = String(fit_a);
+        if (fit_b !== null) patch.duration_b = String(fit_b);
+    }
+    return patch;
 };
 
 export const getPair = (

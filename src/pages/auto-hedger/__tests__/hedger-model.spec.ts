@@ -10,6 +10,7 @@ import {
     loadSettings,
     maxCycles,
     migrateSettings,
+    optionDurationFit,
     resolveOptionId,
     unavailableReferenceContracts,
     validatePairCompatibility,
@@ -90,6 +91,37 @@ describe('Auto Hedger contract discovery', () => {
         const ticks = catalog.find(option => option.id === 'TICKHIGH')!;
         expect(ticks.label).toBe('High Tick');
         expect(ticks.param_kind).toBe('tick');
+    });
+
+    it('enforces the duration ranges from the live contract list', () => {
+        const bounded = buildContractCatalog([
+            { contract_type: 'HIGHER', contract_category: 'higherlower', min_duration: '5t', max_duration: '10t' },
+            { contract_type: 'LOWER', contract_category: 'higherlower', min_duration: '5t', max_duration: '10t' },
+            { contract_type: 'HIGHER', contract_category: 'higherlower', min_duration: '15s', max_duration: '1d' },
+            { contract_type: 'LOWER', contract_category: 'higherlower', min_duration: '15s', max_duration: '1d' },
+        ]);
+        const base = {
+            ...DEFAULT_SETTINGS,
+            symbol: '1HZ100V',
+            contract_a: 'HIGHER',
+            contract_b: 'LOWER',
+            barrier_a: '+0.10',
+            barrier_b: '-0.10',
+            duration: '2',
+            duration_unit: 't' as const,
+        };
+        expect(validatePairCompatibility(base, bounded).errors.join(' ')).toMatch(
+            /Contract A \(Higher\) duration must be from 5 to 10 ticks/
+        );
+        expect(validatePairCompatibility({ ...base, duration: '5' }, bounded).errors).toEqual([]);
+        expect(optionDurationFit(base, bounded)).toEqual({ duration: '5', duration_b: '5' });
+        expect(
+            validatePairCompatibility({ ...base, duration: '5', duration_unit: 's' }, bounded).errors.join(' ')
+        ).toMatch(/15 seconds to 86400 seconds/);
+        expect(
+            validatePairCompatibility({ ...base, duration: '20', duration_unit: 't' }, bounded).errors.join(' ')
+        ).toMatch(/5 to 10 ticks/);
+        expect(validatePairCompatibility({ ...base, duration: '1', duration_unit: 'm' }, bounded).errors).toEqual([]);
     });
 
     it('lists reference contracts missing from the real offer list as unavailable', () => {

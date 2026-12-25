@@ -57,6 +57,8 @@ export const fetchSymbolOffers = async (symbol: string): Promise<TOffer[]> => {
                 contract_category: typeof item.contract_category === 'string' ? item.contract_category : undefined,
                 contract_display: typeof item.contract_display === 'string' ? item.contract_display : undefined,
                 barrier_category: typeof item.barrier_category === 'string' ? item.barrier_category : undefined,
+                min_duration: typeof item.min_contract_duration === 'string' ? item.min_contract_duration : undefined,
+                max_duration: typeof item.max_contract_duration === 'string' ? item.max_contract_duration : undefined,
             }))
             .filter(item => item.contract_type);
     } catch {

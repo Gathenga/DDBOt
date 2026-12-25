@@ -9,6 +9,7 @@ import {
     CYCLE_DELAYS,
     defaultBarrierFor,
     DURATION_UNITS,
+    optionDurationFit,
     effectiveDurations,
     effectiveStakes,
     EXECUTION_MODES,
@@ -216,13 +217,20 @@ const AutoHedger = () => {
                   catalog.find(option => option.id !== (pick_a?.id ?? previous.contract_a)) ??
                   catalog[0]
                 : null;
-            return {
+            const next: TSettings = {
                 ...previous,
-                contract_a: resolved_a,
-                contract_b: resolved_b,
-                ...(pick_a ? { contract_a: pick_a.id } : {}),
-                ...(pick_b ? { contract_b: pick_b.id } : {}),
+                contract_a: pick_a ? pick_a.id : resolved_a,
+                contract_b: pick_b ? pick_b.id : resolved_b,
             };
+            const option_a = catalog.find(option => option.id === next.contract_a);
+            const option_b = catalog.find(option => option.id === next.contract_b);
+            if (option_a?.param_kind === 'barrier' && !next.barrier_a.trim()) {
+                next.barrier_a = defaultBarrierFor(option_a);
+            }
+            if (option_b?.param_kind === 'barrier' && !next.barrier_b.trim()) {
+                next.barrier_b = defaultBarrierFor(option_b);
+            }
+            return { ...next, ...optionDurationFit(next, catalog) };
         });
     }, [catalog]);
 
@@ -485,7 +493,13 @@ const AutoHedger = () => {
             if (side === 'A' && !valid(settings.prediction_a)) next.prediction_a = '5';
             if (side === 'B' && !valid(settings.prediction_b)) next.prediction_b = '5';
         }
-        patch(next);
+        const draft = { ...settings, ...next };
+        patch({ ...next, ...optionDurationFit(draft, catalog) });
+    };
+
+    const patchWithDurationFit = (next: Partial<TSettings>) => {
+        const draft = { ...settings, ...next };
+        patch({ ...next, ...optionDurationFit(draft, catalog) });
     };
 
     const renderContractSelect = (side: 'A' | 'B') => {
@@ -825,7 +839,7 @@ const AutoHedger = () => {
                                     <select
                                         value={settings.duration_unit}
                                         disabled={is_running}
-                                        onChange={event => patch({ duration_unit: event.target.value as TDurationUnit })}
+                                        onChange={event => patchWithDurationFit({ duration_unit: event.target.value as TDurationUnit })}
                                     >
                                         {DURATION_UNITS.map(unit => (
                                             <option key={unit.value} value={unit.value}>
@@ -854,7 +868,9 @@ const AutoHedger = () => {
                                         <select
                                             value={settings.duration_unit_b}
                                             disabled={is_running}
-                                            onChange={event => patch({ duration_unit_b: event.target.value as TDurationUnit })}
+                                            onChange={event =>
+                                                patchWithDurationFit({ duration_unit_b: event.target.value as TDurationUnit })
+                                            }
                                         >
                                             {DURATION_UNITS.map(unit => (
                                                 <option key={unit.value} value={unit.value}>
