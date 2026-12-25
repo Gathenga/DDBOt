@@ -116,6 +116,36 @@ const migrateLegacyTradeOptions = (xml: string): string => {
                 });
             });
 
+        // Some old bots put the trade options block at the end of the trade
+        // parameters chain instead of the "Trade options" input. The current
+        // builder only reads the "Trade options" input, so the bot starts but
+        // never buys. Move the block when that input is missing.
+        Array.from(document.getElementsByTagName('block'))
+            .filter(block => block.getAttribute('type') === 'trade_definition')
+            .forEach(trade_definition => {
+                const has_submarket = Array.from(trade_definition.children).some(
+                    child => child.tagName.toLowerCase() === 'statement' && child.getAttribute('name') === 'SUBMARKET'
+                );
+                if (has_submarket) return;
+                const trade_options = Array.from(trade_definition.getElementsByTagName('block')).find(
+                    block => block.getAttribute('type') === 'trade_definition_tradeoptions'
+                );
+                if (!trade_options) return;
+                const parent = trade_options.parentNode as Element | null;
+                if (!parent) return;
+                if (parent.tagName.toLowerCase() === 'next' && parent.parentNode) {
+                    parent.parentNode.removeChild(parent);
+                } else {
+                    parent.removeChild(trade_options);
+                }
+                const namespace = trade_definition.namespaceURI;
+                const statement = document.createElementNS(namespace, 'statement');
+                statement.setAttribute('name', 'SUBMARKET');
+                statement.appendChild(trade_options);
+                trade_definition.appendChild(statement);
+                changed = true;
+            });
+
         return changed ? new XMLSerializer().serializeToString(document) : xml;
     } catch {
         return xml;

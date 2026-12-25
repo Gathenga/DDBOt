@@ -125,6 +125,25 @@ describe('validateBotXml', () => {
         expect(cleaned).toContain('<field name="TRADETYPE_LIST">callput</field>');
     });
 
+    it('moves trade options chained in the trade parameters into the Trade options input', () => {
+        const legacy =
+            '<xml xmlns="https://developers.google.com/blockly/xml"><block type="trade_definition"><statement name="TRADE_OPTIONS"><block type="trade_definition_contracttype"><next><block type="trade_definition_tradeoptions"><field name="DURATIONTYPE_LIST">t</field><field name="DURATION">5</field><field name="AMOUNT">1</field></block></next></block></statement></block></xml>';
+        const cleaned = normaliseLegacyBotXml(legacy);
+        const document = new DOMParser().parseFromString(cleaned, 'application/xml');
+        const trade_definition = document.querySelector('block[type="trade_definition"]');
+        const submarket = trade_definition?.querySelector(':scope > statement[name="SUBMARKET"]');
+        expect(submarket?.querySelector('block[type="trade_definition_tradeoptions"]')).not.toBeNull();
+        const trade_options = document.querySelector('statement[name="TRADE_OPTIONS"]');
+        expect(trade_options?.querySelector('block[type="trade_definition_tradeoptions"]')).toBeNull();
+        expect(trade_options?.querySelector('next')).toBeNull();
+    });
+
+    it('keeps trade options already in the Trade options input unchanged', () => {
+        const modern =
+            '<xml xmlns="https://developers.google.com/blockly/xml"><block type="trade_definition"><statement name="SUBMARKET"><block type="trade_definition_tradeoptions"></block></statement></block></xml>';
+        expect(normaliseLegacyBotXml(modern)).toBe(modern);
+    });
+
     it('keeps modern stake and duration value inputs unchanged', () => {
         const modern =
             '<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true"><block type="trade_definition_tradeoptions"><value name="AMOUNT"><shadow type="math_number_positive"><field name="NUM">1</field></shadow></value><value name="DURATION"><shadow type="math_number_positive"><field name="NUM">3</field></shadow></value><field name="AMOUNT">9</field></block></xml>';

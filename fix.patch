@@ -1,78 +1,71 @@
-diff --git a/src/external/bot-skeleton/scratch/blocks/Binary/Trade Definition/trade_definition.js b/src/external/bot-skeleton/scratch/blocks/Binary/Trade Definition/trade_definition.js
-index 6245b60f..2cb5f1a4 100755
---- a/src/external/bot-skeleton/scratch/blocks/Binary/Trade Definition/trade_definition.js	
-+++ b/src/external/bot-skeleton/scratch/blocks/Binary/Trade Definition/trade_definition.js	
-@@ -181,9 +181,12 @@ window.Blockly.JavaScript.javascriptGenerator.forBlock.trade_definition = block
-     const symbol = market_block.getFieldValue('SYMBOL_LIST');
-     const trade_type = trade_type_block.getFieldValue('TRADETYPE_LIST');
-     const contract_type = contract_type_block.getFieldValue('TYPE_LIST');
--    const candle_interval = candle_interval_block.getFieldValue('CANDLEINTERVAL_LIST');
--    const should_restart_on_error = restart_on_error_block.getFieldValue('RESTARTONERROR') !== 'FALSE';
--    const should_restart_on_buy_sell = restart_on_buy_sell_block.getFieldValue('TIME_MACHINE_ENABLED') !== 'FALSE';
-+    // Older bot files do not have these optional blocks. Use the normal
-+    // defaults instead of failing to generate the bot code.
-+    const candle_interval = candle_interval_block?.getFieldValue('CANDLEINTERVAL_LIST') || '60';
-+    const should_restart_on_error = (restart_on_error_block?.getFieldValue('RESTARTONERROR') ?? 'TRUE') !== 'FALSE';
-+    const should_restart_on_buy_sell =
-+        (restart_on_buy_sell_block?.getFieldValue('TIME_MACHINE_ENABLED') ?? 'FALSE') !== 'FALSE';
- 
-     const { opposites } = config();
-     const contract_type_list =
 diff --git a/src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts b/src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts
-index 287a0666..911e67cc 100644
+index 911e67cc..d6436e62 100644
 --- a/src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts
 +++ b/src/pages/bot-builder/xml-import/__tests__/xml-validator.spec.ts
-@@ -116,6 +116,15 @@ describe('validateBotXml', () => {
-         ).toBe('5');
+@@ -125,6 +125,25 @@ describe('validateBotXml', () => {
+         expect(cleaned).toContain('<field name="TRADETYPE_LIST">callput</field>');
      });
  
-+    it('renames legacy market and trade type field values', () => {
++    it('moves trade options chained in the trade parameters into the Trade options input', () => {
 +        const legacy =
-+            '<xml><block type="trade_definition_market"><field name="MARKET_LIST">volidx</field></block><block type="trade_definition_tradetype"><field name="TRADETYPECAT_LIST">endsinout</field><field name="TRADETYPE_LIST">risefall</field></block></xml>';
++            '<xml xmlns="https://developers.google.com/blockly/xml"><block type="trade_definition"><statement name="TRADE_OPTIONS"><block type="trade_definition_contracttype"><next><block type="trade_definition_tradeoptions"><field name="DURATIONTYPE_LIST">t</field><field name="DURATION">5</field><field name="AMOUNT">1</field></block></next></block></statement></block></xml>';
 +        const cleaned = normaliseLegacyBotXml(legacy);
-+        expect(cleaned).toContain('<field name="MARKET_LIST">synthetic_index</field>');
-+        expect(cleaned).toContain('<field name="TRADETYPECAT_LIST">inout</field>');
-+        expect(cleaned).toContain('<field name="TRADETYPE_LIST">callput</field>');
++        const document = new DOMParser().parseFromString(cleaned, 'application/xml');
++        const trade_definition = document.querySelector('block[type="trade_definition"]');
++        const submarket = trade_definition?.querySelector(':scope > statement[name="SUBMARKET"]');
++        expect(submarket?.querySelector('block[type="trade_definition_tradeoptions"]')).not.toBeNull();
++        const trade_options = document.querySelector('statement[name="TRADE_OPTIONS"]');
++        expect(trade_options?.querySelector('block[type="trade_definition_tradeoptions"]')).toBeNull();
++        expect(trade_options?.querySelector('next')).toBeNull();
++    });
++
++    it('keeps trade options already in the Trade options input unchanged', () => {
++        const modern =
++            '<xml xmlns="https://developers.google.com/blockly/xml"><block type="trade_definition"><statement name="SUBMARKET"><block type="trade_definition_tradeoptions"></block></statement></block></xml>';
++        expect(normaliseLegacyBotXml(modern)).toBe(modern);
 +    });
 +
      it('keeps modern stake and duration value inputs unchanged', () => {
          const modern =
              '<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true"><block type="trade_definition_tradeoptions"><value name="AMOUNT"><shadow type="math_number_positive"><field name="NUM">1</field></shadow></value><value name="DURATION"><shadow type="math_number_positive"><field name="NUM">3</field></shadow></value><field name="AMOUNT">9</field></block></xml>';
 diff --git a/src/pages/bot-builder/xml-import/xml-validator.ts b/src/pages/bot-builder/xml-import/xml-validator.ts
-index aa2986f1..049fc339 100644
+index 049fc339..01db8338 100644
 --- a/src/pages/bot-builder/xml-import/xml-validator.ts
 +++ b/src/pages/bot-builder/xml-import/xml-validator.ts
-@@ -51,6 +51,12 @@ const LEGACY_BLOCK_ALIASES: Record<string, string> = {
+@@ -116,6 +116,36 @@ const migrateLegacyTradeOptions = (xml: string): string => {
+                 });
+             });
  
- const LEGACY_TRADE_OPTION_FIELDS = ['AMOUNT', 'DURATION'];
- 
-+const LEGACY_FIELD_VALUES: Record<string, Record<string, string>> = {
-+    MARKET_LIST: { volidx: 'synthetic_index' },
-+    TRADETYPECAT_LIST: { endsinout: 'inout', staysinout: 'inout', callputequal: 'callput' },
-+    TRADETYPE_LIST: { risefall: 'callput', risefallequals: 'callputequal' },
-+};
++        // Some old bots put the trade options block at the end of the trade
++        // parameters chain instead of the "Trade options" input. The current
++        // builder only reads the "Trade options" input, so the bot starts but
++        // never buys. Move the block when that input is missing.
++        Array.from(document.getElementsByTagName('block'))
++            .filter(block => block.getAttribute('type') === 'trade_definition')
++            .forEach(trade_definition => {
++                const has_submarket = Array.from(trade_definition.children).some(
++                    child => child.tagName.toLowerCase() === 'statement' && child.getAttribute('name') === 'SUBMARKET'
++                );
++                if (has_submarket) return;
++                const trade_options = Array.from(trade_definition.getElementsByTagName('block')).find(
++                    block => block.getAttribute('type') === 'trade_definition_tradeoptions'
++                );
++                if (!trade_options) return;
++                const parent = trade_options.parentNode as Element | null;
++                if (!parent) return;
++                if (parent.tagName.toLowerCase() === 'next' && parent.parentNode) {
++                    parent.parentNode.removeChild(parent);
++                } else {
++                    parent.removeChild(trade_options);
++                }
++                const namespace = trade_definition.namespaceURI;
++                const statement = document.createElementNS(namespace, 'statement');
++                statement.setAttribute('name', 'SUBMARKET');
++                statement.appendChild(trade_options);
++                trade_definition.appendChild(statement);
++                changed = true;
++            });
 +
- /**
-  * Old bots stored stake and duration as plain fields on the trade options
-  * block. The current block reads value inputs, so those bots loaded with a
-@@ -65,6 +71,20 @@ const migrateLegacyTradeOptions = (xml: string): string => {
-         if (document.getElementsByTagName('parsererror').length > 0) return xml;
-         let changed = false;
- 
-+        // Rename old field values (for example risefall to callput) so the
-+        // current drop-downs and code generator recognise them.
-+        Object.keys(LEGACY_FIELD_VALUES).forEach(field_name => {
-+            Array.from(document.getElementsByTagName('field'))
-+                .filter(field => field.getAttribute('name') === field_name)
-+                .forEach(field => {
-+                    const current = (field.textContent ?? '').trim();
-+                    const replacement = LEGACY_FIELD_VALUES[field_name][current];
-+                    if (!replacement) return;
-+                    field.textContent = replacement;
-+                    changed = true;
-+                });
-+        });
-+
-         Array.from(document.getElementsByTagName('block'))
-             .filter(block => block.getAttribute('type') === 'trade_definition_tradeoptions')
-             .forEach(block => {
+         return changed ? new XMLSerializer().serializeToString(document) : xml;
+     } catch {
+         return xml;
