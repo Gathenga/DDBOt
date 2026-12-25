@@ -116,6 +116,15 @@ describe('validateBotXml', () => {
         ).toBe('5');
     });
 
+    it('renames legacy market and trade type field values', () => {
+        const legacy =
+            '<xml><block type="trade_definition_market"><field name="MARKET_LIST">volidx</field></block><block type="trade_definition_tradetype"><field name="TRADETYPECAT_LIST">endsinout</field><field name="TRADETYPE_LIST">risefall</field></block></xml>';
+        const cleaned = normaliseLegacyBotXml(legacy);
+        expect(cleaned).toContain('<field name="MARKET_LIST">synthetic_index</field>');
+        expect(cleaned).toContain('<field name="TRADETYPECAT_LIST">inout</field>');
+        expect(cleaned).toContain('<field name="TRADETYPE_LIST">callput</field>');
+    });
+
     it('keeps modern stake and duration value inputs unchanged', () => {
         const modern =
             '<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true"><block type="trade_definition_tradeoptions"><value name="AMOUNT"><shadow type="math_number_positive"><field name="NUM">1</field></shadow></value><value name="DURATION"><shadow type="math_number_positive"><field name="NUM">3</field></shadow></value><field name="AMOUNT">9</field></block></xml>';

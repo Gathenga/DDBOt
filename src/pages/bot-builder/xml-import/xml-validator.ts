@@ -51,6 +51,12 @@ const LEGACY_BLOCK_ALIASES: Record<string, string> = {
 
 const LEGACY_TRADE_OPTION_FIELDS = ['AMOUNT', 'DURATION'];
 
+const LEGACY_FIELD_VALUES: Record<string, Record<string, string>> = {
+    MARKET_LIST: { volidx: 'synthetic_index' },
+    TRADETYPECAT_LIST: { endsinout: 'inout', staysinout: 'inout', callputequal: 'callput' },
+    TRADETYPE_LIST: { risefall: 'callput', risefallequals: 'callputequal' },
+};
+
 /**
  * Old bots stored stake and duration as plain fields on the trade options
  * block. The current block reads value inputs, so those bots loaded with a
@@ -64,6 +70,20 @@ const migrateLegacyTradeOptions = (xml: string): string => {
         const document = new DOMParser().parseFromString(xml, 'application/xml');
         if (document.getElementsByTagName('parsererror').length > 0) return xml;
         let changed = false;
+
+        // Rename old field values (for example risefall to callput) so the
+        // current drop-downs and code generator recognise them.
+        Object.keys(LEGACY_FIELD_VALUES).forEach(field_name => {
+            Array.from(document.getElementsByTagName('field'))
+                .filter(field => field.getAttribute('name') === field_name)
+                .forEach(field => {
+                    const current = (field.textContent ?? '').trim();
+                    const replacement = LEGACY_FIELD_VALUES[field_name][current];
+                    if (!replacement) return;
+                    field.textContent = replacement;
+                    changed = true;
+                });
+        });
 
         Array.from(document.getElementsByTagName('block'))
             .filter(block => block.getAttribute('type') === 'trade_definition_tradeoptions')
