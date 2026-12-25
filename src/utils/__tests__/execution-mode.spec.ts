@@ -57,15 +57,18 @@ describe('SLOW / FAST / SUPER execution modes', () => {
         expect(super_mode).toBeGreaterThan(0);
     });
 
-    it('SLOW passes every unique tick and never processes a duplicate epoch twice', () => {
+    it('skips the first reference tick and then SLOW passes every unique tick once', () => {
         beginExecutionSession();
-        expect(processIncomingTick(100).accepted).toBe(true);
+        const reference = processIncomingTick(100);
+        expect(reference.unique).toBe(true);
+        expect(reference.skipped).toBe(true);
+        expect(reference.accepted).toBe(false);
         expect(processIncomingTick(101).accepted).toBe(true);
         expect(processIncomingTick(101).unique).toBe(false);
         expect(processIncomingTick(102).accepted).toBe(true);
         const stats = getExecutionStatsSnapshotForTests();
         expect(stats.signals_received).toBe(3);
-        expect(stats.signals_skipped).toBe(0);
+        expect(stats.signals_skipped).toBe(1);
         expect(stats.signals_evaluated).toBe(0);
     });
 
@@ -78,9 +81,12 @@ describe('SLOW / FAST / SUPER execution modes', () => {
         expect(getExecutionStatsSnapshotForTests().signals_skipped).toBe(3);
     });
 
-    it('SUPER accepts every unique tick and queues ticks while a purchase is pending', () => {
+    it('SUPER skips the reference tick, then accepts every unique tick and queues ticks while a purchase is pending', () => {
         setExecutionMode('super');
         beginExecutionSession();
+        const reference = processIncomingTick(9);
+        expect(reference.accepted).toBe(false);
+        expect(reference.skipped).toBe(true);
         expect(processIncomingTick(10).accepted).toBe(true);
         setPurchasePending(true);
         const during_purchase = processIncomingTick(11, 1000);
@@ -117,6 +123,8 @@ describe('SLOW / FAST / SUPER execution modes', () => {
     it('ends the session immediately and discards queued ticks', () => {
         setExecutionMode('super');
         beginExecutionSession();
+        // First unique tick is the reference tick and is skipped.
+        processIncomingTick(19);
         setPurchasePending(true);
         processIncomingTick(20);
         expect(getQueuedSignalCount()).toBe(1);
@@ -131,6 +139,8 @@ describe('SLOW / FAST / SUPER execution modes', () => {
         beginExecutionSession();
         const start = beginExecutionTiming();
         expect(start.mode).toBe('super');
+        // Reference tick (skipped), then the next eligible tick is evaluated.
+        processIncomingTick(49, 9000);
         processIncomingTick(50, 10000);
         const processed = markExecutionTickProcessed(50, 10020);
         expect(processed?.tick_received_at).toBe(10000);

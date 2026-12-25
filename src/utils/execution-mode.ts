@@ -3,12 +3,16 @@ import React from 'react';
 /**
  * Three real bot execution modes and the shared execution telemetry store.
  *
- * - SLOW: normal execution. Every unique tick is passed to the strategy, with
- *   the normal retry waits.
- * - FAST: skip one tick, capture the next, evaluate, purchase, then repeat.
- * - SUPER: every unique tick is passed to the strategy. Ticks that arrive while
- *   a purchase is pending go into a controlled queue instead of being dropped
- *   or sent twice.
+ * - Every new session first takes one unique tick only as the reference tick
+ *   and skips it. The next eligible tick is evaluated and can buy. The exit
+ *   tick is never required before a purchase.
+ * - SLOW: normal execution. After the reference tick, every unique tick is
+ *   passed to the strategy, with the normal retry waits.
+ * - FAST: after the reference tick, skip one tick, capture the next, evaluate,
+ *   purchase, then repeat.
+ * - SUPER: after the reference tick, every unique tick is passed to the
+ *   strategy. Ticks that arrive while a purchase is pending go into a
+ *   controlled queue instead of being dropped or sent twice.
  *
  * No mode skips currency, stake, balance, risk, contract or confirmation checks.
  *
@@ -240,6 +244,7 @@ let stats: TExecutionStats = freshStats();
 let session_active = false;
 let purchase_pending = false;
 let seen_epoch: number | null = null;
+let reference_tick_skipped = false;
 let fast_tick_index = 0;
 let last_received: TSignal | null = null;
 let queue: TSignal[] = [];
@@ -349,6 +354,7 @@ export const setExecutionMode = (mode: TExecutionMode): boolean => {
     }
     // Switching while the bot is running starts the new tick sequence cleanly.
     seen_epoch = null;
+    reference_tick_skipped = false;
     fast_tick_index = 0;
     last_received = null;
     queue = [];
@@ -397,6 +403,7 @@ const resetSessionTelemetry = () => {
     history = freshHistory();
     purchase_pending = false;
     seen_epoch = null;
+    reference_tick_skipped = false;
     fast_tick_index = 0;
     last_received = null;
     queue = [];
@@ -419,6 +426,7 @@ export const endExecutionSession = (): void => {
     session_active = false;
     purchase_pending = false;
     seen_epoch = null;
+    reference_tick_skipped = false;
     fast_tick_index = 0;
     last_received = null;
     queue = [];
@@ -438,8 +446,10 @@ export const setPurchasePending = (pending: boolean): void => {
 
 /**
  * Decide what to do with one incoming tick event. Duplicate epochs are never
- * accepted twice. FAST accepts the second, fourth, sixth ... unique tick.
- * SUPER queues ticks only while a purchase is pending.
+ * accepted twice. The first unique tick of a session is the reference tick
+ * and is skipped in every mode. After it, SLOW and SUPER accept every unique
+ * tick and FAST accepts every second unique tick. SUPER queues ticks only
+ * while a purchase is pending. Exit ticks are never required to buy.
  */
 export const processIncomingTick = (epoch: number, received_at = now()): TTickDecision => {
     const rejected: TTickDecision = { unique: false, accepted: false, queued: false, skipped: false };
@@ -448,11 +458,19 @@ export const processIncomingTick = (epoch: number, received_at = now()): TTickDe
     seen_epoch = epoch;
     stats.signals_received += 1;
 
+    // The first tick only sets the reference spot. Skip exactly one tick.
+    if (!reference_tick_skipped) {
+        reference_tick_skipped = true;
+        stats.signals_skipped += 1;
+        notify();
+        return { unique: true, accepted: false, queued: false, skipped: true };
+    }
+
     const mode = getExecutionMode();
     if (mode === 'fast') {
         fast_tick_index += 1;
-        if (fast_tick_index % 2 === 1) {
-            // First tick is deliberately skipped: skip, capture, skip, capture.
+        if (fast_tick_index % 2 === 0) {
+            // FAST: skip one tick, capture the next, skip one, capture the next.
             stats.signals_skipped += 1;
             notify();
             return { unique: true, accepted: false, queued: false, skipped: true };
