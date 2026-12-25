@@ -88,10 +88,10 @@ const type_from_proposal_id = (proposal_id: string): string => proposal_id.repla
 
 const buy_id_for = (proposal_id: string): number => {
     const type = type_from_proposal_id(proposal_id);
-    if (type === 'CALL') return 111;
-    if (type === 'PUT') return 222;
-    if (type === 'DIGITOVER') return 333;
-    if (type === 'DIGITUNDER') return 444;
+    if (type === 'CALL' || type === 'HIGHER') return 111;
+    if (type === 'PUT' || type === 'LOWER') return 222;
+    if (type === 'DIGITOVER' || type === 'TICKHIGH') return 333;
+    if (type === 'DIGITUNDER' || type === 'TICKLOW') return 444;
     return 555;
 };
 
@@ -266,14 +266,14 @@ describe('Auto Hedger engine tick flow and paired purchase', () => {
         expect(buy_types()).toEqual(['DIGITOVER', 'DIGITUNDER']);
     });
 
-    it('sends barriers for Higher/Lower and supports independent durations with the same end time', async () => {
+    it('sends HIGHER/LOWER with barriers for Higher/Lower and supports independent durations with the same end time', async () => {
         const catalog = buildContractCatalog([
-            { contract_type: 'CALL', barrier_category: 'euro_non_atm' },
-            { contract_type: 'PUT', barrier_category: 'euro_non_atm' },
+            { contract_type: 'HIGHER', contract_category: 'higherlower' },
+            { contract_type: 'LOWER', contract_category: 'higherlower' },
         ]);
         const settings = make_settings({
-            contract_a: 'CALL|euro_non_atm',
-            contract_b: 'PUT|euro_non_atm',
+            contract_a: 'HIGHER',
+            contract_b: 'LOWER',
             barrier_a: '+0.10',
             barrier_b: '-0.10',
             same_duration: false,
@@ -289,14 +289,67 @@ describe('Auto Hedger engine tick flow and paired purchase', () => {
         on_tick(tick(6001));
         await flush(20);
         const requests = proposals();
-        const call = requests.find(request => request.contract_type === 'CALL')!;
-        const put = requests.find(request => request.contract_type === 'PUT')!;
-        expect(call.barrier).toBe('+0.10');
-        expect(put.barrier).toBe('-0.10');
-        expect(call.duration).toBe(1);
-        expect(call.duration_unit).toBe('m');
-        expect(put.duration).toBe(60);
-        expect(put.duration_unit).toBe('s');
+        const higher = requests.find(request => request.contract_type === 'HIGHER')!;
+        const lower = requests.find(request => request.contract_type === 'LOWER')!;
+        expect(higher.contract_type).toBe('HIGHER');
+        expect(higher.barrier).toBe('+0.10');
+        expect(lower.barrier).toBe('-0.10');
+        expect(higher.duration).toBe(1);
+        expect(higher.duration_unit).toBe('m');
+        expect(lower.duration).toBe(60);
+        expect(lower.duration_unit).toBe('s');
+        expect(requests.some(request => request.contract_type === 'CALL' || request.contract_type === 'PUT')).toBe(false);
+    });
+
+    it('upgrades old CALL/PUT non-ATM settings to HIGHER/LOWER with a barrier', async () => {
+        const catalog = buildContractCatalog([
+            { contract_type: 'CALL', barrier_category: 'euro_non_atm' },
+            { contract_type: 'PUT', barrier_category: 'euro_non_atm' },
+        ]);
+        const settings = make_settings({
+            contract_a: 'CALL|euro_non_atm',
+            contract_b: 'PUT|euro_non_atm',
+            barrier_a: '+0.15',
+            barrier_b: '-0.15',
+        });
+        const engine = new HedgerEngine(settings, account, { onUpdate: () => undefined }, catalog);
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(6500));
+        on_tick(tick(6501));
+        await flush(20);
+        const requests = proposals();
+        const higher = requests.find(request => request.contract_type === 'HIGHER')!;
+        const lower = requests.find(request => request.contract_type === 'LOWER')!;
+        expect(higher.barrier).toBe('+0.15');
+        expect(lower.barrier).toBe('-0.15');
+        expect(requests.some(request => request.contract_type === 'CALL' || request.contract_type === 'PUT')).toBe(false);
+    });
+
+    it('sends the selected tick for High/Low Tick contracts', async () => {
+        const catalog = buildContractCatalog([
+            { contract_type: 'TICKHIGH', contract_category: 'highlowticks' },
+            { contract_type: 'TICKLOW', contract_category: 'highlowticks' },
+        ]);
+        const settings = make_settings({
+            contract_a: 'TICKHIGH',
+            contract_b: 'TICKLOW',
+            prediction_a: '3',
+            prediction_b: '7',
+        });
+        const engine = new HedgerEngine(settings, account, { onUpdate: () => undefined }, catalog);
+        await engine.start();
+        const on_tick = mock_tick_handlers.current!.onTick;
+        on_tick(tick(6800));
+        on_tick(tick(6801));
+        await flush(20);
+        const requests = proposals();
+        const high = requests.find(request => request.contract_type === 'TICKHIGH')!;
+        const low = requests.find(request => request.contract_type === 'TICKLOW')!;
+        expect(high.selected_tick).toBe(3);
+        expect(low.selected_tick).toBe(7);
+        expect(high.barrier).toBeUndefined();
+        expect(low.barrier).toBeUndefined();
     });
 
     it('stops when the maximum consecutive losing cycles is reached', async () => {

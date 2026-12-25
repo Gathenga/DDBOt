@@ -2,6 +2,7 @@ import {
     buildContractCatalog,
     computeNextStakes,
     computePairMath,
+    defaultBarrierFor,
     DEFAULT_SETTINGS,
     effectiveDurations,
     effectiveStakes,
@@ -9,6 +10,7 @@ import {
     loadSettings,
     maxCycles,
     migrateSettings,
+    resolveOptionId,
     unavailableReferenceContracts,
     validatePairCompatibility,
     validateSettings,
@@ -19,6 +21,8 @@ const offers = [
     { contract_type: 'PUT', barrier_category: 'euro_atm', contract_category: 'callput' },
     { contract_type: 'CALL', barrier_category: 'euro_non_atm', contract_category: 'callput' },
     { contract_type: 'PUT', barrier_category: 'euro_non_atm', contract_category: 'callput' },
+    { contract_type: 'HIGHER', contract_category: 'higherlower', contract_display: 'Higher' },
+    { contract_type: 'LOWER', contract_category: 'higherlower', contract_display: 'Lower' },
     { contract_type: 'DIGITEVEN', contract_category: 'digits' },
     { contract_type: 'DIGITODD', contract_category: 'digits' },
     { contract_type: 'DIGITOVER', contract_category: 'digits' },
@@ -42,17 +46,37 @@ describe('Auto Hedger contract discovery', () => {
     it('builds selectable contracts from real offers and keeps Higher/Lower separate', () => {
         const ids = catalog.map(option => option.id);
         expect(ids).toContain('CALL');
-        expect(ids).toContain('CALL|euro_non_atm');
+        expect(ids).toContain('HIGHER');
+        expect(ids).toContain('LOWER');
+        expect(ids).not.toContain('CALL|euro_non_atm');
         expect(ids).toContain('DIGITOVER');
         expect(ids).toContain('EXPIRYMISS');
         expect(ids).toContain('TICKHIGH');
-        const higher = catalog.find(option => option.id === 'CALL|euro_non_atm')!;
+        const higher = catalog.find(option => option.id === 'HIGHER')!;
+        expect(higher.contract_type).toBe('HIGHER');
         expect(higher.label).toBe('Higher');
         expect(higher.param_kind).toBe('barrier');
         expect(higher.category).toBe('Higher / Lower');
         const rise = catalog.find(option => option.id === 'CALL')!;
         expect(rise.label).toBe('Rise');
         expect(rise.param_kind).toBe('none');
+    });
+
+    it('maps older CALL/PUT non-ATM offers and saved settings to HIGHER/LOWER', () => {
+        const legacy = buildContractCatalog([
+            { contract_type: 'CALL', barrier_category: 'euro_non_atm', contract_category: 'callput' },
+            { contract_type: 'PUT', barrier_category: 'euro_non_atm', contract_category: 'callput' },
+        ]);
+        expect(legacy.map(option => option.id)).toEqual(['HIGHER', 'LOWER']);
+        expect(legacy[0].contract_type).toBe('HIGHER');
+        expect(legacy[0].param_kind).toBe('barrier');
+        expect(resolveOptionId('CALL|euro_non_atm', legacy)).toBe('HIGHER');
+        expect(resolveOptionId('PUT|euro_non_atm', legacy)).toBe('LOWER');
+        const migrated = migrateSettings({ pair_id: 'higher_lower', symbol: '1HZ100V' });
+        expect(migrated.contract_a).toBe('HIGHER');
+        expect(migrated.contract_b).toBe('LOWER');
+        expect(defaultBarrierFor(legacy[0])).toBe('+0.10');
+        expect(defaultBarrierFor(legacy[1])).toBe('-0.10');
     });
 
     it('marks digit parameters and second barriers correctly', () => {
@@ -65,6 +89,7 @@ describe('Auto Hedger contract discovery', () => {
         expect(ends_out.param_kind).toBe('barrier');
         const ticks = catalog.find(option => option.id === 'TICKHIGH')!;
         expect(ticks.label).toBe('High Tick');
+        expect(ticks.param_kind).toBe('tick');
     });
 
     it('lists reference contracts missing from the real offer list as unavailable', () => {
@@ -104,12 +129,30 @@ describe('Auto Hedger independent pair selection', () => {
     it('requires a barrier for Higher/Lower and Touch/No Touch and digits for digit contracts', () => {
         const higher_lower = {
             ...settings,
-            contract_a: 'CALL|euro_non_atm',
-            contract_b: 'PUT|euro_non_atm',
+            contract_a: 'HIGHER',
+            contract_b: 'LOWER',
         };
         expect(validatePairCompatibility(higher_lower, catalog).errors.join(' ')).toMatch(/barrier for Contract A/);
         const with_barriers = { ...higher_lower, barrier_a: '+0.10', barrier_b: '-0.10' };
         expect(validatePairCompatibility(with_barriers, catalog).errors).toEqual([]);
+        const same_barrier = validatePairCompatibility(
+            { ...higher_lower, barrier_a: '+0.10', barrier_b: '+0.10' },
+            catalog
+        );
+        expect(same_barrier.errors).toEqual([]);
+        expect(same_barrier.relation).toBe('opposing');
+        expect(same_barrier.outcomes.find(item => item.key === 'both_win')!.possible).toBe(false);
+        expect(same_barrier.outcomes.find(item => item.key === 'both_lose')!.possible).toBe(true);
+        const old_ids = validatePairCompatibility(
+            { ...settings, contract_a: 'CALL|euro_non_atm', contract_b: 'PUT|euro_non_atm', barrier_a: '+0.10', barrier_b: '-0.10' },
+            catalog
+        );
+        expect(old_ids.errors).toEqual([]);
+        const bad_tick = validatePairCompatibility(
+            { ...settings, contract_a: 'TICKHIGH', contract_b: 'TICKLOW', prediction_a: '0', prediction_b: '11' },
+            catalog
+        );
+        expect(bad_tick.errors.join(' ')).toMatch(/selected tick must be from 1 to 10/);
 
         const match = { ...settings, contract_a: 'DIGITMATCH', contract_b: 'DIGITDIFF', prediction_a: '7', prediction_b: '7' };
         const compat = validatePairCompatibility(match, catalog);
@@ -167,7 +210,7 @@ describe('Auto Hedger independent pair selection', () => {
                 symbol: '',
                 stake_a: '0',
                 duration: '50',
-                contract_a: 'CALL|euro_non_atm',
+                contract_a: 'HIGHER',
                 barrier_a: '',
                 stop_loss: '0',
                 max_exposure: '0',

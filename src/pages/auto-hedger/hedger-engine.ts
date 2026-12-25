@@ -477,11 +477,19 @@ export class HedgerEngine {
     }
 
     private proposalRequest(side: TContractSide): Record<string, unknown> {
+        // Deriv now refuses CALL/PUT with a barrier. Use HIGHER/LOWER for
+        // barrier Rise/Fall contracts, whichever contract type was discovered.
+        const contract_type =
+            (side.contract_type === 'CALL' || side.contract_type === 'PUT') && side.param_kind === 'barrier'
+                ? side.contract_type === 'CALL'
+                    ? 'HIGHER'
+                    : 'LOWER'
+                : side.contract_type;
         const request: Record<string, unknown> = {
             proposal: 1,
             amount: round2(side.stake),
             basis: 'stake',
-            contract_type: side.contract_type,
+            contract_type,
             currency: this.account.currency,
             duration: Math.trunc(side.duration),
             duration_unit: side.duration_unit,
@@ -490,6 +498,8 @@ export class HedgerEngine {
         };
         if (side.param_kind === 'digit') {
             request.barrier = String(Math.trunc(Number(side.prediction)));
+        } else if (side.param_kind === 'tick') {
+            request.selected_tick = Math.trunc(Number(side.prediction));
         } else if (side.param_kind === 'barrier') {
             if (side.second_barrier) {
                 const parts = side.barrier.split(',').map(part => part.trim());

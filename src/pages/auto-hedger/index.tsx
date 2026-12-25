@@ -7,6 +7,7 @@ import { useTradingSession } from '@/pages/trading-tools/use-trading-session';
 import { fetchContractCatalog, HedgerEngine, THedgerCard, THedgerSnapshot } from './hedger-engine';
 import {
     CYCLE_DELAYS,
+    defaultBarrierFor,
     DURATION_UNITS,
     effectiveDurations,
     effectiveStakes,
@@ -19,6 +20,7 @@ import {
     parsePositive,
     parseWhole,
     RECOVERY_MODES,
+    resolveOptionId,
     saveSettings,
     TContractOption,
     TDurationUnit,
@@ -200,9 +202,14 @@ const AutoHedger = () => {
     React.useEffect(() => {
         if (!catalog.length) return;
         setSettings(previous => {
-            const has_a = catalog.some(option => option.id === previous.contract_a);
-            const has_b = catalog.some(option => option.id === previous.contract_b);
-            if (has_a && has_b) return previous;
+            const resolved_a = resolveOptionId(previous.contract_a, catalog);
+            const resolved_b = resolveOptionId(previous.contract_b, catalog);
+            const has_a = catalog.some(option => option.id === resolved_a);
+            const has_b = catalog.some(option => option.id === resolved_b);
+            if (has_a && has_b) {
+                if (resolved_a === previous.contract_a && resolved_b === previous.contract_b) return previous;
+                return { ...previous, contract_a: resolved_a, contract_b: resolved_b };
+            }
             const pick_a = !has_a ? catalog.find(option => option.id === 'CALL') ?? catalog[0] : null;
             const pick_b = !has_b
                 ? catalog.find(option => option.id === 'PUT') ??
@@ -211,6 +218,8 @@ const AutoHedger = () => {
                 : null;
             return {
                 ...previous,
+                contract_a: resolved_a,
+                contract_b: resolved_b,
                 ...(pick_a ? { contract_a: pick_a.id } : {}),
                 ...(pick_b ? { contract_b: pick_b.id } : {}),
             };
@@ -456,6 +465,29 @@ const AutoHedger = () => {
 
     const actual_pair = snapshot?.pair ?? pair;
 
+    const changeContract = (side: 'A' | 'B', option_id: string) => {
+        const option = catalog.find(item => item.id === option_id);
+        const next: Partial<TSettings> = side === 'A' ? { contract_a: option_id } : { contract_b: option_id };
+        if (option?.param_kind === 'barrier') {
+            const current = side === 'A' ? settings.barrier_a.trim() : settings.barrier_b.trim();
+            if (!current) {
+                if (side === 'A') next.barrier_a = defaultBarrierFor(option);
+                else next.barrier_b = defaultBarrierFor(option);
+            }
+        }
+        if (option?.param_kind === 'tick') {
+            const valid = (value: string) => /^([1-9]|10)$/.test(value.trim());
+            if (side === 'A' && !valid(settings.prediction_a)) next.prediction_a = '5';
+            if (side === 'B' && !valid(settings.prediction_b)) next.prediction_b = '5';
+        }
+        if (option?.param_kind === 'digit') {
+            const valid = (value: string) => /^[0-9]$/.test(value.trim());
+            if (side === 'A' && !valid(settings.prediction_a)) next.prediction_a = '5';
+            if (side === 'B' && !valid(settings.prediction_b)) next.prediction_b = '5';
+        }
+        patch(next);
+    };
+
     const renderContractSelect = (side: 'A' | 'B') => {
         const value = side === 'A' ? settings.contract_a : settings.contract_b;
         return (
@@ -463,7 +495,7 @@ const AutoHedger = () => {
                 value={value}
                 disabled={is_running || catalog_loading}
                 aria-label={`Contract ${side}`}
-                onChange={event => patch(side === 'A' ? { contract_a: event.target.value } : { contract_b: event.target.value })}
+                onChange={event => changeContract(side, event.target.value)}
             >
                 {!catalog.length && (
                     <option value={value}>{catalog_loading ? 'Loading…' : 'Sign in'}</option>
@@ -483,6 +515,24 @@ const AutoHedger = () => {
 
     const side_params = (side: 'A' | 'B') => {
         const config = side === 'A' ? side_a : side_b;
+        if (config.param_kind === 'tick') {
+            return (
+                <label className='hx-field'>
+                    <span>Selected tick (1 to 10)</span>
+                    <input
+                        type='number'
+                        min='1'
+                        max='10'
+                        step='1'
+                        value={side === 'A' ? settings.prediction_a : settings.prediction_b}
+                        disabled={is_running}
+                        onChange={event =>
+                            patch(side === 'A' ? { prediction_a: event.target.value } : { prediction_b: event.target.value })
+                        }
+                    />
+                </label>
+            );
+        }
         if (config.param_kind === 'digit') {
             return (
                 <label className='hx-field'>

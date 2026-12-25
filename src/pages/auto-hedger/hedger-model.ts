@@ -8,7 +8,7 @@ export type TRecoveryMode = 'fixed' | 'martingale' | 'combined' | 'independent';
 export type TUnmatchedPolicy = 'stop' | 'retry';
 export type THedgerMode = 'auto' | 'demo' | 'real';
 export type TDurationUnit = 't' | 's' | 'm' | 'h' | 'd';
-export type TContractParamKind = 'none' | 'barrier' | 'digit';
+export type TContractParamKind = 'none' | 'barrier' | 'digit' | 'tick';
 export type TPairRelation = 'opposing' | 'same' | 'mixed';
 
 export type TSettings = {
@@ -156,8 +156,10 @@ export const RECOVERY_MODES: Array<{ value: TRecoveryMode; label: string; descri
  * list that are missing from the response are shown as unavailable.
  */
 export const REFERENCE_CONTRACTS: Array<{ contract_type: string; label: string; category: string }> = [
-    { contract_type: 'CALL', label: 'Rise / Higher', category: 'Rise / Fall' },
-    { contract_type: 'PUT', label: 'Fall / Lower', category: 'Rise / Fall' },
+    { contract_type: 'CALL', label: 'Rise', category: 'Rise / Fall' },
+    { contract_type: 'PUT', label: 'Fall', category: 'Rise / Fall' },
+    { contract_type: 'HIGHER', label: 'Higher', category: 'Higher / Lower' },
+    { contract_type: 'LOWER', label: 'Lower', category: 'Higher / Lower' },
     { contract_type: 'DIGITEVEN', label: 'Even', category: 'Digits' },
     { contract_type: 'DIGITODD', label: 'Odd', category: 'Digits' },
     { contract_type: 'DIGITOVER', label: 'Digit Over', category: 'Digits' },
@@ -277,10 +279,13 @@ export const contractParamKind = (
     if (['DIGITMATCH', 'DIGITDIFF', 'DIGITOVER', 'DIGITUNDER'].includes(type)) {
         return { param_kind: 'digit', second_barrier: false };
     }
+    if (['TICKHIGH', 'TICKLOW'].includes(type)) {
+        return { param_kind: 'tick', second_barrier: false };
+    }
     if (['RANGE', 'UPORDOWN'].includes(type)) {
         return { param_kind: 'barrier', second_barrier: true };
     }
-    if (['ONETOUCH', 'NOTOUCH', 'EXPIRYMISS', 'EXPIRYRANGE'].includes(type)) {
+    if (['HIGHER', 'LOWER', 'ONETOUCH', 'NOTOUCH', 'EXPIRYMISS', 'EXPIRYRANGE'].includes(type)) {
         return { param_kind: 'barrier', second_barrier: false };
     }
     if ((type === 'CALL' || type === 'PUT') && /non_atm/i.test(barrier_category ?? '')) {
@@ -291,6 +296,7 @@ export const contractParamKind = (
 
 const CATEGORY_NAMES: Record<string, string> = {
     callput: 'Rise / Fall',
+    higherlower: 'Higher / Lower',
     digits: 'Digits',
     touchnotouch: 'Touch / No Touch',
     endsinout: 'Ends In / Ends Out',
@@ -310,6 +316,8 @@ const CATEGORY_NAMES: Record<string, string> = {
 const TYPE_LABELS: Record<string, string> = {
     CALL: 'Rise',
     PUT: 'Fall',
+    HIGHER: 'Higher',
+    LOWER: 'Lower',
     DIGITEVEN: 'Even',
     DIGITODD: 'Odd',
     DIGITOVER: 'Digit Over',
@@ -328,6 +336,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 const categoryFor = (offer: TOffer, contract_type: string): string => {
     const type = contract_type.toUpperCase();
+    if (type === 'HIGHER' || type === 'LOWER') return 'Higher / Lower';
     if (type === 'EXPIRYMISS' || type === 'EXPIRYRANGE') return 'Ends In / Ends Out';
     if (type === 'RANGE' || type === 'UPORDOWN') return 'Range';
     if (type === 'TICKHIGH' || type === 'TICKLOW') return 'Tick Contracts';
@@ -339,11 +348,16 @@ const categoryFor = (offer: TOffer, contract_type: string): string => {
     return offer.contract_category || 'Other';
 };
 
+/**
+ * Deriv's Options API expects HIGHER/LOWER for barrier Rise/Fall contracts.
+ * Older responses list the same products as CALL/PUT with a non-ATM barrier
+ * category. Map both shapes to the same option id and API contract type.
+ */
 const optionIdFor = (offer: TOffer): string => {
     const type = offer.contract_type.toUpperCase();
     const { param_kind } = contractParamKind(type, offer.barrier_category);
     if ((type === 'CALL' || type === 'PUT') && param_kind === 'barrier') {
-        return `${type}|${(offer.barrier_category ?? 'non_atm').toLowerCase()}`;
+        return type === 'CALL' ? 'HIGHER' : 'LOWER';
     }
     return type;
 };
@@ -356,21 +370,23 @@ const optionIdFor = (offer: TOffer): string => {
 export const buildContractCatalog = (offers: TOffer[]): TContractOption[] => {
     const by_id = new Map<string, TContractOption>();
     for (const offer of offers) {
-        const type = (offer.contract_type ?? '').toUpperCase();
-        if (!type) continue;
-        const id = optionIdFor({ ...offer, contract_type: type });
+        const raw_type = (offer.contract_type ?? '').toUpperCase();
+        if (!raw_type) continue;
+        const id = optionIdFor({ ...offer, contract_type: raw_type });
         if (by_id.has(id)) continue;
-        const { param_kind, second_barrier } = contractParamKind(type, offer.barrier_category);
-        const is_barrier_call = (type === 'CALL' || type === 'PUT') && param_kind === 'barrier';
-        let label = offer.contract_display?.trim() || TYPE_LABELS[type] || type;
-        if (is_barrier_call) {
-            label = type === 'CALL' ? 'Higher' : 'Lower';
-        }
-        let category = categoryFor(offer, type);
+        const { param_kind, second_barrier } = contractParamKind(raw_type, offer.barrier_category);
+        const is_barrier_call = (raw_type === 'CALL' || raw_type === 'PUT') && param_kind === 'barrier';
+        const contract_type = is_barrier_call ? (raw_type === 'CALL' ? 'HIGHER' : 'LOWER') : raw_type;
+        const label = is_barrier_call
+            ? contract_type === 'HIGHER'
+                ? 'Higher'
+                : 'Lower'
+            : offer.contract_display?.trim() || TYPE_LABELS[contract_type] || contract_type;
+        let category = categoryFor(offer, raw_type);
         if (is_barrier_call) category = 'Higher / Lower';
         by_id.set(id, {
             id,
-            contract_type: type,
+            contract_type,
             label,
             category,
             contract_category: offer.contract_category,
@@ -389,23 +405,47 @@ export const unavailableReferenceContracts = (catalog: TContractOption[]): Array
     return REFERENCE_CONTRACTS.filter(item => !types.has(item.contract_type));
 };
 
+/** Move old CALL/PUT non-ATM ids to HIGHER/LOWER when the market offers them. */
+export const resolveOptionId = (option_id: string, catalog: TContractOption[]): string => {
+    if (catalog.some(option => option.id === option_id)) return option_id;
+    const type = option_id.split('|')[0].toUpperCase();
+    if (/non_atm/i.test(option_id) && type === 'CALL') {
+        const higher = catalog.find(option => option.contract_type === 'HIGHER');
+        if (higher) return higher.id;
+    }
+    if (/non_atm/i.test(option_id) && type === 'PUT') {
+        const lower = catalog.find(option => option.contract_type === 'LOWER');
+        if (lower) return lower.id;
+    }
+    return option_id;
+};
+
 export const getContractOption = (option_id: string, catalog: TContractOption[]): TContractOption | null => {
     const exact = catalog.find(option => option.id === option_id);
     if (exact) return exact;
     const type = option_id.split('|')[0].toUpperCase();
-    const by_type = catalog.find(option => option.contract_type === type);
+    const is_non_atm = /non_atm/i.test(option_id);
+    const mapped_type = is_non_atm && type === 'CALL' ? 'HIGHER' : is_non_atm && type === 'PUT' ? 'LOWER' : type;
+    const by_type = catalog.find(option => option.contract_type === mapped_type);
     if (by_type) return by_type;
-    const ref = REFERENCE_CONTRACTS.find(item => item.contract_type === type);
+    const ref = REFERENCE_CONTRACTS.find(item => item.contract_type === mapped_type);
     if (!ref) return null;
-    const { param_kind, second_barrier } = contractParamKind(type);
+    const { param_kind, second_barrier } = contractParamKind(mapped_type);
     return {
         id: option_id,
-        contract_type: type,
+        contract_type: mapped_type,
         label: ref.label,
         category: ref.category,
         param_kind,
         second_barrier,
     };
+};
+
+/** A safe starting barrier for a barrier contract, based on the contract type. */
+export const defaultBarrierFor = (option: Pick<TContractOption, 'contract_type' | 'second_barrier'>): string => {
+    if (option.second_barrier) return '-0.10, +0.10';
+    if (option.contract_type.toUpperCase() === 'LOWER') return '-0.10';
+    return '+0.10';
 };
 
 /* ------------------------------------------------------------------ */
@@ -521,10 +561,10 @@ export const validatePairCompatibility = (
 
     if (catalog.length) {
         const available = new Set(catalog.map(option => option.id));
-        if (!available.has(settings.contract_a)) {
+        if (!available.has(resolveOptionId(settings.contract_a, catalog))) {
             errors.push(`Contract A (${side_a.label}) is not offered for this market. Choose another contract or market.`);
         }
-        if (!available.has(settings.contract_b)) {
+        if (!available.has(resolveOptionId(settings.contract_b, catalog))) {
             errors.push(`Contract B (${side_b.label}) is not offered for this market. Choose another contract or market.`);
         }
     }
@@ -544,6 +584,12 @@ export const validatePairCompatibility = (
             const digit = Number(side.prediction);
             if (!Number.isInteger(digit) || digit < 0 || digit > 9) {
                 errors.push(`Contract ${key} prediction digit must be from 0 to 9.`);
+            }
+        }
+        if (side.param_kind === 'tick') {
+            const tick = Number(side.prediction);
+            if (!Number.isInteger(tick) || tick < 1 || tick > 10) {
+                errors.push(`Contract ${key} selected tick must be from 1 to 10.`);
             }
         }
     };
@@ -570,6 +616,12 @@ export const validatePairCompatibility = (
     ) {
         relation = 'opposing';
         note = 'Rise and Fall oppose each other. If the exit price equals the entry price, both sides can lose.';
+    } else if (pair_key === 'HIGHER+LOWER' && sameBarrier(side_a, side_b)) {
+        relation = 'opposing';
+        note = 'Higher and Lower use the same barrier. One side wins unless the exit spot equals the barrier, then both sides lose.';
+    } else if (pair_key === 'HIGHER+LOWER') {
+        relation = 'mixed';
+        note = 'Higher and Lower use different barriers. The contracts can both win, and both can lose.';
     } else if (pair_key === 'DIGITEVEN+DIGITODD') {
         relation = 'opposing';
         strict_complement = true;
@@ -718,6 +770,7 @@ export const validateSettings = (settings: TSettings, ctx: TValidationContext): 
     const side_b = getSide(settings, 'B', ctx.catalog);
     const needs_barrier = side_a.param_kind === 'barrier' || side_b.param_kind === 'barrier';
     const needs_digit = side_a.param_kind === 'digit' || side_b.param_kind === 'digit';
+    const needs_tick = side_a.param_kind === 'tick' || side_b.param_kind === 'tick';
     // Only repeat parameter checks here when the catalog is not loaded yet.
     if (!ctx.catalog.length) {
         if (needs_barrier) {
@@ -732,6 +785,16 @@ export const validateSettings = (settings: TSettings, ctx: TValidationContext): 
             }
             if (side_b.param_kind === 'digit' && (!Number.isInteger(digit_b) || digit_b < 0 || digit_b > 9)) {
                 errors.push('Contract B prediction digit must be from 0 to 9.');
+            }
+        }
+        if (needs_tick) {
+            const tick_a = Number(settings.prediction_a);
+            const tick_b = Number(settings.prediction_b);
+            if (side_a.param_kind === 'tick' && (!Number.isInteger(tick_a) || tick_a < 1 || tick_a > 10)) {
+                errors.push('Contract A selected tick must be from 1 to 10.');
+            }
+            if (side_b.param_kind === 'tick' && (!Number.isInteger(tick_b) || tick_b < 1 || tick_b > 10)) {
+                errors.push('Contract B selected tick must be from 1 to 10.');
             }
         }
     }
@@ -1004,7 +1067,7 @@ export const saveDailyRecord = (record: TDailyRecord): void => {
 
 const LEGACY_PAIR_MAP: Record<string, [string, string]> = {
     rise_fall: ['CALL', 'PUT'],
-    higher_lower: ['CALL|euro_non_atm', 'PUT|euro_non_atm'],
+    higher_lower: ['HIGHER', 'LOWER'],
     even_odd: ['DIGITEVEN', 'DIGITODD'],
     match_differ: ['DIGITMATCH', 'DIGITDIFF'],
     touch_notouch: ['ONETOUCH', 'NOTOUCH'],
@@ -1035,6 +1098,11 @@ export const migrateSettings = (raw: Record<string, unknown>): TSettings => {
             next.prediction_b = raw.prediction;
         }
     }
+    // Older saves used CALL|euro_non_atm / PUT|euro_non_atm for Higher/Lower.
+    const legacy_contract = (id: string): string =>
+        /^CALL\|.*non_atm/i.test(id) ? 'HIGHER' : /^PUT\|.*non_atm/i.test(id) ? 'LOWER' : id;
+    next.contract_a = legacy_contract(next.contract_a);
+    next.contract_b = legacy_contract(next.contract_b);
     if (!raw.execution_mode) {
         // v1 settings always ran a fixed number of cycles.
         next.execution_mode = 'limited';
