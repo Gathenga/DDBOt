@@ -27,3 +27,4 @@ jobs:
           git add src/
           git commit -m "feat: redesign Auto Hedger 2.0 and platform sidebar"
           git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
+# trigger 1
