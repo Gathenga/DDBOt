@@ -34,6 +34,7 @@ describe('validateBotXml', () => {
         expect(result.block_count).toBe(4);
         expect(result.top_level_blocks).toBe(2);
         expect(result.contract_types).toContain('Rise/Fall');
+        expect(result.supported_blocks).toHaveLength(0);
         expect(result.unsupported_blocks).toHaveLength(0);
         expect(result.bot_name).toBe('bot');
         expect(result.is_dbot).toBe(true);
@@ -95,9 +96,32 @@ describe('validateBotXml', () => {
         expect(cleaned).toContain('type="purchase"');
         expect(cleaned).toContain('type="notify"');
         expect(cleaned.match(/type="useless_block"/g)).toHaveLength(2);
-        expect(normaliseLegacyBotXml('<block collapsed="true" type="btnotify"></block>')).toContain(
-            'type="notify"'
-        );
+        expect(normaliseLegacyBotXml('<block collapsed="true" type="btnotify"></block>')).toContain('type="notify"');
+    });
+
+    it('turns legacy stake and duration fields into value inputs', () => {
+        const legacy =
+            '<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true"><block type="trade_definition_tradeoptions"><field name="DURATIONTYPE_LIST">t</field><field name="DURATION">5</field><field name="AMOUNT">2</field></block></xml>';
+        const cleaned = normaliseLegacyBotXml(legacy);
+        const document = new DOMParser().parseFromString(cleaned, 'application/xml');
+        const block = document.getElementsByTagName('block')[0];
+        expect(block.querySelector('field[name="AMOUNT"]')).toBeNull();
+        expect(block.querySelector('field[name="DURATION"]')).toBeNull();
+        expect(
+            block.querySelector('value[name="AMOUNT"] shadow[type="math_number_positive"] field[name="NUM"]')
+                ?.textContent
+        ).toBe('2');
+        expect(
+            block.querySelector('value[name="DURATION"] shadow[type="math_number_positive"] field[name="NUM"]')
+                ?.textContent
+        ).toBe('5');
+    });
+
+    it('keeps modern stake and duration value inputs unchanged', () => {
+        const modern =
+            '<xml xmlns="https://developers.google.com/blockly/xml" is_dbot="true"><block type="trade_definition_tradeoptions"><value name="AMOUNT"><shadow type="math_number_positive"><field name="NUM">1</field></shadow></value><value name="DURATION"><shadow type="math_number_positive"><field name="NUM">3</field></shadow></value><field name="AMOUNT">9</field></block></xml>';
+        const cleaned = normaliseLegacyBotXml(modern);
+        expect(cleaned).toBe(modern);
     });
 
     it('formats file sizes', () => {

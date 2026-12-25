@@ -49,12 +49,67 @@ const LEGACY_BLOCK_ALIASES: Record<string, string> = {
     set_sl: 'useless_block',
 };
 
-export const normaliseLegacyBotXml = (xml: string): string =>
-    xml.replace(
+const LEGACY_TRADE_OPTION_FIELDS = ['AMOUNT', 'DURATION'];
+
+/**
+ * Old bots stored stake and duration as plain fields on the trade options
+ * block. The current block reads value inputs, so those bots loaded with a
+ * blank stake and duration and could not trade. Add a value block for each
+ * old field when the modern value input is missing. Nothing is changed when
+ * the modern input already exists.
+ */
+const migrateLegacyTradeOptions = (xml: string): string => {
+    if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') return xml;
+    try {
+        const document = new DOMParser().parseFromString(xml, 'application/xml');
+        if (document.getElementsByTagName('parsererror').length > 0) return xml;
+        let changed = false;
+
+        Array.from(document.getElementsByTagName('block'))
+            .filter(block => block.getAttribute('type') === 'trade_definition_tradeoptions')
+            .forEach(block => {
+                const children = Array.from(block.children);
+                LEGACY_TRADE_OPTION_FIELDS.forEach(name => {
+                    const has_value = children.some(
+                        child => child.tagName.toLowerCase() === 'value' && child.getAttribute('name') === name
+                    );
+                    if (has_value) return;
+                    const field = children.find(
+                        child => child.tagName.toLowerCase() === 'field' && child.getAttribute('name') === name
+                    );
+                    if (!field) return;
+                    const value = (field.textContent ?? '').trim();
+                    if (!/^\d+(\.\d+)?$/.test(value) || Number(value) <= 0) return;
+
+                    const namespace = field.namespaceURI;
+                    const value_node = document.createElementNS(namespace, 'value');
+                    value_node.setAttribute('name', name);
+                    const shadow = document.createElementNS(namespace, 'shadow');
+                    shadow.setAttribute('type', 'math_number_positive');
+                    const number_field = document.createElementNS(namespace, 'field');
+                    number_field.setAttribute('name', 'NUM');
+                    number_field.textContent = value;
+                    shadow.appendChild(number_field);
+                    value_node.appendChild(shadow);
+                    block.replaceChild(value_node, field);
+                    changed = true;
+                });
+            });
+
+        return changed ? new XMLSerializer().serializeToString(document) : xml;
+    } catch {
+        return xml;
+    }
+};
+
+export const normaliseLegacyBotXml = (xml: string): string => {
+    const with_aliases = xml.replace(
         /(<block\b[^>]*\btype=)(["'])(apollo_purchase|btnotify|set_tp|set_sl)\2/g,
         (_match, prefix: string, quote: string, type: string) =>
             `${prefix}${quote}${LEGACY_BLOCK_ALIASES[type] ?? type}${quote}`
     );
+    return migrateLegacyTradeOptions(with_aliases);
+};
 
 const titleize = (value: string) =>
     value
