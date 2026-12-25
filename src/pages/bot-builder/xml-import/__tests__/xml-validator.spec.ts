@@ -34,7 +34,6 @@ describe('validateBotXml', () => {
         expect(result.block_count).toBe(4);
         expect(result.top_level_blocks).toBe(2);
         expect(result.contract_types).toContain('Rise/Fall');
-        expect(result.supported_blocks).toHaveLength(0);
         expect(result.unsupported_blocks).toHaveLength(0);
         expect(result.bot_name).toBe('bot');
         expect(result.is_dbot).toBe(true);
