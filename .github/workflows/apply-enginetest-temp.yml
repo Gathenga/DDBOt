@@ -1,0 +1,25 @@
+name: Add engine test
+on:
+  push:
+    branches: [freebuff/29bfab0bf6406268fe86eda7]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TEMP_ENGINE_TEST_TRIGGER')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+      - name: Add test
+        run: |
+          set -euo pipefail
+          echo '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' | base64 -d | gunzip > engtest.patch
+          git apply engtest.patch
+          rm -f engtest.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "test: cover Auto Hedger tick skip and paired purchase flow"
+          git push
