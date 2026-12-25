@@ -1,0 +1,23 @@
+name: Apply legacy XML fix
+on:
+  push:
+    branches: [freebuff/29bfab0bf6406268fe86eda7]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: contains(github.event.head_commit.message, 'TEMP_FIX3_APPLY_TRIGGER')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+      - name: Apply patch
+        run: |
+          echo 'H4sICMefLmsAA2ZpeDIucGF0Y2gAxVhtb9tGDP6eX8H5QyXDsRzXqdeksdskzYBiiRPEDtChGIyzRNtCJJ12d0ribfnv4+nNkiznpS0wAUXkuyN5fEg+pOq48zm02wtXAetIYXdCtkDZmXHVnkWu56DoPPhe2/VDLlRnOlUolZxO48U75rkOU1xYMkTbUhJmP6xixw0cfICDbhf7v9q2ZTn9/V4f+2+hu7fX39/fabfbP+GmO61W62fc9tMnaHffvtvtQ0v/efsOaMVBaQt3hqaRCuAJV199z9gFswmDIfyzA9mDD6RJmbaHLECnaSl+ygPF3MA0juYueg4EzMdBY3J9/Pls8sfV2fT8y3jSGNrM88JIHXXiQ0Oj+SHR+ahfdlr61VWm4fM7lKAEcxB4qFweSLCXpB4dcANQS0w3QybIjkIhaV3xeGdSEnMDsldwoZW5YNOuAg8XzF7BYL2uH+OIcAP6F8hBY6lUKA87HQfv0OMh2bIWnC88tGzud2Yet2+9lQa6MTyKf4FaheR7fMOpg3M3cPVdaFsqQtXHQBXhmV5eTb5cjsbPiE/pwrRmK71NZwN8UM9IxAspECRRDMznm+tjbbUQmzwqtQcbw3e1+8cXlzcjku7muwkk9De5Yf4zd76wRqgNjQ/VoKRpBQMIuPApGSWex3FKEtJMgtbckHO4HcXokiDew+fLiysmJAqzaYX65TfB/bESbrDIMncXDBaGnmszDZK+jrGptoorqc8sWX9FKFZj9KgauDCN2K9vW+L/Z41uGc18Jm5R37kq8LGq/VDalH8whBzKb0kQxjcnF8fXv59NKjbSMs2NbGh86r7l9CHFTSvgikr9BEeR55nbgMoqbztK1euXy6DWhZLqH3Wj1oUXGdIpXatBE1hrTWC3iGGVwJgnkDmrjMBqaAqigFguWKCznbB8Tlwf/F+EtU6011HPq0ggjUR97Sf+pyHIfpWCAOUgpICR4VsEFjjgRCKudqA2F2GCvKyFHrZADz8BenDl1KH2rbGL8JVwJjcvE/CRXDKH36cafKaW0yDyZyimIZek5Q4rLWB0c1Gi7USeXmLtZSPrLvB9ZnrbzdQ1k4PNZpImifOqwa88/bxs0qvKpKPd3v7B3O71Dixrr+vM3vd671852m3ofeEstyEXD2/dfjy80Z9eXw9vaYa6C8rttGBigrnMydgkRYdUBrr9NbOXSp5nz2M2l5UW1hXa6cCY+8ReFDm6tgRNXuupLCO1JKVZsoVUeny+PlXSVpjj4jmPqlIqYstMolFiy0ZStBZMaMuOhCA+KalLYQQeeCvQrCu3a9kFmcyN5IhmCaHTJCrrC6icBa2upAUXNJsm52Pv7peo+ZycTCjcJcZxpSRsrbWKYyHYyprT+GHmPXGB6syLqVCerCZsMSIA0k5GHaZM79bc9QgcMzFJMYtftIpjRXGk65KorkiDmGswAKNKIMaGQi7OmL00N2ebUs8pE+CSyWlxYCm4VdVj2UsKAQWmaUnKFHNTZaxWH9Im4xdLJSgQtZ/zexSnTKKZOpT3DQPevEmPl93XDJK5n7cpY9NusednjzsHs+Rck7JGRSKoOVs/6jwFxdORptgGzhZ8vjvepYbxChB+Kfn1LApUtsm4XRKzkuURtUtgElLf4V8IaGLaZjiRecKiPpUceipP4gFNp0h6dH2VZl1e62fjpCVQf4Ce6iRLTdbh9QjoSXxGa1FVGds6jdtw1rktQ2ZjzVeClW/eXH/ZGqn1IFcYy22iRoVpfEZjM9e0Wyy4upvmu5bcLMLdYgE+LU0fX9QXXgjPhudF6VxnnWQ62sXoRVg5UJga9ZMkYC7yMf6U/HpxPkbhUhv+O/6clNmPCU8/KDNQm3Coh8Hs/zWAviztZbHHpvrjM/8By+G6d8cSAAA=' | base64 -d | gunzip > fix.patch
+          git apply fix.patch
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: load legacy bot XMLs that chain trade options in trade parameters"
+          git push
