@@ -61,6 +61,14 @@ const HedgeIcon = (
     </Icon>
 );
 
+const SpeedIcon = (
+    <Icon>
+        <path d='M4 13a8 8 0 0 1 16 0' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' />
+        <path d='m12 13 3.6-3.6' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' />
+        <path d='M6 17h2M11 17h2M16 17h2' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' />
+    </Icon>
+);
+
 const ScanIcon = (
     <Icon>
         <circle cx='11' cy='11' r='6.2' stroke='currentColor' strokeWidth='1.8' />
@@ -128,6 +136,7 @@ const PLATFORM_NAV: TNavGroup[] = [
             { id: 'bot-builder', label: 'Bot Builder', tab: 1, icon: BuilderIcon },
             { id: 'trading-bots', label: 'Trading Bots', tab: 4, icon: BotsIcon },
             { id: 'auto-hedger', label: 'Auto Hedger', path: '/auto-hedger', icon: HedgeIcon },
+            { id: 'speed-bot', label: 'Speed Bot', path: '/speed-bot', icon: SpeedIcon },
         ],
     },
     {
