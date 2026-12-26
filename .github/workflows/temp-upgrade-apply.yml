@@ -27,3 +27,4 @@ jobs:
           git add src/app/App.tsx src/components/layout/platform-nav/platform-nav.tsx src/pages/auto-hedger src/pages/speed-bot src/pages/adaptive-hedge
           git commit -m "feat: fix hedging engines and add Adaptive Hedge AI"
           git push
+# trigger
