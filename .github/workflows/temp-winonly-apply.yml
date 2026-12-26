@@ -28,3 +28,4 @@ jobs:
           if git diff --cached --quiet; then echo "No changes to commit"; exit 0; fi
           git commit -m "feat: make Adaptive Hedge AI win-only with win filter and add clear/reset controls"
           git push
+# trigger
