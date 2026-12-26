@@ -401,6 +401,53 @@ export class HedgerEngine {
         this.emit();
     }
 
+    /** Keep the PAUSED phase even when status text changes during an open cycle. */
+    private setRunStatus(text: string): void {
+        if (this.paused && !this.halted && !this.stop_requested) {
+            this.setStatus('paused', text);
+            return;
+        }
+        this.setStatus('running', text);
+    }
+
+    /**
+     * Clear the local display history and statistics. Active contracts stay
+     * monitored, open contract ids are kept, and configuration is untouched.
+     * This never deletes real Deriv account transactions.
+     */
+    clearHistory(scope: 'session' | 'all'): void {
+        const stats = this.snapshot.stats;
+        const keep_cycles = this.isRunning();
+        try {
+            if (scope === 'all') {
+                window.localStorage.removeItem('davies-auto-hedger-daily-v1');
+                window.localStorage.removeItem('davies-auto-hedger-sessions');
+                this.daily = loadDailyRecord(this.account.loginid);
+            }
+        } catch {
+            // Local storage can be blocked. The in-memory reset still applies.
+        }
+        const fresh = emptyStats(keep_cycles ? stats.cycles_total : maxCycles(this.settings), scope === 'all' ? 0 : stats.daily_pnl);
+        this.snapshot = {
+            ...this.snapshot,
+            history: [],
+            log: [],
+            stats: {
+                ...fresh,
+                cycles_completed: keep_cycles ? stats.cycles_completed : 0,
+                current_cycle: keep_cycles ? stats.current_cycle : 0,
+                cycles_total: keep_cycles ? stats.cycles_total : fresh.cycles_total,
+                cycles_remaining: keep_cycles ? stats.cycles_remaining : fresh.cycles_remaining,
+            },
+        };
+        this.log(
+            'info',
+            scope === 'all'
+                ? 'Local page history cleared. Active contracts and bot configuration are kept. Deriv account transactions were not deleted.'
+                : 'Session display cleared. Active contracts and bot configuration are kept. Deriv account transactions were not deleted.'
+        );
+    }
+
     private applyStakes(stake_a: number, stake_b: number): void {
         const base_a = this.pair.a.stake;
         const base_b = this.pair.b.stake;
@@ -801,7 +848,7 @@ export class HedgerEngine {
                 cycles_remaining,
             },
         };
-        this.setStatus('running', `Cycle ${cycle_number}: requesting both quotes`);
+        this.setRunStatus(`Cycle ${cycle_number}: requesting both quotes`);
         this.setCard('A', {
             label: pair.a.label,
             contract_type: pair.a.contract_type,
@@ -855,7 +902,7 @@ export class HedgerEngine {
                 this.finish('error', 'Bot stopped', message, 'error');
                 return;
             }
-            this.setStatus('running', 'Quote failed. Waiting for the next tick to retry.');
+            this.setRunStatus('Quote failed. Waiting for the next tick to retry.');
             this.emit();
             return;
         }
@@ -886,7 +933,7 @@ export class HedgerEngine {
         // Send both purchases in the same tick turn. Do not wait for one result
         // before sending the other. Each purchase is confirmed by its own
         // contract_id before the cards show it as open.
-        this.setStatus('running', `Cycle ${cycle_number}: sending both purchases`);
+        this.setRunStatus(`Cycle ${cycle_number}: sending both purchases`);
         this.setCard('A', { status: 'buying', payout: proposal_a.payout });
         this.setCard('B', { status: 'buying', payout: proposal_b.payout });
         this.emit();
@@ -1005,7 +1052,7 @@ export class HedgerEngine {
                 this.finish('stopped', 'Stopped', 'Stopped by user. No purchase was confirmed.');
                 return;
             }
-            this.setStatus('running', 'Neither purchase was confirmed. Waiting for the next tick.');
+            this.setRunStatus('Neither purchase was confirmed. Waiting for the next tick.');
             this.emit();
             return;
         }
@@ -1018,7 +1065,7 @@ export class HedgerEngine {
         ): Promise<{ settlement_pnl: number; update_status: string }> => {
             if (!bought) return { settlement_pnl: 0, update_status: 'unfilled' };
             const label = side === 'A' ? pair.a.label : pair.b.label;
-            this.setStatus('running', `Monitoring contract ${bought.contract_id} (${label})`);
+            this.setRunStatus(`Monitoring contract ${bought.contract_id} (${label})`);
             const result = await waitForContractUpdate(bought.contract_id, 30 * 60 * 1000);
             this.open_contract_ids.delete(bought.contract_id);
             if (!result.ok) {
@@ -1211,7 +1258,7 @@ export class HedgerEngine {
     }
 
     resume(): void {
-        if (this.snapshot.phase !== 'paused') return;
+        if (!this.paused || this.halted || this.stop_requested) return;
         this.paused = false;
         this.next_cycle_at = null;
         this.setStatus('running', 'Resumed - waiting for the next tick');

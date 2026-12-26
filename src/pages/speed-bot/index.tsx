@@ -161,6 +161,7 @@ const SpeedBot = () => {
     const [busy_action, setBusyAction] = React.useState<string | null>(null);
     const [popup, setPopup] = React.useState<TSpeedResultNotice | null>(null);
     const [confirm_real, setConfirmReal] = React.useState(false);
+    const [confirm_clear, setConfirmClear] = React.useState(false);
     const [now, setNow] = React.useState(() => Date.now());
     const engine_ref = React.useRef<SpeedBotEngine | null>(null);
     const lock_ref = React.useRef(false);
@@ -442,6 +443,25 @@ const SpeedBot = () => {
     const handleHalt = () => {
         engine_ref.current?.emergencyHalt();
         setNotice({ kind: 'error', text: 'Emergency halt active. No new purchase will be sent.' });
+    };
+
+    const handleClearHistory = (scope: 'session' | 'all') => {
+        engine_ref.current?.clearHistory(scope);
+        if (scope === 'all' && !engine_ref.current) {
+            try {
+                window.localStorage.removeItem('davies-speed-bot-daily-v1');
+            } catch {
+                // Local storage can be blocked.
+            }
+        }
+        setConfirmClear(false);
+        setNotice({
+            kind: 'info',
+            text:
+                scope === 'all'
+                    ? 'All local page history cleared on this device. Open contracts stay monitored. Deriv account transactions were not deleted.'
+                    : 'Session display cleared. Open contracts stay monitored. Deriv account transactions were not deleted.',
+        });
     };
 
     const handleCloseActive = async () => {
@@ -1454,8 +1474,17 @@ const SpeedBot = () => {
                                 <span className='sb-step'>09</span>
                                 <h2>Activity feed</h2>
                             </div>
-                            <span className='sb-hint'>{snapshot?.feed.length ?? 0} events</span>
-                        </div>
+                                                            <div className='sb-panel__tools'>
+                                    <span className='sb-hint'>{snapshot?.feed.length ?? 0} events</span>
+                                    <button
+                                        type='button'
+                                        className='sb-btn sb-btn--ghost sb-btn--small'
+                                        onClick={() => setConfirmClear(true)}
+                                    >
+                                        CLEAR HISTORY
+                                    </button>
+                                </div>
+                            </div>
                         <div className='sb-panel__body'>
                             {!snapshot?.feed.length ? (
                                 <div className='sb-empty'>
@@ -1527,6 +1556,38 @@ const SpeedBot = () => {
                             {popup.recovery_active ? `Recovery strategy activated. ${popup.recovery_text}` : popup.recovery_text}
                         </p>
                     )}
+                </div>
+            )}
+
+            {confirm_clear && (
+                <div className='sb-modal' role='dialog' aria-modal='true' aria-label='Clear history'>
+                    <div className='sb-modal__box sb-modal__box--neutral'>
+                        <h3>Clear local trading history?</h3>
+                        <p>
+                            Open contracts stay monitored. Your bot configuration and recovery state are kept. This clears
+                            the Freebuff display and local page data only. Official Deriv account transactions and statements
+                            are not deleted.
+                        </p>
+                        <div className='sb-modal__actions'>
+                            <button
+                                type='button'
+                                className='sb-btn sb-btn--ghost'
+                                onClick={() => handleClearHistory('session')}
+                            >
+                                CLEAR CURRENT SESSION
+                            </button>
+                            <button
+                                type='button'
+                                className='sb-btn sb-btn--stop'
+                                onClick={() => handleClearHistory('all')}
+                            >
+                                CLEAR ALL LOCAL HISTORY
+                            </button>
+                            <button type='button' className='sb-btn sb-btn--ghost' onClick={() => setConfirmClear(false)}>
+                                CANCEL
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 

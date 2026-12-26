@@ -38,6 +38,7 @@ export type TSettings = {
     recovery_mode: TRecoveryMode;
     martingale_multiplier: string;
     max_martingale_steps: string;
+    max_recovery_stake: string;
     martingale_multiplier_a: string;
     martingale_multiplier_b: string;
     max_steps_a: string;
@@ -211,10 +212,11 @@ export const DEFAULT_SETTINGS: TSettings = {
     stop_loss: '5',
     max_exposure: '20',
     max_daily_loss: '20',
-    max_consecutive_losses: '3',
+    max_consecutive_losses: '0',
     recovery_mode: 'fixed',
     martingale_multiplier: '2',
     max_martingale_steps: '3',
+    max_recovery_stake: '10',
     martingale_multiplier_a: '2',
     martingale_multiplier_b: '2',
     max_steps_a: '3',
@@ -985,6 +987,9 @@ export const validateSettings = (settings: TSettings, ctx: TValidationContext): 
         if (!Number.isFinite(parseWhole(settings.max_steps_b))) errors.push('Contract B max steps must be a whole number.');
     }
 
+    const max_recovery_stake = parsePositive(settings.max_recovery_stake);
+    if (!Number.isFinite(max_recovery_stake)) errors.push('Maximum recovery stake must be greater than 0.');
+
     const timeout = parsePositive(settings.execution_timeout_ms);
     if (!Number.isFinite(timeout) || timeout < 2000 || timeout > 60000) {
         errors.push('Execution timeout must be from 2000 to 60000 milliseconds.');
@@ -1099,6 +1104,13 @@ export const computeNextStakes = (
     const multiplier = Math.max(1, parsePositive(settings.martingale_multiplier) || 1);
     const lost = result.pnl < 0;
     const keep_on_win = settings.reset_after_win === false;
+    // Cap every recovery stake at the configured maximum recovery stake.
+    const recovery_cap = parsePositive(settings.max_recovery_stake);
+    const capped = (value: number, step: number): number => {
+        const rounded = round2(value);
+        if (step > 0 && Number.isFinite(recovery_cap) && recovery_cap > 0) return Math.min(rounded, round2(recovery_cap));
+        return rounded;
+    };
 
     if (settings.recovery_mode === 'fixed') {
         return { stake_a: safe_a, stake_b: safe_b, steps: 0, streak_a: 0, streak_b: 0, note: 'Fixed stake' };
@@ -1107,8 +1119,8 @@ export const computeNextStakes = (
     if (settings.recovery_mode === 'martingale') {
         const steps = lost ? Math.min(max_steps, previous.steps + 1) : keep_on_win ? previous.steps : 0;
         return {
-            stake_a: capStake(safe_a, multiplier, steps),
-            stake_b: capStake(safe_b, multiplier, steps),
+            stake_a: capped(capStake(safe_a, multiplier, steps), steps),
+            stake_b: capped(capStake(safe_b, multiplier, steps), steps),
             steps,
             streak_a: 0,
             streak_b: 0,
@@ -1128,8 +1140,8 @@ export const computeNextStakes = (
                 const keep_steps = Math.min(max_steps, previous.steps);
                 const factor_keep = multiplier ** keep_steps;
                 return {
-                    stake_a: round2(safe_a * factor_keep),
-                    stake_b: round2(safe_b * factor_keep),
+                    stake_a: capped(safe_a * factor_keep, keep_steps),
+                    stake_b: capped(safe_b * factor_keep, keep_steps),
                     steps: keep_steps,
                     streak_a: 0,
                     streak_b: 0,
@@ -1142,8 +1154,8 @@ export const computeNextStakes = (
         const loss_to_cover = Math.max(Math.abs(result.session_pnl), Math.abs(result.pnl));
         const factor = Math.min(100, 1 + loss_to_cover / base_cost);
         return {
-            stake_a: round2(safe_a * factor),
-            stake_b: round2(safe_b * factor),
+            stake_a: capped(safe_a * factor, steps),
+            stake_b: capped(safe_b * factor, steps),
             steps,
             streak_a: 0,
             streak_b: 0,
@@ -1159,8 +1171,8 @@ export const computeNextStakes = (
     const streak_a = result.a_won ? (keep_on_win ? previous.streak_a : 0) : Math.min(max_a, previous.streak_a + 1);
     const streak_b = result.b_won ? (keep_on_win ? previous.streak_b : 0) : Math.min(max_b, previous.streak_b + 1);
     return {
-        stake_a: capStake(safe_a, mult_a, streak_a),
-        stake_b: capStake(safe_b, mult_b, streak_b),
+        stake_a: capped(capStake(safe_a, mult_a, streak_a), streak_a),
+        stake_b: capped(capStake(safe_b, mult_b, streak_b), streak_b),
         steps: Math.max(streak_a, streak_b),
         streak_a,
         streak_b,
@@ -1260,13 +1272,31 @@ export const migrateSettings = (raw: Record<string, unknown>): TSettings => {
     return next;
 };
 
+/**
+ * One-time upgrade for saves made before v2. The old default of 3 losing
+ * cycles silently stopped Continuous mode after about three paired cycles.
+ * Continuous now has no cycle cap until the user sets one.
+ */
+const LIMIT_MIGRATION_KEY = 'davies-auto-hedger-limit-migration-v2';
+
+const migrateLimitDefault = (settings: TSettings): TSettings => {
+    try {
+        if (window.localStorage.getItem(LIMIT_MIGRATION_KEY)) return settings;
+        window.localStorage.setItem(LIMIT_MIGRATION_KEY, '1');
+        if (settings.max_consecutive_losses === '3') return { ...settings, max_consecutive_losses: '0' };
+    } catch {
+        // Migration is best effort only.
+    }
+    return settings;
+};
+
 export const loadSettings = (): TSettings => {
     try {
         const raw = window.localStorage.getItem(HEDGER_SETTINGS_KEY);
         if (!raw) return { ...DEFAULT_SETTINGS };
         const parsed = JSON.parse(raw) as Record<string, unknown>;
         if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_SETTINGS };
-        return migrateSettings(parsed);
+        return migrateLimitDefault(migrateSettings(parsed));
     } catch {
         return { ...DEFAULT_SETTINGS };
     }

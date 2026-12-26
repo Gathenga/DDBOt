@@ -160,6 +160,7 @@ const AutoHedger = () => {
     const [notice, setNotice] = React.useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
     const [busy_action, setBusyAction] = React.useState<string | null>(null);
     const [loading_quote, setLoadingQuote] = React.useState(false);
+    const [confirm_clear, setConfirmClear] = React.useState(false);
     const engine_ref = React.useRef<HedgerEngine | null>(null);
     const lock_ref = React.useRef(false);
 
@@ -396,6 +397,29 @@ const AutoHedger = () => {
     const handleHalt = () => {
         engine_ref.current?.emergencyHalt();
         setNotice({ kind: 'error', text: 'Emergency halt active. No new purchase will be sent.' });
+    };
+
+    const handleClearHistory = (scope: 'session' | 'all') => {
+        engine_ref.current?.clearHistory(scope);
+        if (scope === 'all') {
+            setSessionsCount(0);
+            writeSessions(0);
+            if (!engine_ref.current) {
+                try {
+                    window.localStorage.removeItem('davies-auto-hedger-daily-v1');
+                } catch {
+                    // Local storage can be blocked.
+                }
+            }
+        }
+        setConfirmClear(false);
+        setNotice({
+            kind: 'ok',
+            text:
+                scope === 'all'
+                    ? 'All local page history cleared on this device. Active contracts stay monitored. Deriv account transactions were not deleted.'
+                    : 'Session display cleared. Active contracts stay monitored. Deriv account transactions were not deleted.',
+        });
     };
 
     const handleCloseActive = async () => {
@@ -1051,6 +1075,20 @@ const AutoHedger = () => {
                                 </div>
                             )}
 
+                            {settings.recovery_mode !== 'fixed' && (
+                                <label className='hx-field'>
+                                    <span>Maximum recovery stake ({active_currency})</span>
+                                    <input
+                                        type='number'
+                                        min='0'
+                                        step='0.01'
+                                        value={settings.max_recovery_stake}
+                                        disabled={is_running}
+                                        onChange={event => patch({ max_recovery_stake: event.target.value })}
+                                    />
+                                </label>
+                            )}
+
                             {settings.recovery_mode === 'independent' && (
                                 <>
                                     <div className='hx-row'>
@@ -1578,7 +1616,16 @@ const AutoHedger = () => {
                                 <span className='hx-step'>09</span>
                                 <h2>Trading history</h2>
                             </div>
-                            <span className='hx-hint'>{snapshot?.history.length ?? 0} settled cycles</span>
+                            <div className='hx-panel__tools'>
+                                <span className='hx-hint'>{snapshot?.history.length ?? 0} settled cycles</span>
+                                <button
+                                    type='button'
+                                    className='hx-btn hx-btn--soft hx-btn--small'
+                                    onClick={() => setConfirmClear(true)}
+                                >
+                                    CLEAR HISTORY
+                                </button>
+                            </div>
                         </div>
                         <div className='hx-panel__body'>
                             {snapshot?.history.length ? (
@@ -1639,6 +1686,38 @@ const AutoHedger = () => {
                     </section>
                 </main>
             </div>
+
+            {confirm_clear && (
+                <div className='hx-modal' role='dialog' aria-modal='true' aria-label='Clear history'>
+                    <div className='hx-modal__box'>
+                        <h3>Clear local trading history?</h3>
+                        <p>
+                            Active contracts stay monitored. Your bot configuration is kept. This clears the Freebuff
+                            display and local page data only. Official Deriv account transactions and statements are not
+                            deleted.
+                        </p>
+                        <div className='hx-modal__actions'>
+                            <button
+                                type='button'
+                                className='hx-btn hx-btn--soft'
+                                onClick={() => handleClearHistory('session')}
+                            >
+                                CLEAR CURRENT SESSION
+                            </button>
+                            <button
+                                type='button'
+                                className='hx-btn hx-btn--warn'
+                                onClick={() => handleClearHistory('all')}
+                            >
+                                CLEAR ALL LOCAL HISTORY
+                            </button>
+                            <button type='button' className='hx-btn hx-btn--soft' onClick={() => setConfirmClear(false)}>
+                                CANCEL
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </section>
     );
 };

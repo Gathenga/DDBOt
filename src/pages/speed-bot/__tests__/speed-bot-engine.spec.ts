@@ -410,6 +410,66 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(latest(snapshots).stats.session_pnl).toBe(0.9);
     });
 
+    it('CLEAR HISTORY resets displayed statistics but keeps an open contract card monitored', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({ strategy: 'independent', contract_a: 'CALL' });
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        const contract_id = buy_contract_ids()[0];
+
+        engine.clearHistory('session');
+        let state = latest(snapshots) as unknown as { cards: Array<Record<string, unknown>>; active_contracts: number; stats: Record<string, number>; feed: Array<{ text: string }> };
+        expect(state.cards).toHaveLength(1);
+        expect(state.cards[0].status).toBe('open');
+        expect(state.cards[0].contract_id).toBe(contract_id);
+        expect(state.stats.total_trades).toBe(0);
+        expect(state.stats.session_pnl).toBe(0);
+        expect(state.active_contracts).toBe(1);
+        expect(state.feed[0].text).toMatch(/cleared/i);
+        expect(state.feed[0].text).toMatch(/not deleted/);
+
+        await settle(contract_id, true);
+        state = latest(snapshots) as unknown as typeof state;
+        expect(state.cards).toHaveLength(1);
+        expect(state.cards[0].status).toBe('won');
+        expect(state.stats.settled_trades).toBe(1);
+        expect(state.stats.session_pnl).toBe(0.9);
+        expect(state.active_contracts).toBe(0);
+    });
+
+    it('a new session keeps an open contract from a previous session monitored and counts its settlement', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            max_concurrent: '1',
+        });
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        const contract_id = buy_contract_ids()[0];
+        engine.emergencyHalt();
+        expect(latest(snapshots).phase).toBe('stopped');
+
+        await engine.start();
+        let state = latest(snapshots) as unknown as { cards: Array<Record<string, unknown>>; active_contracts: number };
+        expect(state.cards).toHaveLength(1);
+        expect(state.cards[0].status).toBe('open');
+        expect(state.active_contracts).toBe(1);
+
+        // The single concurrency slot is still used by the open contract.
+        mock_tick_handlers.current!.onTick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).ticks.skipped_overload).toBe(1);
+
+        await settle(contract_id, true);
+        state = latest(snapshots) as unknown as { cards: Array<Record<string, unknown>>; active_contracts: number };
+        expect(state.cards[0].status).toBe('won');
+        expect(latest(snapshots).stats.settled_trades).toBe(1);
+        expect(latest(snapshots).stats.session_pnl).toBe(0.9);
+        expect(state.active_contracts).toBe(0);
+    });
+
     it('sends HIGHER/LOWER barriers and selected_tick for tick contracts', async () => {
         const barrier_catalog = buildSpeedCatalog([
             { contract_type: 'CALL', contract_category: 'callput', barrier_category: 'euro_non_atm', contract_display: 'Higher', min_duration: '5t', max_duration: '10t' },

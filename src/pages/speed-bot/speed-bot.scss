@@ -2533,3 +2533,30 @@
         transition-duration: 0.01ms !important;
     }
 }
+
+/* ------------------------------ Clear history modal ------------------------------ */
+
+.speed-bot .sb-panel__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.6rem;
+}
+
+.speed-bot .sb-btn--small {
+    padding: 0.45rem 0.85rem;
+    font-size: 0.9rem;
+}
+
+.speed-bot .sb-modal__box--neutral {
+    border-color: rgb(56 189 248 / 45%);
+    background:
+        radial-gradient(480px 180px at 50% 0%, rgb(56 189 248 / 14%), transparent 70%),
+        linear-gradient(165deg, rgb(12 18 42 / 98%), rgb(5 8 22 / 99%));
+    box-shadow: 0 30px 90px rgb(0 0 0 / 70%), 0 0 60px rgb(56 189 248 / 16%);
+
+    h3 {
+        color: #e0f2fe;
+    }
+}

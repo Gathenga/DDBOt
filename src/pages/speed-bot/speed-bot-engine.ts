@@ -562,13 +562,15 @@ export class SpeedBotEngine {
         this.daily = loadDailySpeedRecord(this.account.loginid);
         this.last_tick_epoch = null;
         this.tick_number = 0;
-        this.open_contracts.clear();
-        this.open_exposure = 0;
+        // Keep any contract that is still open from an earlier session. Its
+        // monitor keeps running and its settlement stays visible.
+        this.open_exposure = round2(
+            Array.from(this.open_contracts.values()).reduce((sum, card) => sum + card.stake, 0)
+        );
         this.pending_legs = 0;
         this.pending_exposure = 0;
         this.tick_in_flight.clear();
         this.sent_proposal_ids.clear();
-        this.cycles.clear();
         this.snapshot = {
             ...this.snapshot,
             phase: 'running',
@@ -577,13 +579,17 @@ export class SpeedBotEngine {
             symbol: this.settings.symbol,
             next_trade: this.previewTrade(0),
             recovery_status: 'Initial trade',
-            cards: [],
-            stats: { ...emptyStats(this.daily.realized_pnl), current_stake: nextTradeStake(this.settings, 0, this.catalog) },
+            cards: this.snapshot.cards.filter(card => card.status === 'open'),
+            stats: {
+                ...emptyStats(this.daily.realized_pnl),
+                current_stake: nextTradeStake(this.settings, 0, this.catalog),
+                active_contracts: this.open_contracts.size,
+            },
             ticks: emptyTicks(),
             telemetry: emptyTelemetry(),
             market: emptyMarket(),
             feed: [],
-            active_contracts: 0,
+            active_contracts: this.open_contracts.size,
             daily_trades: this.daily.trades,
             last_tick: null,
         };
@@ -1093,6 +1099,42 @@ export class SpeedBotEngine {
             return;
         }
         this.emit();
+    }
+
+    /**
+     * Clear local display history and statistics. Open contracts keep their
+     * cards and monitoring. Configuration and recovery state are unchanged.
+     * This never deletes official Deriv account transactions.
+     */
+    clearHistory(scope: 'session' | 'all'): void {
+        try {
+            if (scope === 'all') {
+                window.localStorage.removeItem('davies-speed-bot-daily-v1');
+                this.daily = loadDailySpeedRecord(this.account.loginid);
+            }
+        } catch {
+            // Local storage can be blocked. The in-memory reset still applies.
+        }
+        const open_cards = this.snapshot.cards.filter(card => card.status === 'open');
+        this.snapshot = {
+            ...this.snapshot,
+            cards: open_cards,
+            feed: [],
+            stats: {
+                ...emptyStats(scope === 'all' ? 0 : this.daily.realized_pnl),
+                recovery_step: this.recovery.step,
+                current_stake: nextTradeStake(this.settings, this.recovery.step, this.catalog),
+                active_contracts: this.open_contracts.size,
+            },
+            daily_trades: this.daily.trades,
+            active_contracts: this.open_contracts.size,
+        };
+        this.addFeed(
+            'info',
+            scope === 'all'
+                ? 'Local page history cleared. Open contracts and bot configuration are kept. Deriv account transactions were not deleted.'
+                : 'Session display cleared. Open contracts and bot configuration are kept. Deriv account transactions were not deleted.'
+        );
     }
 
     private haltOpening(reason: string, phase: 'stopped' | 'error' = 'stopped'): void {

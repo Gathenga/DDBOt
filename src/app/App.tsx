@@ -28,6 +28,7 @@ const AnalysisTool = lazy(() => import('../pages/analysis-centre'));
 const Chats = lazy(() => import('../pages/chats'));
 const AutoHedger = lazy(() => import('../pages/auto-hedger'));
 const SpeedBot = lazy(() => import('../pages/speed-bot'));
+const AdaptiveHedgeAI = lazy(() => import('../pages/adaptive-hedge'));
 
 const { TRANSLATIONS_CDN_URL, R2_PROJECT_NAME, CROWDIN_BRANCH_NAME } = process.env;
 const i18nInstance = initializeI18n({
@@ -71,6 +72,7 @@ const router = createBrowserRouter(
             <Route path='analysis-tool' element={<AnalysisTool />} />
             <Route path='auto-hedger' element={<AutoHedger />} />
             <Route path='speed-bot' element={<SpeedBot />} />
+            <Route path='adaptive-hedge-ai' element={<AdaptiveHedgeAI />} />
             <Route path='chats' element={<Chats />} />
         </Route>
     )
