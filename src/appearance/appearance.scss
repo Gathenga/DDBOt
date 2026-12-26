@@ -713,6 +713,7 @@ $glass-scope: ':is(body[data-davies-interface="glass"], body[data-davies-theme="
     border: 1px solid rgb(255 255 255 / 12%);
     background:
         radial-gradient(75% 90% at 0% 0%, color-mix(in srgb, var(--preview-accent, #10b981) 62%, transparent), transparent 72%),
+        radial-gradient(60% 80% at 100% 100%, color-mix(in srgb, var(--preview-accent-2, var(--preview-accent, #34d399)) 42%, transparent), transparent 70%),
         linear-gradient(160deg, color-mix(in srgb, var(--preview-bg, #06110d) 88%, #fff 0%), var(--preview-bg, #06110d));
     border-color: color-mix(in srgb, var(--preview-accent, #10b981) 40%, transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--preview-accent, #10b981) 26%, transparent);

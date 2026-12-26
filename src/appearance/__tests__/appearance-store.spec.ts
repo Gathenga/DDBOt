@@ -2,6 +2,7 @@ import {
     APPEARANCE_STORAGE_KEY,
     DEFAULT_APPEARANCE,
     THEMES,
+    THEME_META,
     applyAppearance,
     getAppearanceSnapshot,
     loadAppearance,
@@ -21,17 +22,14 @@ describe('appearance store', () => {
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
     });
 
-    it('has the eight jewel themes', () => {
-        expect(THEMES).toEqual([
-            'emerald',
-            'rubellite',
-            'topaz',
-            'amethyst',
-            'peridot',
-            'tourmaline',
-            'onyx',
-            'diamond',
-        ]);
+    it('has the six premium themes', () => {
+        expect(THEMES).toEqual(['rubellite', 'amethyst', 'arctic', 'emerald', 'solar-flare', 'obsidian']);
+        expect(THEME_META.rubellite.name).toBe('Rubellite');
+        expect(THEME_META.amethyst.name).toBe('Amethyst');
+        expect(THEME_META.arctic.name).toBe('Arctic');
+        expect(THEME_META.emerald.name).toBe('Emerald');
+        expect(THEME_META['solar-flare'].name).toBe('Solar Flare');
+        expect(THEME_META.obsidian.name).toBe('Obsidian');
     });
 
     it('ignores bad stored data', () => {
@@ -44,11 +42,13 @@ describe('appearance store', () => {
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
     });
 
-    it('loads legacy theme names as a jewel theme', () => {
-        expect(normalizeAppearance({ theme: 'dark' })).toMatchObject({ theme: 'onyx', mode: 'dark' });
-        expect(normalizeAppearance({ theme: 'light' })).toMatchObject({ theme: 'diamond', mode: 'light' });
+    it('loads old theme names as one of the six themes', () => {
+        expect(normalizeAppearance({ theme: 'dark' })).toMatchObject({ theme: 'obsidian', mode: 'dark' });
+        expect(normalizeAppearance({ theme: 'light' })).toMatchObject({ theme: 'arctic', mode: 'light' });
+        expect(normalizeAppearance({ theme: 'topaz' })).toMatchObject({ theme: 'solar-flare', mode: 'dark' });
+        expect(normalizeAppearance({ theme: 'onyx' })).toMatchObject({ theme: 'obsidian', mode: 'dark' });
         expect(normalizeAppearance({ theme: 'glass-neon' })).toMatchObject({
-            theme: 'tourmaline',
+            theme: 'arctic',
             mode: 'dark',
             interface_mode: 'glass',
         });
@@ -61,23 +61,31 @@ describe('appearance store', () => {
     });
 
     it('applies and persists each theme and mode', () => {
-        updateAppearance({ theme: 'tourmaline', mode: 'dark', interface_mode: 'glass' });
+        updateAppearance({ theme: 'arctic', mode: 'dark', interface_mode: 'glass' });
 
-        expect(document.documentElement.dataset.daviesTheme).toBe('tourmaline');
+        expect(document.documentElement.dataset.daviesTheme).toBe('arctic');
         expect(document.documentElement.dataset.daviesMode).toBe('dark');
-        expect(document.body.dataset.daviesTheme).toBe('tourmaline');
+        expect(document.body.dataset.daviesTheme).toBe('arctic');
         expect(document.body.classList.contains('theme--dark')).toBe(true);
         expect(document.body.classList.contains('theme--glass')).toBe(true);
-        expect(loadAppearance().theme).toBe('tourmaline');
+        expect(loadAppearance().theme).toBe('arctic');
         expect(loadAppearance().mode).toBe('dark');
 
-        updateAppearance({ theme: 'diamond', mode: 'light' });
+        updateAppearance({ theme: 'obsidian', mode: 'light' });
 
-        expect(document.documentElement.dataset.daviesTheme).toBe('diamond');
+        expect(document.documentElement.dataset.daviesTheme).toBe('obsidian');
         expect(document.documentElement.dataset.daviesMode).toBe('light');
         expect(document.body.classList.contains('theme--light')).toBe(true);
         expect(document.body.classList.contains('theme--dark')).toBe(false);
         expect(window.localStorage.getItem('theme')).toBe('light');
+    });
+
+    it('keeps every theme valid when switching through the full list', () => {
+        for (const theme of THEMES) {
+            updateAppearance({ theme });
+            expect(document.body.dataset.daviesTheme).toBe(theme);
+            expect(loadAppearance().theme).toBe(theme);
+        }
     });
 
     it('saves the accent, glow and animation settings', () => {
@@ -101,7 +109,7 @@ describe('appearance store', () => {
     });
 
     it('applies a complete settings object', () => {
-        applyAppearance({ ...DEFAULT_APPEARANCE, theme: 'topaz', mode: 'light', interface_mode: 'glass' });
+        applyAppearance({ ...DEFAULT_APPEARANCE, theme: 'solar-flare', mode: 'light', interface_mode: 'glass' });
         expect(document.documentElement.dataset.daviesInterface).toBe('glass');
         expect(document.documentElement.dataset.daviesMode).toBe('light');
         expect(document.body.classList.contains('theme--glass')).toBe(true);

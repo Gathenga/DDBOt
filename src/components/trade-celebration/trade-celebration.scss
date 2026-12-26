@@ -18,8 +18,9 @@
     align-items: center;
     gap: 0.4rem;
     width: min(38rem, 100%);
+    max-height: 86vh;
     padding: 2.4rem 2.2rem 2rem;
-    overflow: hidden;
+    overflow: clip;
     border-radius: 2rem;
     border: 1px solid rgba(125, 211, 252, 0.28);
     background: linear-gradient(160deg, rgba(9, 20, 40, 0.97), rgba(4, 9, 20, 0.98));
@@ -31,24 +32,52 @@
         0 0 0 1px rgba(255, 255, 255, 0.04),
         0 2.4rem 6rem rgba(0, 0, 0, 0.6),
         0 0 5rem rgba(56, 189, 248, 0.16);
-    animation: tcel-in 0.34s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+    backdrop-filter: blur(22px) saturate(135%);
+    -webkit-backdrop-filter: blur(22px) saturate(135%);
+    animation: tcel-in 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) both;
 
     &.is-leaving {
-        animation: tcel-out 0.28s ease both;
+        animation: tcel-out 0.3s ease both;
     }
 }
 
+.tcel__dismiss {
+    position: absolute;
+    top: 0.9rem;
+    right: 0.9rem;
+    z-index: 4;
+    display: grid;
+    place-items: center;
+    width: 2.8rem;
+    height: 2.8rem;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: rgba(4, 10, 20, 0.55);
+    color: inherit;
+    font-size: 1.7rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0.8;
+
+    &:hover {
+        opacity: 1;
+        border-color: rgba(255, 255, 255, 0.45);
+    }
+}
+
+/* Normal win: green and turquoise lighting */
 .tcel__card--win {
-    border-color: rgba(74, 222, 128, 0.55);
+    border-color: rgba(52, 211, 153, 0.6);
     background:
-        radial-gradient(80% 70% at 50% 0%, rgba(74, 222, 128, 0.22), transparent 65%),
-        radial-gradient(70% 60% at 100% 100%, rgba(251, 191, 36, 0.16), transparent 60%),
-        linear-gradient(160deg, rgba(6, 28, 24, 0.97), rgba(3, 12, 20, 0.98));
+        radial-gradient(80% 70% at 50% 0%, rgba(52, 211, 153, 0.26), transparent 65%),
+        radial-gradient(70% 60% at 100% 100%, rgba(45, 212, 191, 0.2), transparent 60%),
+        linear-gradient(160deg, rgba(6, 28, 24, 0.97), rgba(3, 12, 22, 0.98));
     box-shadow:
-        0 0 0 1px rgba(255, 255, 255, 0.05),
-        0 2.4rem 6rem rgba(0, 0, 0, 0.6),
-        0 0 6rem rgba(74, 222, 128, 0.28),
-        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+        0 0 0 1px rgba(255, 255, 255, 0.06),
+        0 2.4rem 6rem rgba(0, 0, 0, 0.62),
+        0 0 6rem rgba(45, 212, 191, 0.32),
+        inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .tcel__card--loss {
@@ -70,6 +99,29 @@
         linear-gradient(160deg, rgba(9, 20, 40, 0.97), rgba(4, 9, 20, 0.98));
 }
 
+/* Take Profit: gold and purple jackpot celebration */
+.tcel__card--jackpot {
+    width: min(52rem, 100%);
+    padding: 2.6rem 2.4rem 2.2rem;
+    border: 1px solid rgba(251, 191, 36, 0.75);
+    background:
+        radial-gradient(90% 75% at 50% 0%, rgba(251, 191, 36, 0.34), transparent 62%),
+        radial-gradient(80% 70% at 90% 100%, rgba(168, 85, 247, 0.34), transparent 64%),
+        radial-gradient(70% 60% at 8% 96%, rgba(192, 132, 252, 0.24), transparent 60%),
+        linear-gradient(160deg, rgba(29, 16, 48, 0.97), rgba(8, 8, 22, 0.98));
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.09),
+        0 3rem 7rem rgba(0, 0, 0, 0.68),
+        0 0 7rem rgba(251, 191, 36, 0.38),
+        0 0 9rem rgba(168, 85, 247, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.2);
+    animation: tcel-jackpot-in 0.55s cubic-bezier(0.2, 1.3, 0.35, 1) both;
+
+    &.is-leaving {
+        animation: tcel-out 0.32s ease both;
+    }
+}
+
 .tcel__aura {
     position: absolute;
     inset: -45%;
@@ -89,9 +141,9 @@
     background: conic-gradient(
         from 0deg,
         transparent,
-        rgba(251, 191, 36, 0.18),
+        rgba(45, 212, 191, 0.24),
         transparent 28%,
-        rgba(74, 222, 128, 0.16),
+        rgba(52, 211, 153, 0.2),
         transparent 55%
     );
 }
@@ -106,6 +158,30 @@
         rgba(239, 68, 68, 0.08),
         transparent 60%
     );
+}
+
+.tcel__aura--jackpot {
+    animation-duration: 7s;
+    background: conic-gradient(
+        from 0deg,
+        transparent,
+        rgba(251, 191, 36, 0.32),
+        transparent 24%,
+        rgba(192, 132, 252, 0.34),
+        transparent 50%,
+        rgba(253, 224, 71, 0.28),
+        transparent 76%
+    );
+}
+
+.tcel__jackpot-beam {
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(120deg, transparent 20%, rgba(255, 241, 181, 0.14) 45%, transparent 70%);
+    background-size: 220% 100%;
+    animation: tcel-beam 3.2s ease-in-out infinite;
 }
 
 .tcel__emblem {
@@ -126,10 +202,21 @@
 
 .tcel__emblem--trophy {
     animation: tcel-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
-    filter: drop-shadow(0 0 1.6rem rgba(251, 191, 36, 0.55));
+    filter: drop-shadow(0 0 1.6rem rgba(52, 211, 153, 0.6));
 
     svg {
         animation: tcel-bob 2.4s ease-in-out 0.55s infinite;
+    }
+}
+
+.tcel__emblem--jackpot {
+    width: 10.4rem;
+    height: 10.4rem;
+    filter: drop-shadow(0 0 2.6rem rgba(251, 191, 36, 0.8))
+        drop-shadow(0 0 4rem rgba(168, 85, 247, 0.4));
+
+    svg {
+        animation: tcel-bob 2s ease-in-out 0.55s infinite;
     }
 }
 
@@ -143,17 +230,17 @@
 .tcel__headline {
     position: relative;
     z-index: 1;
-    font-size: 3.2rem;
+    font-size: 3.1rem;
     font-weight: 900;
-    letter-spacing: 0.12em;
-    line-height: 1;
+    letter-spacing: 0.09em;
+    line-height: 1.05;
 }
 
 .tcel__card--win .tcel__headline {
-    color: #86efac;
+    color: #a7f3d0;
     text-shadow:
-        0 0 1.6rem rgba(74, 222, 128, 0.65),
-        0 0 4rem rgba(74, 222, 128, 0.35);
+        0 0 1.6rem rgba(52, 211, 153, 0.7),
+        0 0 4rem rgba(45, 212, 191, 0.4);
 }
 
 .tcel__card--loss .tcel__headline {
@@ -164,17 +251,17 @@
 .tcel__amount {
     position: relative;
     z-index: 1;
-    font-size: 3.4rem;
+    font-size: 3.6rem;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     line-height: 1.1;
 }
 
 .tcel__card--win .tcel__amount {
-    color: #fefce8;
+    color: #f0fdfa;
     text-shadow:
-        0 0 1.2rem rgba(251, 191, 36, 0.7),
-        0 0 3.2rem rgba(251, 191, 36, 0.35);
+        0 0 1.4rem rgba(45, 212, 191, 0.8),
+        0 0 3.4rem rgba(52, 211, 153, 0.42);
 }
 
 .tcel__card--loss .tcel__amount {
@@ -191,8 +278,8 @@
 .tcel__outcome {
     position: relative;
     z-index: 1;
-    margin-top: 0.35rem;
-    padding: 0.4rem 1.1rem;
+    margin-top: 0.4rem;
+    padding: 0.45rem 1.2rem;
     border-radius: 999px;
     border: 1px solid rgba(125, 211, 252, 0.22);
     background: rgba(4, 10, 20, 0.55);
@@ -203,8 +290,9 @@
 }
 
 .tcel__card--win .tcel__outcome {
-    border-color: rgba(74, 222, 128, 0.35);
-    color: #bbf7d0;
+    border-color: rgba(45, 212, 191, 0.45);
+    background: rgba(45, 212, 191, 0.1);
+    color: #99f6e4;
 }
 
 .tcel__card--loss .tcel__outcome {
@@ -225,6 +313,77 @@
     font-size: 0.95rem;
     color: #7f97b5;
     font-variant-numeric: tabular-nums;
+}
+
+/* Take Profit typography */
+.tcel__jackpot-kicker {
+    position: relative;
+    z-index: 1;
+    font-size: 2.1rem;
+    font-weight: 900;
+    letter-spacing: 0.16em;
+    color: #fef08a;
+    text-shadow:
+        0 0 1.6rem rgba(251, 191, 36, 0.85),
+        0 0 3.6rem rgba(251, 191, 36, 0.45);
+    animation: tcel-glow 1.8s ease-in-out infinite alternate;
+}
+
+.tcel__jackpot-amount {
+    position: relative;
+    z-index: 1;
+    font-size: clamp(2.6rem, 8vw, 4.2rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.12;
+    color: #fffbeb;
+    text-shadow:
+        0 0 1.6rem rgba(251, 191, 36, 0.95),
+        0 0 4rem rgba(251, 191, 36, 0.55),
+        0 0 6rem rgba(192, 132, 252, 0.35);
+    animation: tcel-glow 1.8s ease-in-out infinite alternate;
+}
+
+.tcel__jackpot-title {
+    position: relative;
+    z-index: 1;
+    margin-top: 0.45rem;
+    font-size: 2rem;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    color: #fde68a;
+    text-shadow: 0 0 1.4rem rgba(251, 191, 36, 0.6);
+}
+
+.tcel__jackpot-text {
+    position: relative;
+    z-index: 1;
+    font-size: 1.12rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: #e9d5ff;
+}
+
+.tcel__jackpot-stopped {
+    position: relative;
+    z-index: 1;
+    margin-top: 0.4rem;
+    padding: 0.5rem 1.2rem;
+    border-radius: 999px;
+    border: 1px solid rgba(192, 132, 252, 0.5);
+    background: rgba(88, 28, 135, 0.4);
+    color: #f5d0fe;
+    font-size: 0.98rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+}
+
+.tcel__jackpot-target {
+    position: relative;
+    z-index: 1;
+    margin-top: 0.35rem;
+    font-size: 0.95rem;
+    color: #d8c7ee;
 }
 
 .tcel__summary-kicker {
@@ -292,7 +451,7 @@
     }
 }
 
-/* Golden particles / confetti */
+/* Confetti, particles and floating light */
 .tcel__confetti {
     position: absolute;
     inset: 0;
@@ -302,13 +461,43 @@
 
     i {
         position: absolute;
-        top: -1.6rem;
+        top: -1.8rem;
         display: block;
         opacity: 0;
         animation-name: tcel-fall;
         animation-timing-function: cubic-bezier(0.25, 0.6, 0.45, 1);
         animation-fill-mode: forwards;
     }
+}
+
+.tcel__card--jackpot .tcel__confetti {
+    inset: -35%;
+    overflow: visible;
+
+    i {
+        box-shadow: 0 0 0.6rem rgba(251, 191, 36, 0.4);
+    }
+}
+
+.tcel__particles {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+
+    span {
+        position: absolute;
+        display: block;
+        border-radius: 50%;
+        background: radial-gradient(circle, #d1fae5 0%, rgba(45, 212, 191, 0.85) 55%, transparent 72%);
+        opacity: 0;
+        animation: tcel-float 3.4s ease-in-out infinite;
+    }
+}
+
+.tcel__particles--gold span {
+    background: radial-gradient(circle, #fffbeb 0%, rgba(251, 191, 36, 0.95) 55%, transparent 72%);
 }
 
 @keyframes tcel-in {
@@ -320,6 +509,23 @@
     to {
         opacity: 1;
         transform: none;
+    }
+}
+
+@keyframes tcel-jackpot-in {
+    0% {
+        opacity: 0;
+        transform: translateY(2rem) scale(0.72);
+    }
+
+    65% {
+        opacity: 1;
+        transform: translateY(0) scale(1.04);
+    }
+
+    100% {
+        opacity: 1;
+        transform: scale(1);
     }
 }
 
@@ -393,11 +599,47 @@
 
     100% {
         opacity: 0;
-        transform: translate3d(var(--tcel-drift, 0), 34rem, 0) rotate(var(--tcel-rot, 360deg));
+        transform: translate3d(var(--tcel-drift, 0), 42rem, 0) rotate(var(--tcel-rot, 360deg));
     }
 }
 
-/* Sound settings block shared by the scanner and the bulk trader. */
+@keyframes tcel-float {
+    0% {
+        opacity: 0;
+        transform: translateY(0.8rem) scale(0.7);
+    }
+
+    35% {
+        opacity: 0.9;
+    }
+
+    100% {
+        opacity: 0;
+        transform: translateY(-3.4rem) scale(1.15);
+    }
+}
+
+@keyframes tcel-glow {
+    from {
+        filter: brightness(1);
+    }
+
+    to {
+        filter: brightness(1.22);
+    }
+}
+
+@keyframes tcel-beam {
+    0% {
+        background-position: 180% 0;
+    }
+
+    100% {
+        background-position: -80% 0;
+    }
+}
+
+/* Sound settings block shared by the scanner, bulk trader and bot pages. */
 .tcel-settings {
     display: flex;
     flex-direction: column;
@@ -510,22 +752,141 @@
     }
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
+    .tcel-host {
+        padding: 1rem;
+        /* Anchor the card above the bottom dock so the Start/Stop row stays clear. */
+        align-items: flex-end;
+        padding-top: max(1rem, env(safe-area-inset-top, 0px));
+        padding-bottom: max(5.5rem, calc(env(safe-area-inset-bottom, 0px) + 4.75rem));
+    }
+
     .tcel__card {
-        padding: 2rem 1.4rem 1.6rem;
+        padding: 1.9rem 1.3rem 1.5rem;
+        border-radius: 1.6rem;
+        max-height: calc(100vh - 13rem);
     }
 
     .tcel__headline {
-        font-size: 2.6rem;
+        font-size: 2.3rem;
     }
 
     .tcel__amount {
-        font-size: 2.7rem;
+        font-size: 2.6rem;
     }
 
     .tcel__emblem {
-        width: 6rem;
-        height: 6rem;
+        width: 5.8rem;
+        height: 5.8rem;
+    }
+
+    .tcel__card--jackpot {
+        padding: 1.7rem 1.1rem 1.5rem;
+    }
+
+    .tcel__jackpot-kicker {
+        font-size: 1.55rem;
+        margin-top: 0.4rem;
+    }
+
+    .tcel__emblem--jackpot {
+        width: 7.2rem;
+        height: 7.2rem;
+    }
+
+    .tcel__jackpot-title {
+        font-size: 1.5rem;
+    }
+
+    .tcel__jackpot-text {
+        font-size: 0.95rem;
+    }
+
+    .tcel__jackpot-stopped {
+        font-size: 0.85rem;
+    }
+
+    .tcel__dismiss {
+        top: 0.6rem;
+        right: 0.6rem;
+        width: 2.4rem;
+        height: 2.4rem;
+        font-size: 1.4rem;
+    }
+}
+
+/* Short landscape screens: keep the jackpot card inside the viewport. */
+@media (max-height: 560px) {
+    .tcel-host {
+        padding: 0.6rem;
+    }
+
+    .tcel__card {
+        gap: 0.2rem;
+        max-height: 94vh;
+        padding: 1.2rem 1.6rem 1rem;
+    }
+
+    .tcel__card--jackpot {
+        padding: 1rem 1.4rem 0.9rem;
+    }
+
+    .tcel__emblem,
+    .tcel__emblem--jackpot {
+        width: 3.2rem;
+        height: 3.2rem;
+    }
+
+    .tcel__jackpot-kicker {
+        margin-top: 0;
+        font-size: 1.1rem;
+    }
+
+    .tcel__jackpot-amount {
+        font-size: clamp(1.7rem, 5vw, 2.4rem);
+    }
+
+    .tcel__jackpot-title {
+        margin-top: 0.15rem;
+        font-size: 1.15rem;
+    }
+
+    .tcel__jackpot-text {
+        font-size: 0.85rem;
+    }
+
+    .tcel__jackpot-stopped {
+        margin-top: 0.15rem;
+        padding: 0.3rem 0.9rem;
+        font-size: 0.78rem;
+    }
+
+    .tcel__jackpot-target {
+        margin-top: 0.1rem;
+        font-size: 0.78rem;
+    }
+}
+
+/* Animations off: keep the layout, remove the motion. */
+.tcel-host[data-animations='off'] {
+    .tcel__card,
+    .tcel__card.is-leaving,
+    .tcel__emblem,
+    .tcel__emblem svg,
+    .tcel__aura,
+    .tcel__jackpot-beam,
+    .tcel__jackpot-kicker,
+    .tcel__jackpot-amount,
+    .tcel__confetti i,
+    .tcel__particles span {
+        animation: none;
+    }
+
+    .tcel__aura,
+    .tcel__jackpot-beam,
+    .tcel__confetti,
+    .tcel__particles {
+        display: none;
     }
 }
 
@@ -535,15 +896,18 @@
     .tcel__emblem,
     .tcel__emblem svg,
     .tcel__aura,
-    .tcel__confetti i {
+    .tcel__jackpot-beam,
+    .tcel__jackpot-kicker,
+    .tcel__jackpot-amount,
+    .tcel__confetti i,
+    .tcel__particles span {
         animation: none;
     }
 
-    .tcel__aura {
-        display: none;
-    }
-
-    .tcel__confetti {
+    .tcel__aura,
+    .tcel__jackpot-beam,
+    .tcel__confetti,
+    .tcel__particles {
         display: none;
     }
 

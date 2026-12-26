@@ -1,9 +1,9 @@
-import React from 'react';
 import { act, render, screen } from '@testing-library/react';
 import {
     dismissCelebration,
     notifyBulkSummary,
     notifyContractSettled,
+    notifyTakeProfit,
     resetCelebrationState,
     setCelebrationSoundSettings,
 } from '../trade-celebration';
@@ -25,10 +25,17 @@ describe('TradeCelebrationHost', () => {
     beforeEach(() => {
         window.localStorage.clear();
         resetCelebrationState();
-        setCelebrationSoundSettings({ win_sound: false, loss_sound: false, volume: 0.6 });
+        setCelebrationSoundSettings({
+            win_sound: false,
+            loss_sound: false,
+            take_profit_sound: false,
+            animations: false,
+            duration: 5,
+            volume: 0.6,
+        });
     });
 
-    it('shows a win with the actual confirmed profit, trophy and golden confetti', () => {
+    it('shows a centered win with the actual confirmed profit, trophy, particles and confetti', () => {
         render(<TradeCelebrationHost />);
         act(() => {
             notifyContractSettled({
@@ -43,11 +50,13 @@ describe('TradeCelebrationHost', () => {
         const card = screen.getByTestId('trade-celebration');
         expect(card).toHaveAttribute('data-outcome', 'won');
         expect(card).toHaveClass('tcel__card--win');
-        expect(screen.getByText('WIN!')).toBeInTheDocument();
+        expect(screen.getByText('TRADE WON! 🎉')).toBeInTheDocument();
         expect(screen.getByTestId('trade-celebration-amount')).toHaveTextContent('+$10.00');
-        expect(screen.getByText('TRADE RESULT: WON')).toBeInTheDocument();
+        expect(screen.getByText('PROFIT SECURED!')).toBeInTheDocument();
         expect(card.querySelector('.tcel__emblem--trophy')).not.toBeNull();
         expect(card.querySelectorAll('.tcel__confetti i').length).toBeGreaterThan(0);
+        expect(card.querySelectorAll('.tcel__particles span').length).toBeGreaterThan(0);
+        expect(screen.getByTestId('trade-celebration-dismiss')).toBeInTheDocument();
         expect(screen.getByText(/Contract 9001/)).toBeInTheDocument();
     });
 
@@ -59,9 +68,8 @@ describe('TradeCelebrationHost', () => {
         const card = screen.getByTestId('trade-celebration');
         expect(card).toHaveAttribute('data-outcome', 'lost');
         expect(card).toHaveClass('tcel__card--loss');
-        expect(screen.getByText('LOSS')).toBeInTheDocument();
+        expect(screen.getByText('TRADE CLOSED')).toBeInTheDocument();
         expect(screen.getByTestId('trade-celebration-amount')).toHaveTextContent('−$1.50');
-        expect(screen.getByText('TRADE RESULT: LOST')).toBeInTheDocument();
         expect(card.querySelector('.tcel__emblem--loss')).not.toBeNull();
         expect(card.querySelectorAll('.tcel__confetti i').length).toBe(0);
     });
@@ -98,5 +106,42 @@ describe('TradeCelebrationHost', () => {
         expect(summary).toHaveTextContent('BULK TRADE SUMMARY');
         expect(summary).toHaveTextContent('+$1.90');
         expect(summary).toHaveTextContent('All 3 contracts settled');
+    });
+
+    it('shows a special Take Profit jackpot with the actual profit and currency', () => {
+        render(<TradeCelebrationHost />);
+        act(() => {
+            notifyTakeProfit({
+                profit: 100,
+                target: 100,
+                currency: 'USD',
+                session_id: 'session-test',
+                silent: true,
+            });
+        });
+        const card = screen.getByTestId('trade-celebration-take-profit');
+        expect(card).toHaveClass('tcel__card--jackpot');
+        expect(card).toHaveAttribute('data-outcome', 'take_profit');
+        expect(screen.getByText('🎉 JACKPOT!')).toBeInTheDocument();
+        expect(screen.getByTestId('trade-celebration-amount')).toHaveTextContent('+100.00 USD BAGGED 🤩');
+        expect(screen.getByText('TAKE PROFIT HIT!')).toBeInTheDocument();
+        expect(screen.getByText('YOUR TARGET HAS BEEN REACHED.')).toBeInTheDocument();
+        expect(screen.getByText('BOT STOPPED SUCCESSFULLY.')).toBeInTheDocument();
+        expect(card.querySelector('.tcel__emblem--jackpot')).not.toBeNull();
+    });
+
+    it('uses the dynamic currency for Take Profit, not a hardcoded USD amount', () => {
+        render(<TradeCelebrationHost />);
+        act(() => {
+            notifyTakeProfit({
+                profit: 250,
+                target: 250,
+                currency: 'KES',
+                session_id: 'session-kes',
+                silent: true,
+            });
+        });
+        expect(screen.getByTestId('trade-celebration-amount')).toHaveTextContent('+250.00 KES BAGGED 🤩');
+        expect(screen.queryByTestId('trade-celebration')).toBeNull();
     });
 });

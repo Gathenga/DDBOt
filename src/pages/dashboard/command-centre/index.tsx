@@ -80,8 +80,9 @@ const CommandCentre = observer(({ handleTabChange }: TCommandCentreProps) => {
 
     const updateLayout = (next: TDashboardLayout) => setLayout(normalizeLayout(next));
 
-    const openTab = (index: number, _hash: string) => {
+    const openTab = (index: number, hash: string) => {
         // Main keeps the URL hash in sync when the active tab changes.
+        void hash;
         handleTabChange(index);
     };
 

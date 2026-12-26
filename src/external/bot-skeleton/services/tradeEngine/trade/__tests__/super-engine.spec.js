@@ -229,6 +229,8 @@ describe('SUPER scheduler events', () => {
     it('releases queued ticks during a purchase instead of dropping them', async () => {
         const engine = make_engine();
         beginExecutionTiming();
+        // The first unique tick of a session is the reference tick and is skipped.
+        expect(processIncomingTick(20, 900).skipped).toBe(true);
         setPurchasePending(true);
         expect(processIncomingTick(21, 1000).queued).toBe(true);
         expect(processIncomingTick(22, 1100).queued).toBe(true);

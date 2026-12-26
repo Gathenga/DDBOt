@@ -9,27 +9,16 @@
 
 export const APPEARANCE_STORAGE_KEY = 'davies-appearance';
 
-export const THEMES = [
-    'emerald',
-    'rubellite',
-    'topaz',
-    'amethyst',
-    'peridot',
-    'tourmaline',
-    'onyx',
-    'diamond',
-] as const;
+export const THEMES = ['rubellite', 'amethyst', 'arctic', 'emerald', 'solar-flare', 'obsidian'] as const;
 export type ThemeName = (typeof THEMES)[number];
 
 export const THEME_META: Record<ThemeName, { name: string; description: string }> = {
-    emerald: { name: 'Emerald', description: 'Deep green with fresh emerald light.' },
     rubellite: { name: 'Rubellite', description: 'Dark ruby red with warm rose glow.' },
-    topaz: { name: 'Topaz', description: 'Golden amber with rich topaz highlights.' },
     amethyst: { name: 'Amethyst', description: 'Royal violet with crystal purple light.' },
-    peridot: { name: 'Peridot', description: 'Olive lime with bright peridot accents.' },
-    tourmaline: { name: 'Tourmaline', description: 'Sea teal with cool tourmaline shine.' },
-    onyx: { name: 'Onyx', description: 'Pure monochrome black and silver.' },
-    diamond: { name: 'Diamond', description: 'Clear ice white with blue crystal light.' },
+    arctic: { name: 'Arctic', description: 'Deep ocean blue with ice cyan and turquoise neon.' },
+    emerald: { name: 'Emerald', description: 'Deep forest green with jade, mint and emerald neon.' },
+    'solar-flare': { name: 'Solar Flare', description: 'Warm brown with amber, orange and golden light.' },
+    obsidian: { name: 'Obsidian', description: 'Midnight black, graphite, silver and platinum shine.' },
 };
 
 export const MODES = ['dark', 'light'] as const;
@@ -71,11 +60,16 @@ const clampGlow = (value: unknown) => {
     return Math.min(100, Math.max(0, Math.round(number_value)));
 };
 
-/** Old theme names from earlier versions still load as one of the jewel themes. */
+/** Old theme names from earlier versions still load as one of the six themes. */
 const LEGACY_THEMES: Record<string, { theme: ThemeName; mode: ThemeMode; interface_mode?: InterfaceMode }> = {
-    dark: { theme: 'onyx', mode: 'dark' },
-    light: { theme: 'diamond', mode: 'light' },
-    'glass-neon': { theme: 'tourmaline', mode: 'dark', interface_mode: 'glass' },
+    dark: { theme: 'obsidian', mode: 'dark' },
+    light: { theme: 'arctic', mode: 'light' },
+    topaz: { theme: 'solar-flare', mode: 'dark' },
+    peridot: { theme: 'emerald', mode: 'dark' },
+    tourmaline: { theme: 'arctic', mode: 'dark' },
+    onyx: { theme: 'obsidian', mode: 'dark' },
+    diamond: { theme: 'arctic', mode: 'dark' },
+    'glass-neon': { theme: 'arctic', mode: 'dark', interface_mode: 'glass' },
     'glass-full': { theme: 'amethyst', mode: 'dark', interface_mode: 'glass' },
 };
 
@@ -133,7 +127,7 @@ export const saveAppearance = (settings: AppearanceSettings) => {
  * Apply the settings to the document.
  *
  * Every theme uses the existing `theme--dark` / `theme--light` body classes,
- * so all current pages keep working. The jewel palette is selected by
+ * so all current pages keep working. The palette is selected by
  * `data-davies-theme` together with `data-davies-mode`.
  */
 export const applyAppearance = (settings: AppearanceSettings) => {

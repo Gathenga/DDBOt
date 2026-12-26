@@ -9,10 +9,10 @@
     &__trigger {
         display: inline-flex;
         align-items: center;
-        gap: 0.6rem;
+        gap: 0.5rem;
         height: 3.6rem;
         max-width: 100%;
-        padding: 0 0.9rem;
+        padding: 0 0.8rem;
         border: 1px solid var(--border-normal);
         border-radius: 0.9rem;
         background: var(--general-main-1);
@@ -38,11 +38,12 @@
         display: inline-flex;
         align-items: center;
         height: 1.9rem;
-        padding: 0 0.5rem;
+        padding: 0 0.55rem;
         border-radius: 0.45rem;
-        font-size: 0.95rem;
+        font-size: 0.9rem;
         font-weight: 700;
-        letter-spacing: 0.03em;
+        letter-spacing: 0.05em;
+        flex: 0 0 auto;
 
         &.is-demo {
             background: rgb(34 197 94 / 16%);
@@ -88,25 +89,14 @@
     }
 
     &__trigger-balance {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
+        display: inline-flex;
+        align-items: center;
         line-height: 1.15;
         font-size: 1.25rem;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-
-        small {
-            margin-inline-start: 0.3rem;
-            font-size: 0.72em;
-            font-weight: 600;
-            color: var(--text-less-prominent);
-        }
-
-        .davies-acc__trigger-display {
-            margin-inline-start: 0;
-            white-space: nowrap;
-        }
+        overflow: hidden;
+        text-overflow: ellipsis;
     }
 
     &__trigger-flag-svg {
@@ -444,31 +434,18 @@
         &__trigger {
             gap: 0.4rem;
             height: 3.2rem;
-            padding: 0 0.55rem;
+            padding: 0 0.6rem;
             font-size: 1.1rem;
         }
 
         &__type {
             height: 1.7rem;
-            padding: 0 0.35rem;
-            font-size: 0.85rem;
-        }
-
-        &__trigger-id {
-            display: none;
+            padding: 0 0.4rem;
+            font-size: 0.82rem;
         }
 
         &__trigger-balance {
             font-size: 1.15rem;
-        }
-
-        &__trigger-flag {
-            width: 1.7rem;
-            height: 1.7rem;
-        }
-
-        &__trigger-flag-svg {
-            width: 1.7rem;
         }
 
         &__panel {

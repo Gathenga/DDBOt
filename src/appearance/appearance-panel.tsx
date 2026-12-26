@@ -12,15 +12,13 @@ const THEME_OPTIONS: { id: ThemeName; name: string; description: string }[] = TH
     ...THEME_META[id],
 }));
 
-const THEME_PREVIEW: Record<ThemeName, { accent: string; dark: string; light: string }> = {
-    emerald: { accent: '#10b981', dark: '#06110d', light: '#f3faf6' },
-    rubellite: { accent: '#f0507a', dark: '#12060b', light: '#fdf4f6' },
-    topaz: { accent: '#f5a524', dark: '#110c04', light: '#fdf9f0' },
-    amethyst: { accent: '#a855f7', dark: '#0d0715', light: '#f8f4fd' },
-    peridot: { accent: '#8bc34a', dark: '#0a1005', light: '#f7fbf0' },
-    tourmaline: { accent: '#14b8a6', dark: '#04100f', light: '#f1fbf9' },
-    onyx: { accent: '#d4d9e0', dark: '#050506', light: '#f6f7f9' },
-    diamond: { accent: '#7dd3fc', dark: '#070c13', light: '#f4f8fd' },
+const THEME_PREVIEW: Record<ThemeName, { accent: string; accent2: string; dark: string; light: string }> = {
+    rubellite: { accent: '#f0507a', accent2: '#ff9db5', dark: '#12060b', light: '#fdf4f6' },
+    amethyst: { accent: '#a855f7', accent2: '#22d3ee', dark: '#0d0715', light: '#f8f4fd' },
+    arctic: { accent: '#22d3ee', accent2: '#2dd4bf', dark: '#04121f', light: '#f2faff' },
+    emerald: { accent: '#22e39a', accent2: '#6ee7b7', dark: '#04130d', light: '#f0fbf5' },
+    'solar-flare': { accent: '#f59e0b', accent2: '#fb923c', dark: '#170d05', light: '#fdf7ee' },
+    obsidian: { accent: '#cbd5e1', accent2: '#94a3b8', dark: '#050507', light: '#f6f7f9' },
 };
 
 const MODE_OPTIONS: { id: ThemeMode; name: string; description: string }[] = [
@@ -189,6 +187,7 @@ const AppearancePanel = () => {
                                         const preview = THEME_PREVIEW[option.id];
                                         const preview_style = {
                                             '--preview-accent': preview.accent,
+                                            '--preview-accent-2': preview.accent2,
                                             '--preview-bg': settings.mode === 'dark' ? preview.dark : preview.light,
                                         } as React.CSSProperties;
                                         return (

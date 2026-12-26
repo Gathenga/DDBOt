@@ -6,6 +6,7 @@ import {
     getCelebrationSoundSettings,
     notifyBulkSummary,
     notifyContractSettled,
+    notifyTakeProfit,
     resetCelebrationState,
     setCelebrationSoundSettings,
 } from '../trade-celebration';
@@ -18,17 +19,35 @@ describe('trade celebration store', () => {
         resetCelebrationState();
     });
 
-    it('keeps both celebration sounds disabled by default', () => {
+    it('keeps celebration sounds disabled and animations enabled by default', () => {
         expect(getCelebrationSoundSettings()).toEqual(DEFAULT_CELEBRATION_SOUND);
         expect(getCelebrationSoundSettings().win_sound).toBe(false);
+        expect(getCelebrationSoundSettings().take_profit_sound).toBe(false);
         expect(getCelebrationSoundSettings().loss_sound).toBe(false);
+        expect(getCelebrationSoundSettings().animations).toBe(true);
+        expect(getCelebrationSoundSettings().duration).toBe(5);
     });
 
-    it('saves toggles and clamps the volume', () => {
-        setCelebrationSoundSettings({ win_sound: true, loss_sound: true, volume: 4 });
-        expect(getCelebrationSoundSettings()).toEqual({ win_sound: true, loss_sound: true, volume: 1 });
-        expect(window.localStorage.getItem(CELEBRATION_SOUND_KEY)).toContain('"win_sound":true');
+    it('saves toggles and clamps the volume and duration', () => {
+        setCelebrationSoundSettings({
+            win_sound: true,
+            take_profit_sound: true,
+            loss_sound: true,
+            animations: false,
+            duration: 99,
+            volume: 4,
+        });
+        expect(getCelebrationSoundSettings()).toEqual({
+            win_sound: true,
+            take_profit_sound: true,
+            loss_sound: true,
+            animations: false,
+            duration: 20,
+            volume: 1,
+        });
+        expect(window.localStorage.getItem(CELEBRATION_SOUND_KEY)).toContain('"take_profit_sound":true');
         expect(setCelebrationSoundSettings({ volume: -1 }).volume).toBe(0);
+        expect(setCelebrationSoundSettings({ duration: 1 }).duration).toBe(2);
     });
 
     it('ignores open, unknown and duplicate contracts', () => {
@@ -93,5 +112,30 @@ describe('trade celebration store', () => {
                 currency: 'USD',
             })
         ).toBe(false);
+    });
+
+    it('shows the Take Profit jackpot once per session and replaces queued wins', () => {
+        notifyContractSettled({ contract_id: 401, outcome: 'won', profit: 2, currency: 'USD' });
+        expect(
+            notifyTakeProfit({ profit: 100, target: 100, currency: 'USD', session_id: 'session-a', silent: true })
+        ).toBe(true);
+        expect(getLatest()).toMatchObject({
+            kind: 'take_profit',
+            profit: 100,
+            target: 100,
+            currency: 'USD',
+        });
+        expect(getCelebrationSnapshot().queue).toHaveLength(0);
+        // A duplicate signal for the same session is ignored.
+        expect(
+            notifyTakeProfit({ profit: 100, target: 100, currency: 'USD', session_id: 'session-a', silent: true })
+        ).toBe(false);
+        // A new session can celebrate again with its own actual profit.
+        resetCelebrationState();
+        expect(
+            notifyTakeProfit({ profit: 250, target: 100, currency: 'KES', session_id: 'session-b', silent: true })
+        ).toBe(true);
+        expect(getLatest()).toMatchObject({ kind: 'take_profit', profit: 250, currency: 'KES' });
+        expect(notifyTakeProfit({ profit: 250, target: 0, currency: 'KES', session_id: 'session-c' })).toBe(false);
     });
 });

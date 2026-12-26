@@ -180,7 +180,7 @@ describe('Bulk Trader concurrent batch engine', () => {
                         },
                     };
                 },
-                buyProposal: async (proposal, _context) => {
+                buyProposal: async proposal => {
                     counters.buy_calls += 1;
                     const call = counters.buy_calls;
                     await wait(2);

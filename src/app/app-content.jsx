@@ -40,7 +40,7 @@ const AppContent = observer(() => {
     const [is_api_initialized, setIsApiInitialized] = React.useState(false);
     const [is_loading, setIsLoading] = React.useState(true);
     // Start as false so the loader always shows a message. The value is corrected below.
-    const [is_eu_error_loading, setIsEuErrorLoading] = React.useState(false);
+    const [, setIsEuErrorLoading] = React.useState(false);
     const [offline_timeout, setOfflineTimeout] = React.useState(null);
     // null | 'timeout' | 'error' — a timeout is NOT a successful connection.
     const [load_error, setLoadError] = React.useState(null);
