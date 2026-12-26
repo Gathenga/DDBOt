@@ -1,0 +1,51 @@
+name: Temp Deploy Premium
+on:
+  push:
+    branches:
+      - freebuff/29bfab0bf6406268fe86eda7
+    paths:
+      - '.github/workflows/temp-deploy-premium.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: freebuff/29bfab0bf6406268fe86eda7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build
+        run: |
+          npm ci > /tmp/npmci.log 2>&1
+          npm run build > /tmp/build.log 2>&1
+          tail -2 /tmp/build.log
+      - name: Deploy to Cloudflare Pages
+        id: deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJ: ${{ vars.CLOUDFLARE_PROJECT_NAME }}
+        run: |
+          npm i -g wrangler@4 > /dev/null 2>&1
+          echo "project-var=[$PROJ]"
+          echo "--- projects ---"
+          wrangler pages project list 2>&1 | head -20
+          target="${PROJ:-ddbot}"
+          echo "--- deploy to $target ---"
+          set +e
+          wrangler pages deploy dist --project-name="$target" --branch=main --commit-dirty=true > /tmp/deploy.log 2>&1
+          code=$?
+          tail -25 /tmp/deploy.log
+          echo "deploy_exit=$code"
+          exit $code
+      - name: Remove this workflow
+        if: success()
+        run: |
+          git config user.name "Freebuff"
+          git config user.email "freebuff@users.noreply.github.com"
+          git rm -q .github/workflows/temp-deploy-premium.yml
+          git commit -m "chore: remove temporary premium deploy workflow"
+          git push origin HEAD:freebuff/29bfab0bf6406268fe86eda7
