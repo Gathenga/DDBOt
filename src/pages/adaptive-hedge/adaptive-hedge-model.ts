@@ -46,6 +46,7 @@ export type TAdaptiveSettings = {
     follow_trades: string;
     switch_after_losses: string;
     ambiguity_rule: TAmbiguityRule;
+    win_filter: boolean;
     martingale_enabled: boolean;
     multiplier: string;
     max_steps: string;
@@ -62,38 +63,40 @@ export type TAdaptiveSettings = {
     notifications: boolean;
 };
 
-export const ADAPTIVE_SETTINGS_KEY = 'davies-adaptive-hedge-settings-v1';
+export const ADAPTIVE_SETTINGS_KEY = 'davies-adaptive-hedge-settings-v2';
+export const ADAPTIVE_HISTORY_KEY = 'davies-adaptive-hedge-history-v1';
+const LEGACY_ADAPTIVE_SETTINGS_KEY = 'davies-adaptive-hedge-settings-v1';
 
 export const ADAPTIVE_MODES: Array<{ value: TAdaptiveMode; label: string; short: string; description: string }> = [
     {
         value: 'discovery',
-        label: 'Mode A - Discovery only',
-        short: 'Discovery',
-        description: 'Buy Contract A and Contract B together, monitor both and identify the winning side. Stop after the discovery cycle.',
+        label: 'Mode A - Probe only',
+        short: 'Probe only',
+        description: 'Buy Contract A and Contract B together once. Read both settled results and name the winning side. Stop after the probe.',
     },
     {
         value: 'winner_follow',
-        label: 'Mode B - Winner follow',
-        short: 'Winner follow',
-        description: 'Run one paired discovery, then buy only the winning contract direction until a safety limit or manual stop.',
+        label: 'Mode B - Win-only follow',
+        short: 'Win-only',
+        description: 'One dual probe first. Then leave the losing side alone and buy only the winning side. A buy is sent only when the win filter sees live ticks in favour of the winning side.',
     },
     {
         value: 'rehedge',
-        label: 'Mode C - Re-hedge',
-        short: 'Re-hedge',
-        description: 'Follow the winner. After the configured number of winner-following trades, run another paired discovery to reassess the direction.',
+        label: 'Mode C - Win-only + periodic probe',
+        short: 'Periodic probe',
+        description: 'Win-only buying. After the set number of winning-side buys, run a new paired probe to confirm the winner. The new winner becomes the only active side, and the other side is left alone.',
     },
     {
         value: 'switching',
-        label: 'Mode D - Winner switching',
-        short: 'Switching',
-        description: 'Follow the winner. When the configured number of consecutive winner-following losses is reached, pause that direction and start a new discovery.',
+        label: 'Mode D - Win-only + rotate on losses',
+        short: 'Rotate on loss',
+        description: 'Win-only buying. After the set number of losses on the active side, pause that side and run a new paired probe. The new winner becomes the only active side.',
     },
     {
         value: 'autonomous',
-        label: 'Mode E - Full autonomous',
+        label: 'Mode E - Win-only autonomous',
         short: 'Autonomous',
-        description: 'Manage discovery, winner following, reassessment, winner switching, recovery and session stop limits in one loop.',
+        description: 'Win-only buying with the win filter, periodic confirmation probe, rotation after losses, recovery and all session stop limits in one loop.',
     },
 ];
 
@@ -121,10 +124,11 @@ export const DEFAULT_ADAPTIVE_SETTINGS: TAdaptiveSettings = {
     barrier_b: '',
     prediction_a: '5',
     prediction_b: '5',
-    mode: 'autonomous',
+    mode: 'winner_follow',
     follow_trades: '3',
     switch_after_losses: '2',
     ambiguity_rule: 'repeat_discovery',
+    win_filter: true,
     martingale_enabled: true,
     multiplier: '2',
     max_steps: '3',
@@ -143,7 +147,12 @@ export const DEFAULT_ADAPTIVE_SETTINGS: TAdaptiveSettings = {
 
 export const loadAdaptiveSettings = (): TAdaptiveSettings => {
     try {
-        const raw = window.localStorage.getItem(ADAPTIVE_SETTINGS_KEY);
+        let raw = window.localStorage.getItem(ADAPTIVE_SETTINGS_KEY);
+        let legacy = false;
+        if (!raw) {
+            raw = window.localStorage.getItem(LEGACY_ADAPTIVE_SETTINGS_KEY);
+            legacy = Boolean(raw);
+        }
         if (!raw) return { ...DEFAULT_ADAPTIVE_SETTINGS };
         const parsed = JSON.parse(raw) as Record<string, unknown>;
         if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_ADAPTIVE_SETTINGS };
@@ -157,6 +166,12 @@ export const loadAdaptiveSettings = (): TAdaptiveSettings => {
             } else {
                 target[key] = String(value);
             }
+        }
+        // Saved v1 settings used the old hedging-bot modes. Start them on the
+        // new win-only default and turn the win filter on.
+        if (legacy) {
+            next.mode = DEFAULT_ADAPTIVE_SETTINGS.mode;
+            next.win_filter = DEFAULT_ADAPTIVE_SETTINGS.win_filter;
         }
         return next;
     } catch {
@@ -348,6 +363,71 @@ export const identifyWinner = (
         reason: `${why} No winning side was found after ${MAX_DISCOVERY_ATTEMPTS} attempts. The bot stops safely.`,
     };
 };
+
+/* ------------------------------------------------------------------ */
+/* Win filter: buy the winning side only when live ticks support it     */
+/* ------------------------------------------------------------------ */
+
+export type TPriceBias = 'up' | 'down' | 'neutral';
+
+/** Price direction that helps a contract type win. Digits and other non-directional types are neutral. */
+export const contractPriceBias = (contract_type: string): TPriceBias => {
+    const type = String(contract_type || '').toUpperCase();
+    if (['CALL', 'HIGHER', 'RISE', 'ABOVE', 'RUNHIGH', 'TICKHIGH'].includes(type)) return 'up';
+    if (['PUT', 'LOWER', 'FALL', 'BELOW', 'RUNLOW', 'TICKLOW'].includes(type)) return 'down';
+    return 'neutral';
+};
+
+export type TWinSetup = {
+    pass: boolean;
+    bias: TPriceBias;
+    reason: string;
+};
+
+/**
+ * Check the live win filter for the active contract type from real tick prices.
+ * - CALL / HIGHER types pass only when the last three ticks are strictly rising.
+ * - PUT / LOWER types pass only when the last three ticks are strictly falling.
+ * - Non-directional types (digits, even/odd, over/under) have no price bias, so they pass.
+ */
+export const evaluateWinSetup = (contract_type: string, prices: number[]): TWinSetup => {
+    const bias = contractPriceBias(contract_type);
+    if (bias === 'neutral') {
+        return {
+            pass: true,
+            bias,
+            reason: 'Win filter: this contract type has no price direction, so no direction gate applies.',
+        };
+    }
+    const recent = prices.slice(-3).filter(value => Number.isFinite(value));
+    if (recent.length < 3) {
+        return {
+            pass: false,
+            bias,
+            reason: `Win filter: collecting ticks (${recent.length} of 3). No purchase is sent yet.`,
+        };
+    }
+    const [older, middle, latest] = recent;
+    const rising = latest > middle && middle > older;
+    const falling = latest < middle && middle < older;
+    if (bias === 'up' && rising) {
+        return { pass: true, bias, reason: 'Win filter passed: the last two tick moves point up for the winning side.' };
+    }
+    if (bias === 'down' && falling) {
+        return { pass: true, bias, reason: 'Win filter passed: the last two tick moves point down for the winning side.' };
+    }
+    return {
+        pass: false,
+        bias,
+        reason:
+            bias === 'up'
+                ? 'Win filter waiting: price is not moving up for the winning side. No purchase is sent.'
+                : 'Win filter waiting: price is not moving down for the winning side. No purchase is sent.',
+    };
+};
+
+/** A follow loss needs this many passing win-filter ticks before the next real purchase. */
+export const WIN_RECONFIRM_TICKS = 2;
 
 /* ------------------------------------------------------------------ */
 /* Martingale for winner-following trades                              */

@@ -163,7 +163,7 @@ describe('Adaptive Hedge AI engine', () => {
         }, catalog);
         await engine.start();
         const on_tick = mock_tick_handlers.current!.onTick;
-        on_tick(tick(1000));
+        on_tick(tick(1000, 99.7));
         await flush();
         return { engine, on_tick };
     };
@@ -211,7 +211,8 @@ describe('Adaptive Hedge AI engine', () => {
         const snapshots: TAdaptiveSnapshot[] = [];
         const { engine, on_tick } = await start(make_settings({ mode: 'winner_follow' }), snapshots);
 
-        on_tick(tick(1001));
+        // Rising ticks: the dual probe on tick 1001, then the win filter passes on tick 1002.
+        on_tick(tick(1001, 99.8));
         await flush(20);
         let last = snapshots[snapshots.length - 1];
         expect(last.stats.winner).toBe('A');
@@ -219,7 +220,7 @@ describe('Adaptive Hedge AI engine', () => {
         expect(last.stats.paused_direction).toBe('B');
         expect(buy_types()).toEqual(['CALL', 'PUT']);
 
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(last.stats.follow_trades).toBe(1);
@@ -227,14 +228,22 @@ describe('Adaptive Hedge AI engine', () => {
         expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL']);
         expect(proposals().map(request => request.amount)).toEqual([1, 1, 1]);
 
-        on_tick(tick(1003));
+        // After the loss the win filter needs two confirming ticks before the next buy.
+        on_tick(tick(1003, 100.0));
+        await flush(20);
+        last = snapshots[snapshots.length - 1];
+        expect(last.stats.follow_trades).toBe(1);
+        expect(buys()).toHaveLength(3);
+        expect(last.status_text).toMatch(/Confirmation 1 of 2/);
+
+        on_tick(tick(1004, 100.1));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(last.stats.follow_trades).toBe(2);
         expect(last.stats.recovery_step).toBe(2);
         expect(last.stats.consecutive_follow_losses).toBe(2);
         expect(last.stats.recovery_active).toBe(true);
-        // Contract B (paused) was never bought again, and the next stake comes from the settled loss.
+        // Contract B (left side) was never bought again, and the next stake comes from the settled loss.
         expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL', 'CALL']);
         expect(proposals().map(request => request.amount)).toEqual([1, 1, 1, 2]);
         expect(last.stats.recovery_spend).toBe(2);
@@ -248,11 +257,13 @@ describe('Adaptive Hedge AI engine', () => {
         mock_outcomes.PUT = ['lost'];
         const snapshots: TAdaptiveSnapshot[] = [];
         const { on_tick } = await start(make_settings({ mode: 'winner_follow' }), snapshots);
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.8));
         await flush(20);
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
-        on_tick(tick(1003));
+        on_tick(tick(1003, 100.0));
+        await flush(20);
+        on_tick(tick(1004, 100.1));
         await flush(20);
         const last = snapshots[snapshots.length - 1];
         expect(last.stats.recovery_step).toBe(0);
@@ -260,7 +271,7 @@ describe('Adaptive Hedge AI engine', () => {
         expect(proposals().map(request => request.amount)).toEqual([1, 1, 1, 2]);
     });
 
-    it('re-hedges after the configured follower trades and switches to the new winner', async () => {
+    it('runs a new paired probe after the configured win-only buys and switches to the new winner', async () => {
         mock_outcomes.CALL = ['won', 'won', 'lost'];
         mock_outcomes.PUT = ['lost', 'won', 'won'];
         const snapshots: TAdaptiveSnapshot[] = [];
@@ -269,17 +280,17 @@ describe('Adaptive Hedge AI engine', () => {
             snapshots
         );
 
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.8));
         await flush(20);
         expect(snapshots[snapshots.length - 1].stats.winner).toBe('A');
 
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
         let last = snapshots[snapshots.length - 1];
         expect(last.stats.reassessment_pending).toBe(true);
         expect(last.phase).toBe('reassessing');
 
-        on_tick(tick(1003));
+        on_tick(tick(1003, 99.8));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(last.stats.winner).toBe('B');
@@ -287,7 +298,8 @@ describe('Adaptive Hedge AI engine', () => {
         expect(last.stats.paused_direction).toBe('A');
         expect(last.stats.discovery_cycles).toBe(2);
 
-        on_tick(tick(1004));
+        // Falling ticks let the win filter pass for the PUT winner.
+        on_tick(tick(1004, 99.7));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL', 'CALL', 'PUT', 'PUT']);
@@ -298,7 +310,7 @@ describe('Adaptive Hedge AI engine', () => {
         expect(last.stats.reassessment_pending).toBe(true);
     });
 
-    it('switches winner after the configured consecutive follower losses in switching mode', async () => {
+    it('rotates to the new winner after the configured losses on the active side', async () => {
         mock_outcomes.CALL = ['won', 'lost', 'lost', 'lost', 'won'];
         mock_outcomes.PUT = ['lost', 'won', 'won'];
         const snapshots: TAdaptiveSnapshot[] = [];
@@ -306,27 +318,108 @@ describe('Adaptive Hedge AI engine', () => {
             make_settings({ mode: 'switching', switch_after_losses: '2' }),
             snapshots
         );
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.8));
         await flush(20);
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
-        on_tick(tick(1003));
+        // One confirming tick after the first loss, then the second loss on the next tick.
+        on_tick(tick(1003, 100.0));
+        await flush(20);
+        on_tick(tick(1004, 100.1));
         await flush(20);
         let last = snapshots[snapshots.length - 1];
         expect(last.phase).toBe('reassessing');
         expect(last.stats.reassessment_pending).toBe(true);
         expect(last.stats.consecutive_follow_losses).toBe(2);
 
-        on_tick(tick(1004));
+        on_tick(tick(1005, 100.0));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(last.stats.winner).toBe('B');
 
-        on_tick(tick(1005));
+        on_tick(tick(1006, 99.9));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL', 'CALL', 'CALL', 'PUT', 'PUT']);
         expect(last.stats.active_direction).toBe('B');
+    });
+
+    it('win filter blocks a buy when ticks do not favour the winning side, and allows it when they do', async () => {
+        mock_outcomes.CALL = ['won', 'won'];
+        mock_outcomes.PUT = ['lost'];
+        const snapshots: TAdaptiveSnapshot[] = [];
+        const { on_tick } = await start(make_settings({ mode: 'winner_follow', win_filter: true }), snapshots);
+        on_tick(tick(1001, 100.1));
+        await flush(20);
+        expect(snapshots[snapshots.length - 1].stats.winner).toBe('A');
+
+        on_tick(tick(1002, 100.0));
+        await flush(20);
+        let last = snapshots[snapshots.length - 1];
+        expect(buys()).toHaveLength(2);
+        expect(last.stats.follow_trades).toBe(0);
+        expect(last.status_text).toMatch(/Win filter waiting/);
+
+        on_tick(tick(1003, 100.1));
+        await flush(20);
+        last = snapshots[snapshots.length - 1];
+        expect(buys()).toHaveLength(2);
+        expect(last.status_text).toMatch(/Win filter waiting/);
+
+        // Three rising ticks in a row: the filter passes and one CALL buy is sent.
+        on_tick(tick(1004, 100.2));
+        await flush(20);
+        last = snapshots[snapshots.length - 1];
+        expect(buys()).toHaveLength(3);
+        expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL']);
+        expect(last.stats.follow_trades).toBe(1);
+    });
+
+    it('buys with no win filter when the filter is off', async () => {
+        mock_outcomes.CALL = ['won', 'won'];
+        mock_outcomes.PUT = ['lost'];
+        const snapshots: TAdaptiveSnapshot[] = [];
+        const { on_tick } = await start(make_settings({ mode: 'winner_follow', win_filter: false }), snapshots);
+        on_tick(tick(1001));
+        await flush(20);
+        on_tick(tick(1002));
+        await flush(20);
+        const last = snapshots[snapshots.length - 1];
+        expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL']);
+        expect(last.stats.follow_trades).toBe(1);
+    });
+
+    it('clearHistory resets trades and execution and the next tick starts a new dual probe', async () => {
+        mock_outcomes.CALL = ['won', 'won', 'won'];
+        mock_outcomes.PUT = ['lost', 'lost'];
+        const snapshots: TAdaptiveSnapshot[] = [];
+        const { engine, on_tick } = await start(make_settings({ mode: 'winner_follow' }), snapshots);
+        on_tick(tick(1001, 99.8));
+        await flush(20);
+        on_tick(tick(1002, 99.9));
+        await flush(20);
+        expect(snapshots[snapshots.length - 1].stats.follow_trades).toBe(1);
+        expect(buys()).toHaveLength(3);
+
+        engine.clearHistory('all');
+        let last = snapshots[snapshots.length - 1];
+        expect(last.phase).toBe('discovering');
+        expect(last.stats.total_trades).toBe(0);
+        expect(last.stats.total_pnl).toBe(0);
+        expect(last.stats.winner).toBeNull();
+        expect(last.stats.active_direction).toBeNull();
+        expect(last.cards).toHaveLength(0);
+        expect(last.log[0].text).toMatch(/history cleared/i);
+        expect(engine.isRunning()).toBe(true);
+
+        // The next tick runs the dual probe again, not a win-only buy.
+        on_tick(tick(1003, 100.0));
+        await flush(20);
+        last = snapshots[snapshots.length - 1];
+        expect(buy_types()).toEqual(['CALL', 'PUT', 'CALL', 'CALL', 'PUT']);
+        expect(last.stats.winner).toBe('A');
+        expect(last.stats.total_trades).toBe(2);
+        expect(last.stats.follow_trades).toBe(0);
     });
 
     it('repeats discovery when the paired result is unclear and stops safely after three attempts', async () => {
@@ -363,13 +456,14 @@ describe('Adaptive Hedge AI engine', () => {
             make_settings({ mode: 'winner_follow', ambiguity_rule: 'follow_b' }),
             snapshots
         );
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.6));
         await flush(20);
         let last = snapshots[snapshots.length - 1];
         expect(last.stats.winner).toBe('B');
         expect(last.phase).toBe('following');
 
-        on_tick(tick(1002));
+        // Falling ticks let the win filter pass for the PUT winner.
+        on_tick(tick(1002, 99.5));
         await flush(20);
         last = snapshots[snapshots.length - 1];
         expect(buy_types()).toEqual(['CALL', 'PUT', 'PUT']);
@@ -384,15 +478,15 @@ describe('Adaptive Hedge AI engine', () => {
             make_settings({ mode: 'winner_follow', stop_loss: '0.5', max_steps: '3' }),
             snapshots
         );
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.8));
         await flush(20);
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
         const last = snapshots[snapshots.length - 1];
         expect(last.phase).toBe('stopped');
         expect(last.reason).toMatch(/Stop loss reached/);
         expect(engine.isRunning()).toBe(false);
-        on_tick(tick(1003));
+        on_tick(tick(1003, 100.0));
         await flush(10);
         expect(buys()).toHaveLength(3);
     });
@@ -405,12 +499,16 @@ describe('Adaptive Hedge AI engine', () => {
             make_settings({ mode: 'winner_follow', max_steps: '1' }),
             snapshots
         );
-        on_tick(tick(1001));
+        on_tick(tick(1001, 99.8));
         await flush(20);
-        on_tick(tick(1002));
+        on_tick(tick(1002, 99.9));
         await flush(20);
         expect(snapshots[snapshots.length - 1].stats.recovery_step).toBe(1);
-        on_tick(tick(1003));
+        // One confirming tick, then the next rising tick sends the recovery buy.
+        on_tick(tick(1003, 100.0));
+        await flush(20);
+        expect(buys()).toHaveLength(3);
+        on_tick(tick(1004, 100.1));
         await flush(20);
         const last = snapshots[snapshots.length - 1];
         expect(last.phase).toBe('stopped');

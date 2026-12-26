@@ -1479,6 +1479,24 @@
         }
     }
 
+    &__box--clear {
+        border-color: rgb(var(--ah-cyan-rgb) / 45%);
+        background:
+            radial-gradient(480px 180px at 50% 0%, rgb(var(--ah-cyan-rgb) / 16%), transparent 70%),
+            linear-gradient(165deg, rgb(10 16 34 / 98%), rgb(6 8 22 / 99%));
+        box-shadow: 0 30px 90px rgb(0 0 0 / 70%), 0 0 60px rgb(var(--ah-cyan-rgb) / 16%);
+
+        h3 {
+            color: #ecfeff;
+        }
+
+        .ah-modal__badge {
+            border-color: rgb(var(--ah-cyan-rgb) / 55%);
+            background: rgb(var(--ah-cyan-rgb) / 14%);
+            color: #cffafe;
+        }
+    }
+
     &__badge {
         display: inline-block;
         padding: 0.32rem 0.7rem;

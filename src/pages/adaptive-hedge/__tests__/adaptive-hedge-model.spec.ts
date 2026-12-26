@@ -1,7 +1,9 @@
 import {
     adaptiveSide,
     buildAdaptiveCatalog,
+    contractPriceBias,
     DEFAULT_ADAPTIVE_SETTINGS,
+    evaluateWinSetup,
     identifyWinner,
     recoveryAfterFollow,
     shouldReassess,
@@ -164,6 +166,36 @@ describe('Adaptive Hedge AI modes', () => {
         const settings = make({ mode: 'autonomous', follow_trades: '2', switch_after_losses: '3' });
         expect(shouldReassess(settings, { follow_since_discovery: 2, consecutive_follow_losses: 0, pending_reassess: false })).toMatch(/Reassessment/);
         expect(shouldReassess(settings, { follow_since_discovery: 1, consecutive_follow_losses: 3, pending_reassess: false })).toMatch(/switching/i);
+    });
+});
+
+describe('Adaptive Hedge AI win filter', () => {
+    it('maps contract types to their helpful price direction', () => {
+        expect(contractPriceBias('CALL')).toBe('up');
+        expect(contractPriceBias('HIGHER')).toBe('up');
+        expect(contractPriceBias('PUT')).toBe('down');
+        expect(contractPriceBias('LOWER')).toBe('down');
+        expect(contractPriceBias('DIGITEVEN')).toBe('neutral');
+        expect(DEFAULT_ADAPTIVE_SETTINGS.win_filter).toBe(true);
+    });
+
+    it('passes CALL only when the last three ticks are strictly rising', () => {
+        expect(evaluateWinSetup('CALL', [100.0, 100.1, 100.2]).pass).toBe(true);
+        expect(evaluateWinSetup('CALL', [100.2, 100.1, 100.0]).pass).toBe(false);
+        expect(evaluateWinSetup('CALL', [100.0, 100.1, 100.1]).pass).toBe(false);
+        expect(evaluateWinSetup('CALL', [100.0, 100.1]).pass).toBe(false);
+    });
+
+    it('passes PUT only when the last three ticks are strictly falling', () => {
+        expect(evaluateWinSetup('PUT', [100.2, 100.1, 100.0]).pass).toBe(true);
+        expect(evaluateWinSetup('PUT', [100.0, 100.1, 100.2]).pass).toBe(false);
+        expect(evaluateWinSetup('PUT', [100.2, 100.1, 100.1]).pass).toBe(false);
+    });
+
+    it('lets non-directional contract types pass', () => {
+        expect(evaluateWinSetup('DIGITEVEN', []).pass).toBe(true);
+        expect(evaluateWinSetup('DIGITODD', [100.0]).pass).toBe(true);
+        expect(contractPriceBias('DIGITOVER')).toBe('neutral');
     });
 });
 

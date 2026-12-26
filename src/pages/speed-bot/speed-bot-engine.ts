@@ -1116,10 +1116,17 @@ export class SpeedBotEngine {
             // Local storage can be blocked. The in-memory reset still applies.
         }
         const open_cards = this.snapshot.cards.filter(card => card.status === 'open');
+        // Reset the execution state too, but only when no contract is open or in flight.
+        const reset_execution = this.open_contracts.size === 0 && this.pending_legs === 0;
+        if (reset_execution) {
+            this.recovery = { step: 0 };
+            this.cycles.clear();
+        }
         this.snapshot = {
             ...this.snapshot,
             cards: open_cards,
             feed: [],
+            recovery_status: reset_execution ? 'Initial trade' : this.snapshot.recovery_status,
             stats: {
                 ...emptyStats(scope === 'all' ? 0 : this.daily.realized_pnl),
                 recovery_step: this.recovery.step,

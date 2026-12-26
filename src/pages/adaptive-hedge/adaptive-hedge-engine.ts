@@ -20,6 +20,7 @@ import {
     adaptiveBaseStake,
     adaptivePairMath,
     adaptiveSide,
+    evaluateWinSetup,
     identifyWinner,
     recoveryAfterFollow,
     shouldReassess,
@@ -27,6 +28,7 @@ import {
     TAdaptiveSettings,
     TDirection,
     TWinnerOutcome,
+    WIN_RECONFIRM_TICKS,
 } from './adaptive-hedge-model';
 
 export { fetchContractCatalog, fetchSymbolOffers };
@@ -243,6 +245,11 @@ export class AdaptiveHedgeEngine {
     private follow_since_discovery = 0;
     private consecutive_follow_losses = 0;
     private recovery_step = 0;
+    private tick_prices: number[] = [];
+    private reconfirm_after_loss = false;
+    private win_confirmations = 0;
+    private filter_blocked_note: string | null = null;
+    private clear_epoch = 0;
     private open_contract_ids = new Set<number>();
     private open_exposure = 0;
     private sent_proposal_ids = new Set<string>();
@@ -267,7 +274,7 @@ export class AdaptiveHedgeEngine {
             stats: emptyStats(),
             cards: [],
             log: [],
-            recovery_note: 'Discovery uses the configured base stakes for both contracts.',
+            recovery_note: 'Dual probes use the configured base stakes for both contracts.',
             preview: null,
             preview_error: null,
             active_contracts: 0,
@@ -513,6 +520,11 @@ export class AdaptiveHedgeEngine {
         this.follow_since_discovery = 0;
         this.consecutive_follow_losses = 0;
         this.recovery_step = 0;
+        this.tick_prices = [];
+        this.reconfirm_after_loss = false;
+        this.win_confirmations = 0;
+        this.filter_blocked_note = null;
+        this.clear_epoch += 1;
         this.open_contract_ids.clear();
         this.open_exposure = 0;
         this.sent_proposal_ids.clear();
@@ -526,7 +538,7 @@ export class AdaptiveHedgeEngine {
             stats: emptyStats(),
             cards: [],
             log: [],
-            recovery_note: 'Discovery uses the configured base stakes for both contracts.',
+            recovery_note: 'Dual probes use the configured base stakes for both contracts.',
             preview: null,
             preview_error: null,
             active_contracts: 0,
@@ -539,15 +551,15 @@ export class AdaptiveHedgeEngine {
             'info',
             `Adaptive Hedge AI started on ${this.settings.symbol}. Mode: ${
                 this.settings.mode === 'discovery'
-                    ? 'Discovery'
+                    ? 'Probe only'
                     : this.settings.mode === 'winner_follow'
-                      ? 'Winner follow'
+                      ? 'Win-only follow'
                       : this.settings.mode === 'rehedge'
-                        ? 'Re-hedge'
+                        ? 'Win-only + periodic probe'
                         : this.settings.mode === 'switching'
-                          ? 'Winner switching'
-                          : 'Full autonomous'
-            }.`
+                          ? 'Win-only + rotate on losses'
+                          : 'Win-only autonomous'
+            }. Win filter: ${this.settings.win_filter ? 'on' : 'off'}.`
         );
         this.emit();
     }
@@ -578,6 +590,7 @@ export class AdaptiveHedgeEngine {
         if (this.disposed || tick.symbol !== this.settings.symbol) return;
         if (this.last_tick_epoch !== null && tick.epoch <= this.last_tick_epoch) return;
         this.last_tick_epoch = tick.epoch;
+        this.tick_prices = [...this.tick_prices.slice(-4), tick.price];
         this.snapshot = {
             ...this.snapshot,
             current_spot: tick.price,
@@ -604,6 +617,33 @@ export class AdaptiveHedgeEngine {
         if (!this.isRunning()) {
             this.emit();
             return;
+        }
+        // Win filter: in the win-only stage, buy the active side only when
+        // real tick prices support it. After a loss, wait for two confirming
+        // ticks before the next real purchase.
+        if (this.stage === 'follow' && this.direction && this.settings.win_filter) {
+            const side_config = adaptiveSide(this.settings, this.direction, this.catalog);
+            const setup = evaluateWinSetup(side_config.contract_type, this.tick_prices);
+            if (!setup.pass) {
+                this.win_confirmations = 0;
+                this.waiting_for_entry = true;
+                if (this.filter_blocked_note !== setup.reason) {
+                    this.filter_blocked_note = setup.reason;
+                    this.addLog('info', setup.reason);
+                }
+                this.setStatus('following', `${setup.reason} Waiting for the next tick.`);
+                return;
+            }
+            const needed = this.reconfirm_after_loss ? WIN_RECONFIRM_TICKS : 1;
+            if (this.win_confirmations + 1 < needed) {
+                this.win_confirmations += 1;
+                this.waiting_for_entry = true;
+                const text = `Win filter passed. Confirmation ${this.win_confirmations} of ${needed} after the loss. Waiting for the next tick before buying.`;
+                this.addLog('info', text);
+                this.setStatus('following', text);
+                return;
+            }
+            this.filter_blocked_note = null;
         }
         this.waiting_for_entry = false;
         void this.runNextCycle(tick);
@@ -674,6 +714,7 @@ export class AdaptiveHedgeEngine {
     }
 
     private async executeDiscovery(api: TAdaptiveApi, trigger: TLiveTick): Promise<void> {
+        const epoch = this.clear_epoch;
         const reassessing = this.direction !== null;
         const planned_a = adaptiveBaseStake(this.settings, 'A');
         const planned_b = adaptiveBaseStake(this.settings, 'B');
@@ -716,6 +757,10 @@ export class AdaptiveHedgeEngine {
         }
         if (this.stop_requested || this.halted) {
             this.finish('stopped', 'Stopped', 'Stopped by user. No purchase was sent.');
+            return;
+        }
+        if (epoch !== this.clear_epoch) {
+            this.abandonCycleAfterClear();
             return;
         }
 
@@ -814,6 +859,11 @@ export class AdaptiveHedgeEngine {
         const unverified = summaries.some(item => item.unverified);
         const pnl = round2(summaries.reduce((sum, item) => sum + item.profit, 0));
 
+        if (epoch !== this.clear_epoch) {
+            this.abandonCycleAfterClear();
+            return;
+        }
+
         if (unverified) {
             this.halted = true;
             this.finish(
@@ -881,6 +931,9 @@ export class AdaptiveHedgeEngine {
         this.follow_since_discovery = 0;
         this.consecutive_follow_losses = 0;
         this.recovery_step = 0;
+        this.reconfirm_after_loss = false;
+        this.win_confirmations = 0;
+        this.filter_blocked_note = null;
         this.updateStats({
             winner,
             active_direction: winner,
@@ -892,7 +945,7 @@ export class AdaptiveHedgeEngine {
             recovery_step: 0,
             recovery_active: false,
         });
-        this.addLog('success', `Winner selected: ${winner_label}. Active direction: ${winner_label}. Paused direction: ${paused_label}.`);
+        this.addLog('success', `Winner selected: ${winner_label}. Active win-only side: ${winner_label}. Left side (not traded): ${paused_label}.`);
 
         if (this.settings.mode === 'discovery' && !was_reassessment) {
             this.finish(
@@ -908,12 +961,13 @@ export class AdaptiveHedgeEngine {
         this.waiting_for_entry = true;
         this.setStatus(
             'following',
-            `Winner: ${winner_label}. Following ${winner_label} only. ${paused_label} is paused. Waiting for the next tick.`
+            `Winner: ${winner_label}. Win-only buying on ${winner_label}. ${paused_label} is left alone. ${this.settings.win_filter ? 'The win filter will check live ticks before each buy. ' : ''}Waiting for the next tick.`
         );
         this.emit();
     }
 
     private async executeFollow(api: TAdaptiveApi, trigger: TLiveTick, direction: TDirection): Promise<void> {
+        const epoch = this.clear_epoch;
         const side_config = adaptiveSide(this.settings, direction, this.catalog);
         const side_label = direction === 'A' ? 'Contract A' : 'Contract B';
         const stake = stakeForSide(this.settings, direction, this.recovery_step);
@@ -945,7 +999,11 @@ export class AdaptiveHedgeEngine {
             this.finish('stopped', 'Stopped', 'Stopped by user. No purchase was sent.');
             return;
         }
-        this.setStatus('following', `Winner follow: sending the purchase for ${side_label}`);
+        if (epoch !== this.clear_epoch) {
+            this.abandonCycleAfterClear();
+            return;
+        }
+        this.setStatus('following', `Win-only buy: sending the purchase for ${side_label}`);
         const buy = await this.buyProposal(api, quote.proposal);
         if (!buy.ok) {
             this.addLog('error', `${side_label} purchase failed: ${buy.error}`);
@@ -955,6 +1013,8 @@ export class AdaptiveHedgeEngine {
         const total_ms = Math.round(perfNow() - trigger.received_perf);
         this.open_contract_ids.add(buy.contract_id);
         this.open_exposure = round2(this.open_exposure + buy.buy_price);
+        this.reconfirm_after_loss = false;
+        this.win_confirmations = 0;
 
         const card: TAdaptiveCard = {
             id: `ct-${buy.contract_id}`,
@@ -1010,12 +1070,23 @@ export class AdaptiveHedgeEngine {
         }
 
         const pnl = round2(summary.profit);
+        if (epoch !== this.clear_epoch) {
+            this.abandonCycleAfterClear();
+            return;
+        }
         const next_stats = { ...this.snapshot.stats };
         next_stats.follow_pnl = round2(next_stats.follow_pnl + pnl);
         next_stats.total_pnl = round2(next_stats.total_pnl + pnl);
         next_stats.total_consecutive_losses = pnl < 0 ? next_stats.total_consecutive_losses + 1 : 0;
         this.follow_since_discovery += 1;
         this.consecutive_follow_losses = pnl < 0 ? this.consecutive_follow_losses + 1 : 0;
+        if (pnl < 0) {
+            this.reconfirm_after_loss = true;
+            this.win_confirmations = 0;
+        } else {
+            this.reconfirm_after_loss = false;
+            this.win_confirmations = 0;
+        }
         const recovery = recoveryAfterFollow(this.settings, this.recovery_step, pnl);
         this.recovery_step = recovery.step;
         next_stats.follow_since_discovery = this.follow_since_discovery;
@@ -1025,7 +1096,10 @@ export class AdaptiveHedgeEngine {
         next_stats.active_direction = direction;
         next_stats.paused_direction = other(direction);
         this.snapshot = { ...this.snapshot, stats: next_stats, recovery_note: recovery.note };
-        this.addLog(pnl >= 0 ? 'success' : 'warn', `Winner-following trade settled: ${pnl >= 0 ? '+' : ''}${pnl} ${this.account.currency}. ${recovery.note}`);
+        this.addLog(pnl >= 0 ? 'success' : 'warn', `Win-only trade settled: ${pnl >= 0 ? '+' : ''}${pnl} ${this.account.currency}. ${recovery.note}`);
+        if (pnl < 0 && this.settings.win_filter) {
+            this.addLog('info', `Loss recorded. The bot now needs ${WIN_RECONFIRM_TICKS} win-filter confirmations before the next buy. No purchase is sent until then.`);
+        }
 
         if (this.halted || this.stop_requested) {
             this.finish('stopped', 'Stopped', 'Stopped by user after the open contract settled.');
@@ -1059,7 +1133,7 @@ export class AdaptiveHedgeEngine {
         this.waiting_for_entry = true;
         this.setStatus(
             'following',
-            `Following ${direction === 'A' ? 'Contract A' : 'Contract B'} only. Next stake ${next_stake}${this.recovery_step > 0 ? ` (recovery step ${this.recovery_step})` : ''}. Waiting for the next tick.`
+            `Win-only buying on ${direction === 'A' ? 'Contract A' : 'Contract B'} only. Next stake ${next_stake}${this.recovery_step > 0 ? ` (recovery step ${this.recovery_step})` : ''}. Waiting for the next tick${this.settings.win_filter ? ' and the win filter' : ''}.`
         );
         this.emit();
     }
@@ -1115,7 +1189,7 @@ export class AdaptiveHedgeEngine {
         const side_label = side === 'A' ? 'Contract A' : 'Contract B';
         this.addLog(
             won ? 'success' : 'error',
-            `${stage === 'discovery' ? 'Discovery' : 'Winner follow'} ${side_label} (${label}) contract ${contract_id} settled: ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${profit} ${this.account.currency}.`
+            `${stage === 'discovery' ? 'Dual probe' : 'Win-only buy'} ${side_label} (${label}) contract ${contract_id} settled: ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${profit} ${this.account.currency}.`
         );
         this.callbacks.onNotice?.({
             id: makeId('notice'),
@@ -1125,8 +1199,8 @@ export class AdaptiveHedgeEngine {
             contract_id,
             text:
                 stage === 'discovery'
-                    ? `Discovery contract ${contract_id} settled.`
-                    : `Winner-following contract ${contract_id} settled.`,
+                    ? `Dual probe contract ${contract_id} settled.`
+                    : `Win-only contract ${contract_id} settled.`,
         });
         this.callbacks.onSound?.(won ? 'win' : profit < 0 ? 'loss' : 'stop');
         this.callbacks.onNotification?.(
@@ -1134,6 +1208,74 @@ export class AdaptiveHedgeEngine {
             `${side_label} ${label}: ${profit >= 0 ? '+' : ''}${profit} ${this.account.currency}.`
         );
         return { bought: true, won, profit, unverified: false };
+    }
+
+    /**
+     * Reset the displayed trades, statistics and execution state. Open
+     * contracts stay monitored, configuration stays intact, and real Deriv
+     * account transactions are never deleted.
+     */
+    clearHistory(scope: 'session' | 'all'): void {
+        const was_running = this.isRunning();
+        this.clear_epoch += 1;
+        try {
+            if (scope === 'all') window.localStorage.removeItem('davies-adaptive-hedge-history-v1');
+        } catch {
+            // Local storage can be blocked. The in-memory reset still applies.
+        }
+        const open_cards = this.snapshot.cards.filter(card => card.status === 'open');
+        this.direction = null;
+        this.stage = 'discovery';
+        this.discovery_attempts = 0;
+        this.follow_since_discovery = 0;
+        this.consecutive_follow_losses = 0;
+        this.recovery_step = 0;
+        this.reconfirm_after_loss = false;
+        this.win_confirmations = 0;
+        this.filter_blocked_note = null;
+        if (!was_running) {
+            this.stop_requested = false;
+            this.halted = false;
+            this.busy = false;
+            this.waiting_for_entry = false;
+        } else if (!this.busy) {
+            this.waiting_for_entry = true;
+        }
+        this.snapshot = {
+            ...this.snapshot,
+            phase: was_running ? 'discovering' : 'idle',
+            stage: 'discovery',
+            status_text: was_running
+                ? 'History cleared. A new dual probe starts on the next tick.'
+                : 'Ready',
+            reason: null,
+            stats: emptyStats(),
+            cards: open_cards,
+            log: [],
+            recovery_note: 'Dual probes use the configured base stakes for both contracts.',
+            preview: null,
+            preview_error: null,
+            active_contracts: this.open_contract_ids.size,
+        };
+        this.addLog(
+            'info',
+            scope === 'all'
+                ? 'All local page history cleared. Open contracts stay monitored and your configuration is kept. Deriv account transactions were not deleted.'
+                : 'Session display cleared. Open contracts stay monitored and your configuration is kept. Deriv account transactions were not deleted.'
+        );
+    }
+
+    /** Stop the rest of an in-flight cycle after the user cleared history. */
+    private abandonCycleAfterClear(): void {
+        this.busy = false;
+        if (this.stop_requested || this.halted) {
+            this.finish('stopped', 'Stopped', 'Stopped by user.');
+            return;
+        }
+        this.direction = null;
+        this.stage = 'discovery';
+        this.waiting_for_entry = true;
+        this.setStatus('discovering', 'History cleared. A new dual probe starts on the next tick.');
     }
 
     stop(): void {

@@ -417,8 +417,8 @@ const AutoHedger = () => {
             kind: 'ok',
             text:
                 scope === 'all'
-                    ? 'All local page history cleared on this device. Active contracts stay monitored. Deriv account transactions were not deleted.'
-                    : 'Session display cleared. Active contracts stay monitored. Deriv account transactions were not deleted.',
+                    ? 'All local page history cleared on this device. Active contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.'
+                    : 'Session display cleared. Active contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.',
         });
     };
 
@@ -1692,9 +1692,10 @@ const AutoHedger = () => {
                     <div className='hx-modal__box'>
                         <h3>Clear local trading history?</h3>
                         <p>
-                            Active contracts stay monitored. Your bot configuration is kept. This clears the Freebuff
-                            display and local page data only. Official Deriv account transactions and statements are not
-                            deleted.
+                            Active contracts stay monitored. Your bot configuration is kept. When no contract is open,
+                            recovery steps, cycle counters and the last contract cards are also reset. This clears the
+                            Freebuff display and local page data only. Official Deriv account transactions and statements
+                            are not deleted.
                         </p>
                         <div className='hx-modal__actions'>
                             <button

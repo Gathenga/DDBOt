@@ -245,6 +245,7 @@ const AdaptiveHedgeAI = () => {
     const [busy_action, setBusyAction] = React.useState<string | null>(null);
     const [popup, setPopup] = React.useState<TAdaptiveNotice | null>(null);
     const [confirm_real, setConfirmReal] = React.useState(false);
+    const [confirm_clear, setConfirmClear] = React.useState(false);
     const engine_ref = React.useRef<AdaptiveHedgeEngine | null>(null);
     const lock_ref = React.useRef(false);
     const popup_timer = React.useRef<number | null>(null);
@@ -428,7 +429,7 @@ const AdaptiveHedgeAI = () => {
             engine_ref.current = engine;
             await engine.start();
             if (engine.isRunning()) {
-                setNotice({ kind: 'ok', text: 'Adaptive Hedge AI started. Dual discovery will run on the next eligible tick.' });
+                setNotice({ kind: 'ok', text: 'Adaptive Hedge AI started. The dual probe will run on the next eligible tick.' });
             } else {
                 setNotice({ kind: 'error', text: 'The bot did not start. Check the connection and the log.' });
             }
@@ -461,6 +462,23 @@ const AdaptiveHedgeAI = () => {
         setNotice({ kind: 'error', text: 'Emergency stop active. No new purchase will be sent.' });
     };
 
+    const handleClearHistory = (scope: 'session' | 'all') => {
+        engine_ref.current?.clearHistory(scope);
+        setConfirmClear(false);
+        setPopup(null);
+        if (popup_timer.current !== null) {
+            window.clearTimeout(popup_timer.current);
+            popup_timer.current = null;
+        }
+        setNotice({
+            kind: 'ok',
+            text:
+                scope === 'all'
+                    ? 'All local page history cleared on this device. Open contracts stay monitored. Your configuration is kept. Deriv account transactions were not deleted.'
+                    : 'Session display cleared. Open contracts stay monitored. Your configuration is kept. Deriv account transactions were not deleted.',
+        });
+    };
+
     React.useEffect(
         () => () => {
             engine_ref.current?.dispose();
@@ -485,12 +503,13 @@ const AdaptiveHedgeAI = () => {
     };
 
     const status_items = [
-        { label: 'Discovery phase', on: phase === 'discovering' || Boolean(stats?.reassessment_pending), value: stats?.discovery_cycles ? `${stats.discovery_cycles} discovery cycle(s)` : 'Waiting' },
+        { label: 'Dual probe phase', on: phase === 'discovering' || Boolean(stats?.reassessment_pending), value: stats?.discovery_cycles ? `${stats.discovery_cycles} dual probe(s)` : 'Waiting' },
         { label: 'Winner selected', on: Boolean(winner), value: winner ? `Contract ${winner}` : '—' },
-        { label: 'Active trading direction', on: Boolean(active_direction), value: active_direction ? `Contract ${active_direction}` : '—' },
-        { label: 'Paused direction', on: Boolean(stats?.paused_direction), value: stats?.paused_direction ? `Contract ${stats.paused_direction}` : '—' },
+        { label: 'Win-only side', on: Boolean(active_direction), value: active_direction ? `Contract ${active_direction}` : '—' },
+        { label: 'Left side (not traded)', on: Boolean(stats?.paused_direction), value: stats?.paused_direction ? `Contract ${stats.paused_direction}` : '—' },
+        { label: 'Win filter', on: settings.win_filter, value: settings.win_filter ? 'On · last two ticks must favour the winner' : 'Off' },
         { label: 'Recovery active', on: Boolean(stats?.recovery_active), value: stats?.recovery_active ? `Step ${stats.recovery_step}` : 'Base stake' },
-        { label: 'Reassessment pending', on: Boolean(stats?.reassessment_pending), value: stats?.reassessment_pending ? 'New paired discovery next' : 'No' },
+        { label: 'Re-probe pending', on: Boolean(stats?.reassessment_pending), value: stats?.reassessment_pending ? 'New paired probe next' : 'No' },
         { label: 'Emergency stopped', on: phase === 'error', value: phase === 'error' ? 'Stopped safely' : 'No' },
     ];
 
@@ -523,13 +542,14 @@ const AdaptiveHedgeAI = () => {
             <div className='ah-content'>
                 <header className='ah-hero'>
                     <div className='ah-hero__main'>
-                        <span className='ah-eyebrow'>ADAPTIVE DUAL HEDGE INTELLIGENCE TERMINAL</span>
+                        <span className='ah-eyebrow'>ADAPTIVE WIN-ONLY INTELLIGENCE TERMINAL</span>
                         <h1 className='ah-hero__title'>
                             ADAPTIVE <span>HEDGE</span> <em>AI</em>
                         </h1>
                         <p className='ah-hero__sub'>
-                            Dual discovery first. Then the engine identifies the winning side from real settled results and follows
-                            only that side. The losing direction stays paused until a reassessment or winner switch is configured.
+                            Dual probe first. Both sides trade once. Then the bot leaves the losing side and buys only the winning
+                            side. With the win filter on, it buys only when live ticks support the winning side, and it waits
+                            after a loss instead of buying straight into another loss.
                         </p>
                     </div>
                     <div className='ah-hero__chips'>
@@ -549,10 +569,10 @@ const AdaptiveHedgeAI = () => {
                 {/* Process pipeline */}
                 <section className='ah-pipeline' aria-label='Trading process'>
                     {[
-                        { title: 'DUAL DISCOVERY', sub: 'Buy Contract A and Contract B together' },
+                        { title: 'DUAL PROBE', sub: 'Buy Contract A and Contract B together, once' },
                         { title: 'WINNER DETECTION', sub: 'Read both settled results' },
-                        { title: 'WINNER FOLLOWING', sub: 'Buy only the selected side' },
-                        { title: 'REASSESSMENT', sub: 'New paired cycle when due' },
+                        { title: 'WIN-ONLY BUYING', sub: 'Buy the winning side only, when the win filter passes' },
+                        { title: 'RE-PROBE', sub: 'Only when your selected mode asks for it' },
                     ].map((step, index) => (
                         <React.Fragment key={step.title}>
                             <div className={`ah-step ${active_step === index ? 'is-active' : ''} ${active_step > index ? 'is-done' : ''}`}>
@@ -587,11 +607,11 @@ const AdaptiveHedgeAI = () => {
                                 {phase === 'idle'
                                     ? 'READY'
                                     : phase === 'discovering'
-                                      ? 'DISCOVERY'
+                                      ? 'DUAL PROBE'
                                       : phase === 'following'
-                                        ? 'WINNER FOLLOW'
+                                        ? 'WIN-ONLY BUYING'
                                         : phase === 'reassessing'
-                                          ? 'REASSESSMENT'
+                                          ? 'RE-PROBE'
                                           : phase === 'stopping'
                                             ? 'STOPPING'
                                             : phase === 'error'
@@ -614,6 +634,9 @@ const AdaptiveHedgeAI = () => {
                         </button>
                         <button type='button' className='ah-btn ah-btn--ghost' disabled={is_running || busy_action !== null} onClick={handlePreview}>
                             {busy_action === 'preview' ? 'Checking…' : 'TEST PAIR QUOTE'}
+                        </button>
+                        <button type='button' className='ah-btn ah-btn--ghost' disabled={busy_action !== null} onClick={() => setConfirmClear(true)}>
+                            ⨯ CLEAR
                         </button>
                     </div>
                 </section>
@@ -650,15 +673,15 @@ const AdaptiveHedgeAI = () => {
                         <small>From real settled contracts only</small>
                     </div>
                     <div className='ah-tile'>
-                        <span>Active direction</span>
+                        <span>Win-only side</span>
                         <strong>{active_direction ? `Contract ${active_direction}` : '—'}</strong>
-                        <small>{stats?.paused_direction ? `Contract ${stats.paused_direction} paused` : 'No winner selected yet'}</small>
+                        <small>{stats?.paused_direction ? `Contract ${stats.paused_direction} left alone` : 'No winner selected yet'}</small>
                     </div>
                     <div className='ah-tile'>
-                        <span>Next winner-follow stake</span>
+                        <span>Next win-only stake</span>
                         <strong>{formatMoney(next_stake, active_currency)}</strong>
                         <small>
-                            {stats?.recovery_active ? `Recovery step ${stats?.recovery_step}` : 'Base stake'} · {stats?.follow_since_discovery ?? 0} follow trade(s) since discovery
+                            {stats?.recovery_active ? `Recovery step ${stats?.recovery_step}` : 'Base stake'} · {stats?.follow_since_discovery ?? 0} win-only buy(s) since probe
                         </small>
                     </div>
                 </section>
@@ -670,7 +693,7 @@ const AdaptiveHedgeAI = () => {
                             <div className='ah-panel__head'>
                                 <div>
                                     <span className='ah-step-tag'>01</span>
-                                    <h2>Discovery contracts</h2>
+                                    <h2>Dual probe contracts</h2>
                                 </div>
                                 <span className='ah-hint'>{market_name}</span>
                             </div>
@@ -800,7 +823,7 @@ const AdaptiveHedgeAI = () => {
                             <div className='ah-panel__head'>
                                 <div>
                                     <span className='ah-step-tag'>02</span>
-                                    <h2>Winner-follow recovery</h2>
+                                    <h2>Win-only recovery</h2>
                                 </div>
                                 <span className='ah-hint'>Settled results only</span>
                             </div>
@@ -812,11 +835,11 @@ const AdaptiveHedgeAI = () => {
                                         disabled={is_running}
                                         onChange={event => patch({ martingale_enabled: event.target.checked })}
                                     />
-                                    <span>Enable martingale on winner-following trades</span>
+                                    <span>Enable martingale on win-only buys</span>
                                 </label>
                                 <p className='ah-muted ah-small'>
-                                    Discovery cycles always use the base stakes for both contracts. The multiplier is applied only to the
-                                    active winning side after a real settled loss. The paused losing side is never increased.
+                                    Dual probes always use the base stakes for both contracts. The multiplier is applied only to the
+                                    active winning side after a real settled loss. The left side is never increased or bought again.
                                 </p>
                                 {settings.martingale_enabled && (
                                     <>
@@ -876,7 +899,7 @@ const AdaptiveHedgeAI = () => {
                                                     disabled={is_running}
                                                     onChange={event => patch({ reset_after_win: event.target.checked })}
                                                 />
-                                                <span>Reset to the base stake after a winning winner-following trade</span>
+                                                <span>Reset to the base stake after a winning win-only buy</span>
                                             </label>
                                             <label className='ah-check'>
                                                 <input
@@ -885,7 +908,7 @@ const AdaptiveHedgeAI = () => {
                                                     disabled={is_running}
                                                     onChange={event => patch({ recovery_after_loss: event.target.checked })}
                                                 />
-                                                <span>Increase the winning-side stake after a losing winner-following trade</span>
+                                                <span>Increase the winning-side stake after a losing win-only buy</span>
                                             </label>
                                             <label className='ah-check'>
                                                 <input
@@ -1003,7 +1026,7 @@ const AdaptiveHedgeAI = () => {
                             <div className='ah-panel__head'>
                                 <div>
                                     <span className='ah-step-tag'>04</span>
-                                    <h2>Adaptive operating mode</h2>
+                                    <h2>Win-only operating mode</h2>
                                 </div>
                                 <span className='ah-hint'>{mode_info.short}</span>
                             </div>
@@ -1028,7 +1051,7 @@ const AdaptiveHedgeAI = () => {
 
                                 {(settings.mode === 'rehedge' || settings.mode === 'autonomous') && (
                                     <label className='ah-field'>
-                                        <span>Winner-following trades before reassessment</span>
+                                        <span>Win-only buys before a new paired probe</span>
                                         <input
                                             type='number'
                                             min='1'
@@ -1041,7 +1064,7 @@ const AdaptiveHedgeAI = () => {
                                 )}
                                 {(settings.mode === 'switching' || settings.mode === 'autonomous') && (
                                     <label className='ah-field'>
-                                        <span>Consecutive winner-following losses before a new discovery</span>
+                                        <span>Consecutive losses on the active side before a new paired probe</span>
                                         <input
                                             type='number'
                                             min='1'
@@ -1053,8 +1076,24 @@ const AdaptiveHedgeAI = () => {
                                     </label>
                                 )}
 
+                                <label className='ah-check'>
+                                    <input
+                                        type='checkbox'
+                                        checked={settings.win_filter}
+                                        disabled={is_running}
+                                        onChange={event => patch({ win_filter: event.target.checked })}
+                                    />
+                                    <span>Win filter: buy the winning side only when the last two ticks move in its favour</span>
+                                </label>
+                                <p className='ah-muted ah-small'>
+                                    For CALL and HIGHER types, price must rise for two ticks in a row. For PUT and LOWER types,
+                                    price must fall for two ticks in a row. After a loss, two confirming ticks are needed before
+                                    the next buy. Non-directional types such as digits pass the filter. No filter can know a result
+                                    before the contract settles.
+                                </p>
+
                                 <label className='ah-field'>
-                                    <span>Rule when both discovery contracts win, both lose, or the result is unclear</span>
+                                    <span>Rule when both probe contracts win, both lose, or the result is unclear</span>
                                     <select
                                         value={settings.ambiguity_rule}
                                         disabled={is_running}
@@ -1117,18 +1156,18 @@ const AdaptiveHedgeAI = () => {
                                 </div>
                                 <div className='ah-stats-grid'>
                                     <div>
-                                        <span>Discovery-phase P/L</span>
+                                        <span>Dual probe P/L</span>
                                         <strong className={(stats?.discovery_pnl ?? 0) >= 0 ? 'is-up' : 'is-down'}>
                                             {formatMoney(stats?.discovery_pnl ?? 0, active_currency)}
                                         </strong>
                                         <small>{stats?.discovery_cycles ?? 0} paired cycle(s)</small>
                                     </div>
                                     <div>
-                                        <span>Winner-following P/L</span>
+                                        <span>Win-only buying P/L</span>
                                         <strong className={(stats?.follow_pnl ?? 0) >= 0 ? 'is-up' : 'is-down'}>
                                             {formatMoney(stats?.follow_pnl ?? 0, active_currency)}
                                         </strong>
-                                        <small>{stats?.follow_trades ?? 0} winner-follow trade(s)</small>
+                                        <small>{stats?.follow_trades ?? 0} win-only buy(s)</small>
                                     </div>
                                     <div>
                                         <span>Recovery expenditure</span>
@@ -1182,7 +1221,7 @@ const AdaptiveHedgeAI = () => {
                                     <div className='ah-empty'>
                                         <span className='ah-empty__icon'>◎</span>
                                         <strong>No contracts yet</strong>
-                                        <p>Start the bot. Discovery purchases Contract A and Contract B together, then each contract is monitored by its own Deriv contract ID.</p>
+                                        <p>Start the bot. The dual probe buys Contract A and Contract B together. After that, only the winning side is bought. Each contract is monitored by its own Deriv contract ID.</p>
                                     </div>
                                 ) : (
                                     <div className='ah-contracts'>
@@ -1191,7 +1230,7 @@ const AdaptiveHedgeAI = () => {
                                                 <header>
                                                     <div>
                                                         <span className='ah-tag'>
-                                                            {card.stage === 'discovery' ? 'DISCOVERY' : 'WINNER FOLLOW'} · CONTRACT {card.side} · {card.label}
+                                                            {card.stage === 'discovery' ? 'DUAL PROBE' : 'WIN-ONLY BUY'} · CONTRACT {card.side} · {card.label}
                                                         </span>
                                                         <strong>#{card.contract_id}</strong>
                                                     </div>
@@ -1235,7 +1274,7 @@ const AdaptiveHedgeAI = () => {
                                     <div className='ah-empty'>
                                         <span className='ah-empty__icon'>⌁</span>
                                         <strong>Waiting for activity</strong>
-                                        <p>Quotes, discovery cycles, winner selection, following trades, reassessments and limits appear here.</p>
+                                        <p>Quotes, dual probes, winner selection, win-only buys, win filter waits, re-probes and limits appear here.</p>
                                     </div>
                                 ) : (
                                     <ol className='ah-log'>
@@ -1255,7 +1294,7 @@ const AdaptiveHedgeAI = () => {
 
                 <footer className='ah-foot'>
                     <span>Adaptive Hedge AI uses the shared Deriv WebSocket, live ticks and real contract settlements. It never shows fake trades or fake balances.</span>
-                    <span>Automated trading carries risk. A paired hedge is not risk-free. Check your limits before you start.</span>
+                    <span>Automated trading carries risk. The win filter can reduce low-quality entries, but it cannot guarantee a win. Check your limits before you start.</span>
                 </footer>
             </div>
 
@@ -1278,6 +1317,32 @@ const AdaptiveHedgeAI = () => {
                 </div>
             )}
 
+            {confirm_clear && (
+                <div className='ah-modal' role='dialog' aria-modal='true' aria-label='Clear history'>
+                    <div className='ah-modal__box ah-modal__box--clear'>
+                        <span className='ah-modal__badge'>CLEAR HISTORY</span>
+                        <h3>Clear trades and reset the execution?</h3>
+                        <p>
+                            This clears the contract cards, the activity log, the statistics and the current winner. It also
+                            resets the execution so the next cycle starts with a new dual probe. Open contracts stay monitored
+                            and your configuration is kept. This clears local page data only. Deriv account transactions are
+                            not deleted.
+                        </p>
+                        <div className='ah-modal__actions'>
+                            <button type='button' className='ah-btn ah-btn--ghost' onClick={() => setConfirmClear(false)}>
+                                CANCEL
+                            </button>
+                            <button type='button' className='ah-btn ah-btn--ghost' onClick={() => handleClearHistory('session')}>
+                                CLEAR CURRENT SESSION
+                            </button>
+                            <button type='button' className='ah-btn ah-btn--halt' onClick={() => handleClearHistory('all')}>
+                                CLEAR ALL LOCAL HISTORY
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {confirm_real && (
                 <div className='ah-modal' role='dialog' aria-modal='true' aria-label='Confirm real-money trading'>
                     <div className='ah-modal__box'>
@@ -1290,7 +1355,7 @@ const AdaptiveHedgeAI = () => {
                         <dl>
                             <div><dt>Market</dt><dd>{market_name}</dd></div>
                             <div><dt>Mode</dt><dd>{mode_info.short}</dd></div>
-                            <div><dt>Discovery stakes</dt><dd>{formatMoney(numberOr(settings.stake_a), active_currency)} + {formatMoney(numberOr(settings.stake_b), active_currency)}</dd></div>
+                            <div><dt>Dual probe stakes</dt><dd>{formatMoney(numberOr(settings.stake_a), active_currency)} + {formatMoney(numberOr(settings.stake_b), active_currency)}</dd></div>
                             <div><dt>Maximum total exposure</dt><dd>{formatMoney(numberOr(settings.max_exposure), active_currency)}</dd></div>
                         </dl>
                         <div className='ah-modal__actions'>

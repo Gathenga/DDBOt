@@ -428,10 +428,29 @@ export class HedgerEngine {
             // Local storage can be blocked. The in-memory reset still applies.
         }
         const fresh = emptyStats(keep_cycles ? stats.cycles_total : maxCycles(this.settings), scope === 'all' ? 0 : stats.daily_pnl);
+        // Also reset the recovery steps and latest contract cards, but only when
+        // no contract is open or in flight so real monitoring is not disturbed.
+        const reset_execution = !this.busy && !this.hasOpenContracts();
+        if (reset_execution) {
+            this.recovery = initialRecoveryState();
+            this.pair = getPair(this.settings, this.catalog);
+        }
         this.snapshot = {
             ...this.snapshot,
             history: [],
             log: [],
+            ...(reset_execution
+                ? {
+                      pair: this.pair,
+                      cards: {
+                          a: emptyCard('A', this.pair.a, this.settings.symbol),
+                          b: emptyCard('B', this.pair.b, this.settings.symbol),
+                      },
+                      next_stakes: { a: this.pair.a.stake, b: this.pair.b.stake },
+                      recovery_status: 'Fixed stake',
+                      pre_trade: null,
+                  }
+                : {}),
             stats: {
                 ...fresh,
                 cycles_completed: keep_cycles ? stats.cycles_completed : 0,

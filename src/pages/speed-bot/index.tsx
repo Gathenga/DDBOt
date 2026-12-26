@@ -459,8 +459,8 @@ const SpeedBot = () => {
             kind: 'info',
             text:
                 scope === 'all'
-                    ? 'All local page history cleared on this device. Open contracts stay monitored. Deriv account transactions were not deleted.'
-                    : 'Session display cleared. Open contracts stay monitored. Deriv account transactions were not deleted.',
+                    ? 'All local page history cleared on this device. Open contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.'
+                    : 'Session display cleared. Open contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.',
         });
     };
 
@@ -1564,9 +1564,9 @@ const SpeedBot = () => {
                     <div className='sb-modal__box sb-modal__box--neutral'>
                         <h3>Clear local trading history?</h3>
                         <p>
-                            Open contracts stay monitored. Your bot configuration and recovery state are kept. This clears
-                            the Freebuff display and local page data only. Official Deriv account transactions and statements
-                            are not deleted.
+                            Open contracts stay monitored. Your bot configuration is kept. When no contract is open,
+                            recovery steps and the last trades are also reset. This clears the Freebuff display and local
+                            page data only. Official Deriv account transactions and statements are not deleted.
                         </p>
                         <div className='sb-modal__actions'>
                             <button
