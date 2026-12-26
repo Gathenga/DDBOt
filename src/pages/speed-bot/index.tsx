@@ -14,11 +14,13 @@ import {
 import { fetchContractCatalog, SpeedBotEngine, TSpeedCard, TSpeedResultNotice, TSpeedSnapshot } from './speed-bot-engine';
 import {
     assistantNotes,
+    clearRecentTransactionsStore,
     fitSpeedDuration,
     groupSpeedContracts,
     loadSpeedSettings,
     MULTIPLIER_PRESETS,
     nextLegKeys,
+    nextTradeStake,
     recoveryProgression,
     resolveOptionId,
     saveSpeedSettings,
@@ -162,6 +164,7 @@ const SpeedBot = () => {
     const [popup, setPopup] = React.useState<TSpeedResultNotice | null>(null);
     const [confirm_real, setConfirmReal] = React.useState(false);
     const [confirm_clear, setConfirmClear] = React.useState(false);
+    const [confirm_recent, setConfirmRecent] = React.useState(false);
     const [now, setNow] = React.useState(() => Date.now());
     const engine_ref = React.useRef<SpeedBotEngine | null>(null);
     const lock_ref = React.useRef(false);
@@ -311,7 +314,9 @@ const SpeedBot = () => {
         winning_trades: stats?.winning_trades ?? 0,
         losing_trades: stats?.losing_trades ?? 0,
         last_execution_ms: telemetry?.last_execution_ms ?? null,
-        recovery_active: usesRecoveryContract(settings) && (stats?.recovery_step ?? 0) > 0,
+        recovery_active:
+            (usesRecoveryContract(settings) || (settings.martingale_enabled && settings.strategy === 'independent')) &&
+            (stats?.recovery_step ?? 0) > 0,
     };
     const notes = assistantNotes(assistant_input);
 
@@ -461,6 +466,22 @@ const SpeedBot = () => {
                 scope === 'all'
                     ? 'All local page history cleared on this device. Open contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.'
                     : 'Session display cleared. Open contracts stay monitored. Recovery steps are reset when no contract is open. Deriv account transactions were not deleted.',
+        });
+    };
+
+    const handleClearRecent = () => {
+        clearRecentTransactionsStore();
+        if (engine_ref.current) {
+            engine_ref.current.clearRecentTransactions();
+        } else {
+            setSnapshot(previous =>
+                previous ? { ...previous, cards: previous.cards.filter(card => card.status === 'open') } : previous
+            );
+        }
+        setConfirmRecent(false);
+        setNotice({
+            kind: 'info',
+            text: 'Recent transactions cleared from this page. Open contracts stay monitored. Bot configuration and any active Martingale recovery step were kept. Deriv account transactions were not deleted.',
         });
     };
 
@@ -617,6 +638,19 @@ const SpeedBot = () => {
     const session_profit_use = tp_num > 0 ? Math.min(100, Math.max(0, (session_pnl / tp_num) * 100)) : 0;
     const daily_loss_use = daily_sl_num > 0 ? Math.min(100, Math.max(0, (-daily_pnl / daily_sl_num) * 100)) : 0;
     const daily_profit_use = daily_tp_num > 0 ? Math.min(100, Math.max(0, (daily_pnl / daily_tp_num) * 100)) : 0;
+    const martingale = snapshot?.martingale;
+    const martingale_on = martingale?.enabled ?? settings.martingale_enabled;
+    const martingale_active_now = martingale?.active ?? (settings.martingale_enabled && !settings.fixed_recovery);
+    const martingale_initial = martingale?.initial_stake ?? (parsePositive(settings.initial_stake) || 0);
+    const martingale_step = martingale?.step ?? (stats?.recovery_step ?? 0);
+    const martingale_multiplier = martingale?.multiplier ?? (martingale_active_now ? numberOr(settings.recovery_multiplier, 1) : 1);
+    const martingale_current_stake = martingale?.current_stake ?? nextTradeStake(settings, martingale_step, catalog);
+    const martingale_next_stake = martingale?.next_recovery_stake ?? nextTradeStake(settings, martingale_step + 1, catalog);
+    const martingale_losses = martingale?.consecutive_losses ?? (stats?.consecutive_losses ?? 0);
+    const martingale_last_result = martingale?.last_result ?? 'none';
+    const martingale_last_profit = martingale?.last_profit ?? null;
+    const martingale_max_steps = martingale?.max_steps ?? numberOr(settings.max_recovery_steps);
+    const martingale_max_stake = martingale?.max_recovery_stake ?? (parsePositive(settings.max_recovery_stake) || 0);
     const tick_age = market?.tick_time ? Math.max(0, now - market.tick_time) : null;
     const current_market = (markets ?? []).find(item => item.symbol === settings.symbol);
     const market_name = current_market?.name || settings.symbol || 'No market';
@@ -1004,7 +1038,7 @@ const SpeedBot = () => {
                                     </label>
                                     {usesSecondContract(settings) && (
                                         <label className='sb-field'>
-                                            <span>Recovery stake ({active_currency})</span>
+                                            <span>Recovery stake, Martingale off ({active_currency})</span>
                                             <input
                                                 type='number'
                                                 min='0.01'
@@ -1032,16 +1066,16 @@ const SpeedBot = () => {
                                     <input
                                         type='checkbox'
                                         checked={settings.martingale_enabled}
-                                        disabled={is_running || settings.strategy === 'independent'}
+                                        disabled={is_running}
                                         onChange={event => patch({ martingale_enabled: event.target.checked })}
                                     />
                                     <span className='sb-switch__track' aria-hidden='true' />
                                     <span>
-                                        <strong>Enable recovery multiplier</strong>
+                                        <strong>Enable Martingale recovery</strong>
                                         <small>
-                                            {settings.strategy === 'independent'
-                                                ? 'Independent trading always keeps the initial stake.'
-                                                : 'Recovery stake grows after each losing cycle.'}
+                                            {settings.martingale_enabled
+                                                ? 'After a settled loss, the next trade uses the initial stake times the multiplier.'
+                                                : 'Off. Every trade uses the initial stake or the fixed recovery stake.'}
                                         </small>
                                     </span>
                                 </label>
@@ -1054,7 +1088,7 @@ const SpeedBot = () => {
                                                 key={preset}
                                                 type='button'
                                                 className={`sb-preset ${settings.recovery_multiplier === preset ? 'is-active' : ''}`}
-                                                disabled={is_running || !settings.martingale_enabled || settings.strategy === 'independent'}
+                                                disabled={is_running || !settings.martingale_enabled}
                                                 onClick={() => patch({ recovery_multiplier: preset })}
                                             >
                                                 {preset}x
@@ -1068,7 +1102,7 @@ const SpeedBot = () => {
                                                 max='20'
                                                 step='0.1'
                                                 value={settings.recovery_multiplier}
-                                                disabled={is_running || !settings.martingale_enabled || settings.strategy === 'independent'}
+                                                disabled={is_running || !settings.martingale_enabled}
                                                 onChange={event => patch({ recovery_multiplier: event.target.value })}
                                             />
                                         </label>
@@ -1147,8 +1181,8 @@ const SpeedBot = () => {
                                         </div>
                                         <small>Starting stake {formatMoney(parsePositive(settings.initial_stake) || 0, active_currency)} · Multiplier {settings.martingale_enabled && !settings.fixed_recovery ? `${numberOr(settings.recovery_multiplier, 1)}x` : 'off'}</small>
                                     </div>
-                                    {settings.strategy === 'independent' ? (
-                                        <p className='sb-muted sb-small'>Independent trading uses the initial stake only. Recovery progression is not active.</p>
+                                    {settings.strategy === 'independent' && !martingale_active_now ? (
+                                        <p className='sb-muted sb-small'>Independent trading with Martingale off uses the initial stake only. Turn on Martingale to grow the stake after settled losses.</p>
                                     ) : (
                                         <div className='sb-progression__list'>
                                             {progression.map(row => (
@@ -1360,6 +1394,7 @@ const SpeedBot = () => {
                                     <div><span>Ticks received</span><strong>{ticks?.received ?? 0}</strong></div>
                                     <div><span>Ticks skipped (alternating)</span><strong>{ticks?.skipped_alternating ?? 0}</strong></div>
                                     <div><span>Ticks skipped (limit full)</span><strong>{ticks?.skipped_overload ?? 0}</strong></div>
+                                    <div><span>Ticks skipped (recovery wait)</span><strong>{ticks?.skipped_recovery ?? 0}</strong></div>
                                     <div><span>Ticks evaluated</span><strong>{ticks?.evaluated ?? 0}</strong></div>
                                     <div><span>Purchase attempts</span><strong>{ticks?.attempts ?? 0}</strong></div>
                                     <div><span>Successful purchases</span><strong>{ticks?.bought ?? 0}</strong></div>
@@ -1369,6 +1404,34 @@ const SpeedBot = () => {
                                 <p className='sb-muted sb-small'>
                                     Every eligible tick is evaluated. A purchase starts only when the contract limit, balance, exposure and recovery limits allow it. Delayed or skipped opportunities are counted above and shown in the feed.
                                 </p>
+                            </div>
+                        </section>
+
+                        {/* Live Martingale monitor */}
+                        <section className='sb-panel sb-martingale' aria-label='Live Martingale monitor'>
+                            <div className='sb-panel__head'>
+                                <div>
+                                    <span className='sb-step'>MG</span>
+                                    <h2>Live Martingale monitor</h2>
+                                </div>
+                                <span className={`sb-chip is-mini ${martingale_active_now ? 'is-live' : 'is-off'}`}>
+                                    <i className='sb-dot' />{' '}
+                                    {martingale_on ? (martingale_active_now ? 'MARTINGALE ACTIVE' : 'ENABLED FIXED') : 'MARTINGALE DISABLED'}
+                                </span>
+                            </div>
+                            <div className='sb-panel__body'>
+                                <div className='sb-stats-grid'>
+                                    <div><span>Martingale status</span><strong className={martingale_on ? 'is-accent' : ''}>{martingale_on ? 'ENABLED' : 'DISABLED'}</strong><small>From the trading engine</small></div>
+                                    <div><span>Initial stake</span><strong>{formatMoney(martingale_initial, active_currency)}</strong><small>Step 0 stake</small></div>
+                                    <div><span>Current stake</span><strong>{formatMoney(martingale_current_stake, active_currency)}</strong><small>Stake for the next trade</small></div>
+                                    <div><span>Next recovery stake</span><strong>{formatMoney(martingale_next_stake, active_currency)}</strong><small>If the next trade settles as a loss</small></div>
+                                    <div><span>Current recovery step</span><strong>{martingale_step} / {martingale_max_steps}</strong><small>Settled losses drive the step</small></div>
+                                    <div><span>Configured multiplier</span><strong>{martingale_multiplier}x</strong><small>{martingale_active_now ? 'Applied at each step' : 'Multiplier not active'}</small></div>
+                                    <div><span>Consecutive losses</span><strong className={martingale_losses > 0 ? 'is-down' : ''}>{martingale_losses}</strong><small>Settled losing cycles</small></div>
+                                    <div><span>Last settled result</span><strong className={martingale_last_result === 'win' ? 'is-up' : martingale_last_result === 'loss' ? 'is-down' : ''}>{martingale_last_result === 'win' ? 'WIN' : martingale_last_result === 'loss' ? 'LOSS' : '—'}</strong><small>{martingale_last_profit !== null ? formatMoney(martingale_last_profit, active_currency) : 'No settled contract yet'}</small></div>
+                                    <div><span>Maximum recovery steps</span><strong>{martingale_max_steps}</strong><small>Bot stops at the limit</small></div>
+                                    <div><span>Maximum recovery stake</span><strong>{formatMoney(martingale_max_stake, active_currency)}</strong><small>Never exceeded</small></div>
+                                </div>
                             </div>
                         </section>
 
@@ -1388,7 +1451,7 @@ const SpeedBot = () => {
                                     <div><span>Losing trades</span><strong className='is-down'>{stats?.losing_trades ?? 0}</strong><small>Real settled losses</small></div>
                                     <div><span>Win rate</span><strong>{stats?.win_rate ?? 0}%</strong><small>Wins / settled trades</small></div>
                                     <div><span>Current stake</span><strong>{formatMoney(stats?.current_stake ?? 0, active_currency)}</strong><small>Next trade stake</small></div>
-                                    <div><span>Recovery step</span><strong>{stats?.recovery_step ?? 0}{settings.strategy !== 'independent' ? ` / ${settings.max_recovery_steps}` : ''}</strong><small>{snapshot?.recovery_status ?? 'Initial trade'}</small></div>
+                                    <div><span>Recovery step</span><strong>{stats?.recovery_step ?? 0}{settings.strategy !== 'independent' || martingale_active_now ? ` / ${settings.max_recovery_steps}` : ''}</strong><small>{snapshot?.recovery_status ?? 'Initial trade'}</small></div>
                                     <div><span>Realized P/L</span><strong className={(stats?.realized_pnl ?? 0) >= 0 ? 'is-up' : 'is-down'}>{formatMoney(stats?.realized_pnl ?? 0, active_currency)}</strong><small>This session</small></div>
                                     <div><span>Session P/L</span><strong className={session_pnl >= 0 ? 'is-up' : 'is-down'}>{formatMoney(session_pnl, active_currency)}</strong><small>Daily {formatMoney(daily_pnl, active_currency)}</small></div>
                                     <div><span>Current streak</span><strong className={streak > 0 ? 'is-up' : streak < 0 ? 'is-down' : ''}>{streak > 0 ? `W${streak}` : streak < 0 ? `L${Math.abs(streak)}` : '—'}</strong><small>{streak_text}</small></div>
@@ -1422,13 +1485,22 @@ const SpeedBot = () => {
 
                 {/* Live contracts and feed */}
                 <div className='sb-bottom-grid'>
-                    <section className='sb-panel' aria-label='Live contract monitor'>
+                    <section className='sb-panel' aria-label='Recent transactions and live contract monitor'>
                         <div className='sb-panel__head'>
                             <div>
                                 <span className='sb-step'>08</span>
-                                <h2>Live contract monitor</h2>
+                                <h2>Recent transactions</h2>
                             </div>
-                            <span className='sb-hint'>{active_contracts} active · last {cards.length} shown</span>
+                            <div className='sb-panel__tools'>
+                                <span className='sb-hint'>{active_contracts} active · last {cards.length} shown</span>
+                                <button
+                                    type='button'
+                                    className='sb-btn sb-btn--ghost sb-btn--small'
+                                    onClick={() => setConfirmRecent(true)}
+                                >
+                                    CLEAR RECENT TRANSACTIONS
+                                </button>
+                            </div>
                         </div>
                         <div className='sb-panel__body'>
                             {cards.length === 0 ? (
@@ -1556,6 +1628,28 @@ const SpeedBot = () => {
                             {popup.recovery_active ? `Recovery strategy activated. ${popup.recovery_text}` : popup.recovery_text}
                         </p>
                     )}
+                </div>
+            )}
+
+            {confirm_recent && (
+                <div className='sb-modal' role='dialog' aria-modal='true' aria-label='Clear recent transactions'>
+                    <div className='sb-modal__box sb-modal__box--neutral'>
+                        <h3>Clear recent transactions?</h3>
+                        <p>
+                            Completed trade cards and the displayed session statistics are removed. The local Speed Bot
+                            transaction history on this device is cleared too. Open contracts stay monitored. The bot
+                            keeps running. Your configuration and any active Martingale recovery step are kept. Official
+                            Deriv account transactions and statements are not deleted.
+                        </p>
+                        <div className='sb-modal__actions'>
+                            <button type='button' className='sb-btn sb-btn--stop' onClick={handleClearRecent}>
+                                CLEAR RECENT TRANSACTIONS
+                            </button>
+                            <button type='button' className='sb-btn sb-btn--ghost' onClick={() => setConfirmRecent(false)}>
+                                CANCEL
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
 

@@ -2,6 +2,7 @@ const mock_send = jest.fn();
 const mock_tick_handlers: { current: null | { onTick: (tick: Record<string, unknown>) => void } } = { current: null };
 const mock_fail_buy = new Set<string>();
 const mock_proposal_types = new Map<string, string>();
+const mock_proposal_amounts = new Map<string, number>();
 const mock_settlers = new Map<number, (result: unknown) => void>();
 const mock_results = new Map<number, unknown>();
 let mock_proposal_seq = 0;
@@ -165,6 +166,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         mock_tick_handlers.current = null;
         mock_fail_buy.clear();
         mock_proposal_types.clear();
+        mock_proposal_amounts.clear();
         mock_settlers.clear();
         mock_results.clear();
         mock_proposal_seq = 0;
@@ -175,6 +177,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
                 const seq = ++mock_proposal_seq;
                 const id = `p-${type}-${seq}`;
                 mock_proposal_types.set(id, type);
+                mock_proposal_amounts.set(id, Number(request.amount));
                 return {
                     proposal: {
                         id,
@@ -189,13 +192,14 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
                 const id = String(request.buy);
                 const type = mock_proposal_types.get(id) ?? '';
                 if (mock_fail_buy.has(type)) return { error: { code: 'BuyFailed', message: 'Buy failed' } };
-                return { buy: { contract_id: contract_id_for_proposal(id), buy_price: 1, payout: 1.9 } };
+                const amount = mock_proposal_amounts.get(id) ?? 1;
+                return { buy: { contract_id: contract_id_for_proposal(id), buy_price: amount, payout: Number((amount * 1.9).toFixed(2)) } };
             }
             return {};
         });
     });
 
-    it('runs OVER 2 before a loss, then UNDER 8 with growing recovery stake, and resets after a win', async () => {
+    it('runs OVER 2 before a loss, then UNDER 8 with growing Martingale stake (1, 2, 4), and resets after a win', async () => {
         const { on_tick, snapshots, results, engine } = await start_engine();
 
         on_tick(tick());
@@ -203,17 +207,19 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(proposals()).toHaveLength(1);
         expect(proposals()[0]).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', amount: 1 });
         await settle(buy_contract_ids()[0], false);
+        expect(latest(snapshots).stats.recovery_step).toBe(1);
 
         on_tick(tick());
         await flush(20);
         expect(proposals()).toHaveLength(2);
-        expect(proposals()[1]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 1 });
+        expect(proposals()[1]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 2 });
         await settle(buy_contract_ids()[1], false);
+        expect(latest(snapshots).stats.recovery_step).toBe(2);
 
         on_tick(tick());
         await flush(20);
         expect(proposals()).toHaveLength(3);
-        expect(proposals()[2]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 2 });
+        expect(proposals()[2]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 4 });
         await settle(buy_contract_ids()[2], true);
 
         on_tick(tick());
@@ -233,8 +239,146 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(engine.isRunning()).toBe(true);
     });
 
+    it('raises the stake from settled losses only: 1, 2, 4, 8, then resets to 1 after a win in independent mode', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: true,
+            recovery_multiplier: '2',
+            max_recovery_steps: '4',
+            max_recovery_stake: '50',
+            max_concurrent: '4',
+        });
+        const stages = [1, 2, 4, 8];
+        for (let index = 0; index < stages.length; index += 1) {
+            on_tick(tick());
+            await flush(20);
+            expect(proposals()[index]).toMatchObject({ contract_type: 'CALL', amount: stages[index] });
+            expect(buys()[index]).toMatchObject({ price: stages[index] });
+            const won = index === stages.length - 1;
+            await settle(buy_contract_ids()[index], won);
+            const martingale = (latest(snapshots) as unknown as { martingale: Record<string, unknown> }).martingale;
+            if (won) {
+                expect(martingale).toMatchObject({ step: 0, current_stake: 1, next_recovery_stake: 2, consecutive_losses: 0, last_result: 'win' });
+            } else {
+                expect(martingale).toMatchObject({
+                    step: index + 1,
+                    current_stake: stages[index] * 2,
+                    next_recovery_stake: stages[index] * 4,
+                    multiplier: 2,
+                    consecutive_losses: index + 1,
+                    last_result: 'loss',
+                });
+            }
+        }
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[4]).toMatchObject({ contract_type: 'CALL', amount: 1 });
+        expect(engine.isRunning()).toBe(true);
+    });
+
+    it('keeps the stake fixed when Martingale is disabled', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: false,
+            recovery_multiplier: '2',
+            max_concurrent: '3',
+        });
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[0]).toMatchObject({ amount: 1 });
+        await settle(buy_contract_ids()[0], false);
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[1]).toMatchObject({ amount: 1 });
+        await settle(buy_contract_ids()[1], false);
+        const martingale = (latest(snapshots) as unknown as { martingale: Record<string, unknown> }).martingale;
+        expect(martingale).toMatchObject({ enabled: false, active: false, step: 0, current_stake: 1, multiplier: 1 });
+    });
+
+    it('does not raise the Martingale stake on a failed proposal or failed purchase', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: true,
+            recovery_multiplier: '2',
+            max_concurrent: '3',
+        });
+        const base_impl = mock_send.getMockImplementation()!;
+        mock_send.mockImplementationOnce(async () => ({ error: { code: 'RateLimit', message: 'Too many requests' } }));
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(0);
+        expect(latest(snapshots).stats.recovery_step).toBe(0);
+        expect(latest(snapshots).stats.consecutive_losses).toBe(0);
+
+        mock_send.mockImplementation(base_impl);
+        mock_fail_buy.add('CALL');
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).stats.recovery_step).toBe(0);
+        expect(latest(snapshots).stats.consecutive_losses).toBe(0);
+
+        mock_fail_buy.clear();
+        on_tick(tick());
+        await flush(20);
+        expect(proposals().slice(-1)[0]).toMatchObject({ amount: 1 });
+    });
+
+    it('serializes every-tick Martingale trading: waits for settlement before the next stake is calculated', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: true,
+            recovery_multiplier: '2',
+            max_concurrent: '5',
+        });
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        on_tick(tick());
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).ticks.skipped_recovery).toBe(2);
+        expect(latest(snapshots).feed.some(item => /waits for 1 open contract to settle/.test(item.text))).toBe(true);
+
+        await settle(buy_contract_ids()[0], false);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        expect(proposals()[1]).toMatchObject({ amount: 2 });
+    });
+
+    it('stops recovery before a stake would exceed the maximum recovery stake', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: true,
+            recovery_multiplier: '2',
+            max_recovery_steps: '5',
+            max_recovery_stake: '3',
+            max_concurrent: '2',
+        });
+        on_tick(tick());
+        await flush(20);
+        await settle(buy_contract_ids()[0], false);
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[1]).toMatchObject({ amount: 2 });
+        await settle(buy_contract_ids()[1], false);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        expect(latest(snapshots).phase).toBe('stopped');
+        expect(latest(snapshots).reason).toMatch(/Maximum recovery stake|maximum recovery stake/);
+        expect(engine.isRunning()).toBe(false);
+    });
+
     it('continuous mode evaluates every tick and prevents duplicate purchases from the same tick', async () => {
-        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', max_concurrent: '6' });
+        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, max_concurrent: '6' });
         const first = tick();
         on_tick(first);
         on_tick(first);
@@ -254,7 +398,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
     });
 
     it('alternating mode skips tick 1 and 3, evaluates tick 2 and 4, and reports accurate counters', async () => {
-        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', speed_mode: 'alternating', max_concurrent: '6' });
+        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, speed_mode: 'alternating', max_concurrent: '6' });
 
         on_tick(tick());
         await flush(12);
@@ -278,7 +422,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
     });
 
     it('reports skipped opportunities when the concurrency limit is full and buys again when a slot is free', async () => {
-        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', max_concurrent: '1' });
+        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, max_concurrent: '1' });
         on_tick(tick());
         await flush(20);
         expect(buys()).toHaveLength(1);
@@ -441,6 +585,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         const { on_tick, snapshots, engine } = await start_engine({
             strategy: 'independent',
             contract_a: 'CALL',
+            martingale_enabled: false,
             max_concurrent: '1',
         });
         on_tick(tick());
@@ -468,6 +613,81 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(latest(snapshots).stats.settled_trades).toBe(1);
         expect(latest(snapshots).stats.session_pnl).toBe(0.9);
         expect(state.active_contracts).toBe(0);
+    });
+
+    it('CLEAR RECENT TRANSACTIONS removes completed cards and stats, keeps open contracts and the Martingale step, and leaves the bot running', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({ strategy: 'recovery', max_concurrent: '3' });
+        on_tick(tick());
+        await flush(20);
+        await settle(buy_contract_ids()[0], false);
+        expect(latest(snapshots).stats.recovery_step).toBe(1);
+
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[1]).toMatchObject({ contract_type: 'DIGITUNDER', amount: 2 });
+        const open_id = buy_contract_ids()[1];
+
+        engine.clearRecentTransactions();
+        let state = latest(snapshots) as unknown as {
+            phase: string;
+            cards: Array<Record<string, unknown>>;
+            active_contracts: number;
+            stats: Record<string, number>;
+            feed: Array<{ text: string }>;
+            martingale: Record<string, unknown>;
+        };
+        expect(state.phase).toBe('running');
+        expect(engine.isRunning()).toBe(true);
+        expect(state.cards).toHaveLength(1);
+        expect(state.cards[0]).toMatchObject({ status: 'open', contract_id: open_id, stake: 2 });
+        expect(state.active_contracts).toBe(1);
+        expect(state.stats.total_trades).toBe(0);
+        expect(state.stats.session_pnl).toBe(0);
+        expect(state.stats.recovery_step).toBe(1);
+        expect(state.stats.consecutive_losses).toBe(1);
+        expect(state.martingale).toMatchObject({ step: 1, current_stake: 2, next_recovery_stake: 4 });
+        expect(state.feed[0].text).toMatch(/Recent transactions cleared/);
+        expect(state.feed[0].text).toMatch(/not deleted/);
+        expect(window.localStorage.getItem('davies-speed-bot-recent-v1')).toBeNull();
+
+        await settle(open_id, true);
+        state = latest(snapshots) as unknown as typeof state;
+        expect(state.cards).toHaveLength(1);
+        expect(state.cards[0]).toMatchObject({ status: 'won', contract_id: open_id });
+        expect(state.stats.recovery_step).toBe(0);
+        const stored = JSON.parse(window.localStorage.getItem('davies-speed-bot-recent-v1') || '{}') as {
+            trades?: Array<{ contract_id: number }>;
+        };
+        expect(stored.trades?.map(trade => trade.contract_id)).toEqual([open_id]);
+
+        on_tick(tick());
+        await flush(20);
+        expect(proposals()[2]).toMatchObject({ contract_type: 'DIGITOVER', amount: 1 });
+    });
+
+    it('stores recent transactions locally and reloads them into a new engine until they are cleared', async () => {
+        const { on_tick } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false });
+        on_tick(tick());
+        await flush(20);
+        const contract_id = buy_contract_ids()[0];
+        await settle(contract_id, false);
+
+        const snapshots: Array<Record<string, unknown>> = [];
+        const engine = new SpeedBotEngine(
+            make_settings({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false }),
+            account,
+            { onUpdate: snapshot => snapshots.push(snapshot as unknown as Record<string, unknown>) },
+            catalog
+        );
+        await engine.start();
+        let state = latest(snapshots);
+        expect(state.cards.some(card => card.contract_id === contract_id && card.status === 'lost')).toBe(true);
+
+        engine.clearRecentTransactions();
+        state = latest(snapshots);
+        expect(state.cards).toHaveLength(0);
+        expect(window.localStorage.getItem('davies-speed-bot-recent-v1')).toBeNull();
+        engine.dispose();
     });
 
     it('sends HIGHER/LOWER barriers and selected_tick for tick contracts', async () => {

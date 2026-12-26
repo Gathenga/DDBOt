@@ -78,11 +78,23 @@ describe('Speed Bot contract catalog', () => {
 
 describe('Speed Bot strategy selection', () => {
     it('independent uses only the initial contract and never switches to recovery', () => {
-        const s = settings({ strategy: 'independent' });
+        const s = settings({ strategy: 'independent', martingale_enabled: false });
         expect(usesSecondContract(s)).toBe(false);
         expect(nextTradeLegs(s, 0, catalog).map(leg => leg.contract_type)).toEqual(['DIGITOVER']);
         expect(nextTradeLegs(s, 3, catalog).map(leg => leg.contract_type)).toEqual(['DIGITOVER']);
         expect(recoveryAfterResult(s, { step: 2 }, -1).state.step).toBe(0);
+    });
+
+    it('independent applies Martingale to the stake after a settled loss and resets after a win', () => {
+        const s = settings({ strategy: 'independent', martingale_enabled: true, initial_stake: '1', recovery_multiplier: '2', max_recovery_steps: '3' });
+        expect(recoveryProgression(s, catalog).map(row => row.stake_a)).toEqual([1, 2, 4, 8]);
+        const loss = recoveryAfterResult(s, { step: 0 }, -1);
+        expect(loss.state.step).toBe(1);
+        expect(loss.note).toMatch(/Martingale step 1/);
+        const win = recoveryAfterResult(s, loss.state, 0.9);
+        expect(win.state.step).toBe(0);
+        expect(win.note).toMatch(/Martingale reset/);
+        expect(recoveryAfterResult(s, win.state, 0.9).state.step).toBe(0);
     });
 
     it('OVER/UNDER recovery starts with OVER 2, then UNDER 8 after a loss, then resets on a win', () => {
@@ -117,6 +129,7 @@ describe('Speed Bot strategy selection', () => {
             barrier_b: '',
             initial_stake: '2',
             recovery_stake: '1',
+            martingale_enabled: false,
         });
         const start = nextTradeLegs(s, 0, catalog)[0];
         const recovery = nextTradeLegs(s, 1, catalog)[0];
@@ -149,12 +162,12 @@ describe('Speed Bot martingale progression', () => {
             max_recovery_steps: '4',
         });
         const rows = recoveryProgression(s, catalog);
-        expect(rows.map(row => row.stake_a)).toEqual([1, 1, 2, 4, 8]);
-        expect(rows.map(row => row.total_stake)).toEqual([1, 1, 2, 4, 8]);
-        expect(rows[4].cumulative_exposure).toBe(16);
+        expect(rows.map(row => row.stake_a)).toEqual([1, 2, 4, 8, 16]);
+        expect(rows.map(row => row.total_stake)).toEqual([1, 2, 4, 8, 16]);
+        expect(rows[4].cumulative_exposure).toBe(31);
     });
 
-    it('uses the configured recovery stake and multiplier after a loss', () => {
+    it('uses the initial stake and configured multiplier after a loss', () => {
         const s = settings({
             strategy: 'recovery',
             initial_stake: '1',
@@ -162,7 +175,7 @@ describe('Speed Bot martingale progression', () => {
             recovery_multiplier: '2.5',
             max_recovery_steps: '3',
         });
-        expect(recoveryProgression(s, catalog).map(row => row.stake_a)).toEqual([1, 2, 5, 12.5]);
+        expect(recoveryProgression(s, catalog).map(row => row.stake_a)).toEqual([1, 2.5, 6.25, 15.63]);
     });
 
     it('keeps a fixed recovery stake when the multiplier is off or fixed recovery is selected', () => {

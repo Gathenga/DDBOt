@@ -105,6 +105,51 @@ export type TRecoveryRow = {
 
 export const SPEED_BOT_SETTINGS_KEY = 'davies-speed-bot-settings-v1';
 export const SPEED_BOT_DAILY_KEY = 'davies-speed-bot-daily-v1';
+export const SPEED_BOT_RECENT_KEY = 'davies-speed-bot-recent-v1';
+
+export type TSpeedStoredTrade = {
+    id: string;
+    contract_id: number;
+    leg: TSpeedLegKey;
+    label: string;
+    contract_type: string;
+    symbol: string;
+    stake: number;
+    payout: number;
+    profit: number | null;
+    status: 'won' | 'lost' | 'sold' | 'error';
+    executed_at: number | null;
+    settled_at: number | null;
+};
+
+/** Locally stored recent transaction records for one account. Display only. */
+export const loadRecentTransactions = (loginid: string): TSpeedStoredTrade[] => {
+    try {
+        const raw = window.localStorage.getItem(SPEED_BOT_RECENT_KEY);
+        if (!raw) return [];
+        const parsed = JSON.parse(raw) as { loginid?: string; trades?: unknown };
+        if (!parsed || parsed.loginid !== loginid || !Array.isArray(parsed.trades)) return [];
+        return (parsed.trades as TSpeedStoredTrade[]).filter(item => item && typeof item.contract_id === 'number').slice(0, 60);
+    } catch {
+        return [];
+    }
+};
+
+export const saveRecentTransactions = (loginid: string, trades: TSpeedStoredTrade[]): void => {
+    try {
+        window.localStorage.setItem(SPEED_BOT_RECENT_KEY, JSON.stringify({ loginid, trades: trades.slice(0, 60) }));
+    } catch {
+        // The records still show for this session.
+    }
+};
+
+export const clearRecentTransactionsStore = (): void => {
+    try {
+        window.localStorage.removeItem(SPEED_BOT_RECENT_KEY);
+    } catch {
+        // Local storage can be blocked. The in-memory reset still applies.
+    }
+};
 
 export const SPEED_STRATEGIES: Array<{ value: TSpeedStrategy; label: string; short: string; description: string }> = [
     {
@@ -387,26 +432,39 @@ const safeNum = (value: string, fallback = 0): number => {
     return Number.isFinite(number) ? number : fallback;
 };
 
-/** Stake for one leg at a recovery step. Steps are capped by the caller. */
+/** True when the configured multiplier grows the stake after a settled loss. */
+export const martingaleActive = (settings: TSpeedSettings): boolean =>
+    settings.martingale_enabled && !settings.fixed_recovery && (parsePositive(settings.recovery_multiplier) || 0) >= 1;
+
+/** Multiplier applied to the stake after each settled loss (1 when off). */
+export const martingaleMultiplier = (settings: TSpeedSettings): number => {
+    const raw = Math.max(1, parsePositive(settings.recovery_multiplier) || 1);
+    return martingaleActive(settings) ? raw : 1;
+};
+
+/**
+ * Stake for one leg at a recovery step. Steps are capped by the caller.
+ *
+ * When Martingale is active, the next stake is the initial stake multiplied by
+ * the configured multiplier for each settled loss (1, 2, 4, 8 for a 1 stake
+ * and a 2x multiplier). When Martingale is off, a recovery leg uses the fixed
+ * recovery stake.
+ */
 export const stakeForLeg = (settings: TSpeedSettings, key: TSpeedLegKey, step: number): number => {
     const initial = parsePositive(settings.initial_stake);
     const base_initial = Number.isFinite(initial) ? round2(initial) : 0;
     const recovery_base_raw = parsePositive(settings.recovery_stake);
     const base_recovery = Number.isFinite(recovery_base_raw) ? round2(recovery_base_raw) : base_initial;
-    const multiplier_raw = Math.max(1, parsePositive(settings.recovery_multiplier) || 1);
-    const multiplier = settings.martingale_enabled && !settings.fixed_recovery ? multiplier_raw : 1;
+    const multiplier = martingaleMultiplier(settings);
     const safe_step = Math.max(0, Math.trunc(step));
     const together = settings.strategy === 'both' && bothRelation(settings) === 'together';
-    if (key === 'recovery') {
-        if (safe_step <= 0) return base_recovery;
-        // Together mode raises both legs on the same step. Recovery mode starts
-        // the recovery contract at its own base stake on step 1.
-        return round2(base_recovery * multiplier ** (together ? safe_step : safe_step - 1));
+    if (safe_step <= 0) return key === 'recovery' ? base_recovery : base_initial;
+    if (settings.martingale_enabled && !settings.fixed_recovery) {
+        // Both-together keeps direction B on its own recovery base stake.
+        const base = key === 'recovery' && together ? base_recovery : base_initial;
+        return round2(base * multiplier ** safe_step);
     }
-    if (together && safe_step > 0) {
-        return round2(base_initial * multiplier ** safe_step);
-    }
-    return base_initial;
+    return key === 'recovery' ? base_recovery : base_initial;
 };
 
 /** Orders for the next trade at a given recovery step. */
@@ -429,7 +487,7 @@ export const recoveryProgression = (settings: TSpeedSettings, catalog: TContract
     const max_steps = Number.isFinite(steps_raw) ? Math.min(20, Math.max(1, steps_raw)) : 3;
     const rows: TRecoveryRow[] = [];
     let cumulative = 0;
-    const can_recover = settings.strategy !== 'independent';
+    const can_recover = settings.strategy !== 'independent' || martingaleActive(settings);
     for (let step = 0; step <= (can_recover ? max_steps : 0); step += 1) {
         const legs = nextTradeLegs(settings, step, catalog);
         const stake_a = legs[0]?.stake ?? 0;
@@ -456,8 +514,11 @@ export const recoveryAfterResult = (
     previous: TRecoveryState,
     pnl: number
 ): TRecoveryResult => {
-    const can_recover = usesRecoveryContract(settings) || (settings.strategy === 'both' && bothRelation(settings) === 'together');
-    const configured_martingale = settings.strategy === 'recovery' || settings.strategy === 'both';
+    const can_recover =
+        usesRecoveryContract(settings) ||
+        (settings.strategy === 'both' && bothRelation(settings) === 'together') ||
+        martingaleActive(settings);
+    const configured_martingale = can_recover;
     if (!can_recover) {
         return {
             state: { step: 0 },
@@ -467,7 +528,13 @@ export const recoveryAfterResult = (
     }
     if (pnl >= 0) {
         if (settings.reset_after_win) {
-            return { state: { step: 0 }, stop_reason: null, note: 'Recovery reset. Next trade uses the initial contract and stake.' };
+            return {
+                state: { step: 0 },
+                stop_reason: null,
+                note: martingaleActive(settings)
+                    ? 'Win settled. Martingale reset. Next trade uses the initial stake.'
+                    : 'Recovery reset. Next trade uses the initial contract and stake.',
+            };
         }
         return {
             state: { step: previous.step },
@@ -512,7 +579,9 @@ export const recoveryAfterResult = (
     return {
         state: { step: step_wanted },
         stop_reason: null,
-        note: `Loss detected. Recovery step ${step_wanted} of ${max_steps} is active.`,
+        note: martingaleActive(settings)
+            ? `Settled loss. Martingale step ${step_wanted} of ${max_steps} is active.`
+            : `Loss detected. Recovery step ${step_wanted} of ${max_steps} is active.`,
     };
 };
 

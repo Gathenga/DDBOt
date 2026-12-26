@@ -11,18 +11,24 @@ import {
 } from '@/pages/auto-hedger/hedger-engine';
 import { parsePositive, round2, TContractOption, TProposalLite } from '@/pages/auto-hedger/hedger-model';
 import {
+    clearRecentTransactionsStore,
     limitBreach,
     loadDailySpeedRecord,
+    loadRecentTransactions,
+    martingaleActive,
+    martingaleMultiplier,
     nextTradeLegs,
     nextTradeStake,
     recoveryAfterResult,
     saveDailySpeedRecord,
+    saveRecentTransactions,
     TDailySpeedRecord,
     tickDecision,
     TRecoveryState,
     TSpeedLegKey,
     TSpeedOrderLeg,
     TSpeedSettings,
+    TSpeedStoredTrade,
 } from './speed-bot-model';
 
 export { fetchContractCatalog, fetchSymbolOffers };
@@ -86,10 +92,26 @@ export type TSpeedStats = {
     active_contracts: number;
 };
 
+export type TSpeedMartingaleSnapshot = {
+    enabled: boolean;
+    active: boolean;
+    initial_stake: number;
+    current_stake: number;
+    next_recovery_stake: number;
+    step: number;
+    multiplier: number;
+    consecutive_losses: number;
+    last_result: 'win' | 'loss' | 'none';
+    last_profit: number | null;
+    max_steps: number;
+    max_recovery_stake: number;
+};
+
 export type TSpeedTicks = {
     received: number;
     skipped_alternating: number;
     skipped_overload: number;
+    skipped_recovery: number;
     evaluated: number;
     attempts: number;
     bought: number;
@@ -137,6 +159,7 @@ export type TSpeedSnapshot = {
     recovery_status: string;
     cards: TSpeedCard[];
     stats: TSpeedStats;
+    martingale: TSpeedMartingaleSnapshot;
     ticks: TSpeedTicks;
     telemetry: TSpeedTelemetry;
     market: TSpeedMarket;
@@ -219,6 +242,7 @@ const emptyTicks = (): TSpeedTicks => ({
     received: 0,
     skipped_alternating: 0,
     skipped_overload: 0,
+    skipped_recovery: 0,
     evaluated: 0,
     attempts: 0,
     bought: 0,
@@ -246,6 +270,26 @@ const emptyMarket = (): TSpeedMarket => ({
     direction: 'none',
     tick_time: null,
     tick_age_ms: null,
+});
+
+const storedToCard = (trade: TSpeedStoredTrade): TSpeedCard => ({
+    id: `stored-${trade.id}`,
+    cycle_id: 'stored',
+    leg: trade.leg,
+    label: trade.label,
+    contract_type: trade.contract_type,
+    symbol: trade.symbol,
+    stake: trade.stake,
+    entry_spot: null,
+    current_spot: null,
+    exit_spot: null,
+    status: trade.status,
+    payout: trade.payout,
+    profit: trade.profit,
+    contract_id: trade.contract_id,
+    error: null,
+    executed_at: trade.executed_at,
+    settled_at: trade.settled_at,
 });
 
 const lastDigitOf = (price: number, symbol: string): number => {
@@ -297,6 +341,9 @@ export class SpeedBotEngine {
     private sent_proposal_ids = new Set<string>();
     private cycles = new Map<string, TCycleTracker>();
     private last_overload_feed_at = 0;
+    private last_recovery_wait_feed_at = 0;
+    private last_result: 'win' | 'loss' | 'none' = 'none';
+    private last_profit: number | null = null;
     private tick_handlers = { onTick: (_tick: TLiveTick) => undefined } as {
         onTick: (tick: TLiveTick) => void;
         onStatus?: (symbol: string, status: TLiveTickStatus) => void;
@@ -323,8 +370,22 @@ export class SpeedBotEngine {
             symbol: settings.symbol,
             next_trade: this.previewTrade(0),
             recovery_status: 'Initial trade',
-            cards: [],
+            cards: loadRecentTransactions(account.loginid).map(storedToCard),
             stats: { ...emptyStats(this.daily.realized_pnl), current_stake: nextTradeStake(settings, 0, catalog) },
+            martingale: {
+                enabled: settings.martingale_enabled,
+                active: martingaleActive(settings),
+                initial_stake: round2(parsePositive(settings.initial_stake) || 0),
+                current_stake: nextTradeStake(settings, 0, catalog),
+                next_recovery_stake: nextTradeStake(settings, 1, catalog),
+                step: 0,
+                multiplier: martingaleMultiplier(settings),
+                consecutive_losses: 0,
+                last_result: 'none',
+                last_profit: null,
+                max_steps: Math.max(0, Math.trunc(parsePositive(settings.max_recovery_steps) || 0)),
+                max_recovery_stake: parsePositive(settings.max_recovery_stake) || 0,
+            },
             ticks: emptyTicks(),
             telemetry: emptyTelemetry(),
             market: emptyMarket(),
@@ -365,6 +426,20 @@ export class SpeedBotEngine {
             next_trade: this.previewTrade(this.recovery.step),
             active_contracts: this.open_contracts.size,
             daily_trades: this.daily.trades,
+            martingale: {
+                enabled: this.settings.martingale_enabled,
+                active: martingaleActive(this.settings),
+                initial_stake: round2(parsePositive(this.settings.initial_stake) || 0),
+                current_stake: nextTradeStake(this.settings, this.recovery.step, this.catalog),
+                next_recovery_stake: nextTradeStake(this.settings, this.recovery.step + 1, this.catalog),
+                step: this.recovery.step,
+                multiplier: martingaleMultiplier(this.settings),
+                consecutive_losses: this.snapshot.stats.consecutive_losses,
+                last_result: this.last_result,
+                last_profit: this.last_profit,
+                max_steps: Math.max(0, Math.trunc(parsePositive(this.settings.max_recovery_steps) || 0)),
+                max_recovery_stake: parsePositive(this.settings.max_recovery_stake) || 0,
+            },
             stats: {
                 ...this.snapshot.stats,
                 active_contracts: this.open_contracts.size,
@@ -559,6 +634,8 @@ export class SpeedBotEngine {
         this.stop_requested = false;
         this.stop_reason = null;
         this.recovery = { step: 0 };
+        this.last_result = 'none';
+        this.last_profit = null;
         this.daily = loadDailySpeedRecord(this.account.loginid);
         this.last_tick_epoch = null;
         this.tick_number = 0;
@@ -579,7 +656,10 @@ export class SpeedBotEngine {
             symbol: this.settings.symbol,
             next_trade: this.previewTrade(0),
             recovery_status: 'Initial trade',
-            cards: this.snapshot.cards.filter(card => card.status === 'open'),
+            cards: [
+                ...this.snapshot.cards.filter(card => card.status === 'open'),
+                ...loadRecentTransactions(this.account.loginid).map(storedToCard),
+            ].slice(0, 60),
             stats: {
                 ...emptyStats(this.daily.realized_pnl),
                 current_stake: nextTradeStake(this.settings, 0, this.catalog),
@@ -699,6 +779,28 @@ export class SpeedBotEngine {
             ticks: { ...this.snapshot.ticks, evaluated: this.snapshot.ticks.evaluated + 1 },
         };
 
+        // One synchronized recovery sequence: while Martingale is active, the
+        // next trade waits for the open contract to settle. Several unsettled
+        // contracts can then never raise or reset the stake at the same time.
+        if (martingaleActive(this.settings) && this.open_contracts.size + this.pending_legs > 0) {
+            this.snapshot = {
+                ...this.snapshot,
+                ticks: { ...this.snapshot.ticks, skipped_recovery: this.snapshot.ticks.skipped_recovery + 1 },
+            };
+            const now = Date.now();
+            if (now - this.last_recovery_wait_feed_at > 4000) {
+                this.last_recovery_wait_feed_at = now;
+                const waiting = this.open_contracts.size + this.pending_legs;
+                this.addFeed(
+                    'info',
+                    `Tick ${this.tick_number} skipped. Martingale sequence waits for ${waiting} open contract${waiting === 1 ? '' : 's'} to settle before the next trade.`
+                );
+            } else {
+                this.emit();
+            }
+            return;
+        }
+
         const legs = nextTradeLegs(this.settings, this.recovery.step, this.catalog);
         const cost = round2(legs.reduce((sum, leg) => sum + leg.stake, 0));
         const max_concurrent = Math.max(1, Math.trunc(parsePositive(this.settings.max_concurrent) || 1));
@@ -723,13 +825,13 @@ export class SpeedBotEngine {
             return;
         }
 
-        // Recovery stake limit. Do not exceed it silently.
+        // Recovery stake limit. Do not exceed it silently, for any leg.
         const max_recovery_stake = parsePositive(this.settings.max_recovery_stake);
         if (Number.isFinite(max_recovery_stake) && this.recovery.step > 0) {
-            const over = legs.find(leg => leg.key !== 'initial' && leg.stake > max_recovery_stake + 0.0001);
+            const over = legs.find(leg => leg.stake > max_recovery_stake + 0.0001);
             if (over) {
                 this.haltOpening(
-                    `Recovery stake ${over.stake} is more than the maximum recovery stake ${max_recovery_stake}.`
+                    `Recovery stake ${over.stake} is more than the maximum recovery stake ${max_recovery_stake}. The stake is not increased further.`
                 );
                 return;
             }
@@ -923,6 +1025,12 @@ export class SpeedBotEngine {
                 'trade',
                 `Bought ${item.leg.label}${item.leg.param_kind === 'digit' ? ` ${item.leg.prediction}` : ''} at ${round2(result.buy_price)} ${this.account.currency}. Contract ${contract_id}.`
             );
+            if (Math.abs(result.buy_price - item.leg.stake) > 0.005) {
+                this.addFeed(
+                    'warn',
+                    `Purchase confirmation shows ${round2(result.buy_price)} ${this.account.currency}, planned stake was ${round2(item.leg.stake)} ${this.account.currency}. The confirmed stake is used.`
+                );
+            }
         });
 
         if (!bought_count) {
@@ -964,9 +1072,10 @@ export class SpeedBotEngine {
         const timeout_ms = card.contract_type.startsWith('TICK') ? 60 * 60 * 1000 : 30 * 60 * 1000;
         const result = await waitForContractUpdate(contract_id, timeout_ms);
         if (this.disposed) return;
-        const live_card = this.open_contracts.get(contract_id) ?? card;
+        const live_card = this.open_contracts.get(contract_id);
         const tracker = this.cycles.get(cycle_id);
-        if (!tracker || !tracker.remaining.has(contract_id)) return;
+        // Duplicate or late settlement events must not count the same contract twice.
+        if (!live_card || !tracker || !tracker.remaining.has(contract_id)) return;
 
         this.open_contracts.delete(contract_id);
         this.open_exposure = Math.max(0, round2(this.open_exposure - live_card.stake));
@@ -975,6 +1084,7 @@ export class SpeedBotEngine {
         if (!result.ok) {
             tracker.unverified = true;
             this.patchCardByContract(contract_id, { status: 'error', error: result.error, profit: null });
+            this.persistRecent();
             this.addFeed('error', `Contract ${contract_id} status failed: ${result.error}. Profit is not guessed.`);
             if (tracker.remaining.size === 0) this.finalizeCycle(tracker);
             return;
@@ -986,6 +1096,8 @@ export class SpeedBotEngine {
             settled.profit !== null ? settled.profit : won ? round2(live_card.payout - live_card.stake) : round2(-live_card.stake);
         const settled_at = settlementTime(settled.raw);
         const status: TSpeedCardStatus = won ? 'won' : settled.status === 'sold' ? 'sold' : 'lost';
+        this.last_result = won ? 'win' : 'loss';
+        this.last_profit = round2(profit);
         tracker.pnl = round2(tracker.pnl + profit);
 
         const stats = { ...this.snapshot.stats };
@@ -1007,6 +1119,7 @@ export class SpeedBotEngine {
             settled_at,
             error: null,
         });
+        this.persistRecent();
         this.addFeed(
             won ? 'success' : 'error',
             `Contract ${contract_id} (${live_card.label}) settled: ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${round2(profit)} ${this.account.currency}.`
@@ -1115,9 +1228,11 @@ export class SpeedBotEngine {
         } catch {
             // Local storage can be blocked. The in-memory reset still applies.
         }
+        if (scope === 'all') clearRecentTransactionsStore();
         const open_cards = this.snapshot.cards.filter(card => card.status === 'open');
-        // Reset the execution state too, but only when no contract is open or in flight.
-        const reset_execution = this.open_contracts.size === 0 && this.pending_legs === 0;
+        // Reset the execution state too, but only when no contract is open or in flight
+        // and no Martingale recovery sequence is active.
+        const reset_execution = this.open_contracts.size === 0 && this.pending_legs === 0 && this.recovery.step === 0;
         if (reset_execution) {
             this.recovery = { step: 0 };
             this.cycles.clear();
@@ -1142,6 +1257,54 @@ export class SpeedBotEngine {
                 ? 'Local page history cleared. Open contracts and bot configuration are kept. Deriv account transactions were not deleted.'
                 : 'Session display cleared. Open contracts and bot configuration are kept. Deriv account transactions were not deleted.'
         );
+    }
+
+    /**
+     * Clear recent transactions from the display and local storage.
+     * Open contracts stay monitored. The bot keeps running. Configuration and
+     * Martingale recovery state are not changed. Deriv account records are not deleted.
+     */
+    clearRecentTransactions(): void {
+        clearRecentTransactionsStore();
+        const open_cards = this.snapshot.cards.filter(card => card.status === 'open');
+        const keep_recovery = this.recovery.step > 0;
+        this.snapshot = {
+            ...this.snapshot,
+            cards: open_cards,
+            stats: {
+                ...emptyStats(this.daily.realized_pnl),
+                consecutive_losses: keep_recovery ? this.snapshot.stats.consecutive_losses : 0,
+                recovery_step: this.recovery.step,
+                current_stake: nextTradeStake(this.settings, this.recovery.step, this.catalog),
+                active_contracts: this.open_contracts.size,
+            },
+            daily_trades: this.daily.trades,
+            active_contracts: this.open_contracts.size,
+        };
+        this.addFeed(
+            'info',
+            `Recent transactions cleared. ${open_cards.length} open contract${open_cards.length === 1 ? '' : 's'} still monitored. Bot configuration${keep_recovery ? ` and Martingale step ${this.recovery.step}` : ''} kept. Deriv account transactions were not deleted.`
+        );
+    }
+
+    private persistRecent(): void {
+        const trades: TSpeedStoredTrade[] = this.snapshot.cards
+            .filter(card => card.status !== 'open' && card.contract_id !== null)
+            .map(card => ({
+                id: card.id,
+                contract_id: card.contract_id as number,
+                leg: card.leg,
+                label: card.label,
+                contract_type: card.contract_type,
+                symbol: card.symbol,
+                stake: card.stake,
+                payout: card.payout,
+                profit: card.profit,
+                status: card.status as TSpeedStoredTrade['status'],
+                executed_at: card.executed_at,
+                settled_at: card.settled_at,
+            }));
+        saveRecentTransactions(this.account.loginid, trades);
     }
 
     private haltOpening(reason: string, phase: 'stopped' | 'error' = 'stopped'): void {
