@@ -90,11 +90,100 @@ const cardTone = (status: TSpeedCard['status']): string =>
 
 const CARD_LABEL: Record<TSpeedCard['status'], string> = {
     open: 'RUNNING',
-    won: 'WON',
-    lost: 'LOST',
+    won: 'WIN',
+    lost: 'LOSS',
     sold: 'SOLD',
     error: 'UNVERIFIED',
 };
+
+const TX_ICON: Record<TSpeedCard['status'], string> = {
+    open: '•',
+    won: '✓',
+    lost: '✕',
+    sold: '✕',
+    error: '!',
+};
+
+/** Open contracts first, then the latest settled transactions first. */
+const sortTransactions = (cards: TSpeedCard[]): TSpeedCard[] => {
+    const time = (card: TSpeedCard) => card.settled_at ?? card.executed_at ?? 0;
+    return [...cards].sort((a, b) => {
+        const a_open = a.status === 'open' ? 1 : 0;
+        const b_open = b.status === 'open' ? 1 : 0;
+        if (a_open !== b_open) return b_open - a_open;
+        return time(b) - time(a);
+    });
+};
+
+const formatDateTime = (value: number | null | undefined): string => {
+    if (!value) return '—';
+    try {
+        return new Date(value).toLocaleString();
+    } catch {
+        return '—';
+    }
+};
+
+const TransactionRow = ({
+    card,
+    currency,
+    detailed = false,
+}: {
+    card: TSpeedCard;
+    currency: string;
+    detailed?: boolean;
+}) => {
+    const tone = cardTone(card.status);
+    const profit = card.profit;
+    const pnl_class = profit === null ? '' : profit >= 0 ? 'is-up' : 'is-down';
+    return (
+        <article className={`sb-tx ${tone}${detailed ? ' sb-tx--detailed' : ''}`} role='listitem'>
+            <span className={`sb-tx__status ${tone}`}>
+                <i aria-hidden='true'>{TX_ICON[card.status]}</i>
+                {CARD_LABEL[card.status]}
+            </span>
+            <div className='sb-tx__pair'>
+                <strong className='sb-tx__market'>{card.symbol || '—'}</strong>
+                <span className='sb-tx__type'>
+                    {card.label}
+                    {card.contract_type ? ` · ${card.contract_type}` : ''}
+                </span>
+                <span className='sb-tx__id'>#{card.contract_id ?? '—'}</span>
+            </div>
+            <div className='sb-tx__cell sb-tx__cell--stake'>
+                <span className='sb-tx__k'>Stake</span>
+                <strong>{formatMoney(card.stake, currency)}</strong>
+            </div>
+            <div className='sb-tx__cell sb-tx__cell--pnl'>
+                <span className='sb-tx__k'>Profit / loss</span>
+                <strong className={pnl_class}>{profit !== null ? formatMoney(profit, currency) : '—'}</strong>
+            </div>
+            <div className='sb-tx__cell sb-tx__cell--time'>
+                <span className='sb-tx__k'>Time</span>
+                <strong title={formatDateTime(card.executed_at ?? card.settled_at)}>{formatTime(card.executed_at ?? card.settled_at)}</strong>
+            </div>
+            {detailed && (
+                <dl className='sb-tx__extra'>
+                    <div><dt>Entry spot</dt><dd>{formatDecimal(card.entry_spot)}</dd></div>
+                    <div><dt>Exit spot</dt><dd>{formatDecimal(card.exit_spot)}</dd></div>
+                    <div><dt>Payout</dt><dd>{card.payout > 0 ? formatMoney(card.payout, currency) : '—'}</dd></div>
+                    <div><dt>Settled</dt><dd>{formatDateTime(card.settled_at)}</dd></div>
+                </dl>
+            )}
+            {card.error && <p className='sb-tx__error'>{card.error}</p>}
+        </article>
+    );
+};
+
+const TransactionHead = () => (
+    <div className='sb-tx-head' aria-hidden='true'>
+        <span>Status</span>
+        <span>Market / Contract</span>
+        <span>Stake</span>
+        <span>Profit / loss</span>
+        <span>Time</span>
+    </div>
+);
 
 let shared_audio: AudioContext | null = null;
 
@@ -159,6 +248,7 @@ const SpeedBot = () => {
     const [confirm_real, setConfirmReal] = React.useState(false);
     const [confirm_clear, setConfirmClear] = React.useState(false);
     const [confirm_recent, setConfirmRecent] = React.useState(false);
+    const [history_open, setHistoryOpen] = React.useState(false);
     const [now, setNow] = React.useState(() => Date.now());
     const engine_ref = React.useRef<SpeedBotEngine | null>(null);
     const lock_ref = React.useRef(false);
@@ -268,6 +358,7 @@ const SpeedBot = () => {
     const telemetry = snapshot?.telemetry;
     const market = snapshot?.market;
     const cards = snapshot?.cards ?? [];
+    const transactions = sortTransactions(cards);
     const open_cards = cards.filter(card => card.status === 'open');
     const active_contracts = snapshot?.active_contracts ?? 0;
     const open_exposure = open_cards.reduce((sum, card) => sum + card.stake, 0);
@@ -378,7 +469,7 @@ const SpeedBot = () => {
                             new Notification(title, { body });
                         }
                     } catch {
-                        // The in-page feed still shows the message.
+                        // The in-page result card and transaction list still show the result.
                     }
                 },
             },
@@ -402,7 +493,7 @@ const SpeedBot = () => {
                     text: `Speed Bot is live. ${settings.speed_mode === 'alternating' ? 'Alternate tick mode' : 'Every tick mode'} is active.`,
                 });
             } else {
-                setNotice({ kind: 'error', text: 'The bot did not start. Check the connection and the activity feed.' });
+                setNotice({ kind: 'error', text: 'The bot did not start. Check the connection and try again.' });
             }
         } catch (error) {
             setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Start failed.' });
@@ -504,7 +595,7 @@ const SpeedBot = () => {
         setBusyAction('close');
         try {
             await engine_ref.current?.closeActiveContracts();
-            setNotice({ kind: 'info', text: 'Close request sent for each open contract. Check the activity feed for the result.' });
+            setNotice({ kind: 'info', text: 'Close request sent for each open contract. The result shows in Recent transactions.' });
         } catch (error) {
             setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Close request failed.' });
         } finally {
@@ -1519,97 +1610,48 @@ const SpeedBot = () => {
                     </div>
                 </div>
 
-                {/* Live contracts and feed */}
+                {/* Recent transactions */}
                 <div className='sb-bottom-grid'>
-                    <section className='sb-panel' aria-label='Recent transactions and live contract monitor'>
+                    <section className='sb-panel sb-recent' aria-label='Recent transactions'>
                         <div className='sb-panel__head'>
                             <div>
                                 <span className='sb-step'>08</span>
                                 <h2>Recent transactions</h2>
                             </div>
-                            <div className='sb-panel__tools'>
-                                <span className='sb-hint'>{active_contracts} active · last {cards.length} shown</span>
+                            <div className='sb-panel__tools sb-recent__tools'>
+                                <span className='sb-hint'>{active_contracts} active · {cards.length} total</span>
+                                <button
+                                    type='button'
+                                    className='sb-btn sb-btn--ghost sb-btn--small'
+                                    onClick={() => setHistoryOpen(true)}
+                                >
+                                    SEE ALL <span aria-hidden='true'>→</span>
+                                </button>
                                 <button
                                     type='button'
                                     className='sb-btn sb-btn--ghost sb-btn--small'
                                     onClick={() => setConfirmRecent(true)}
                                 >
-                                    CLEAR RECENT TRANSACTIONS
+                                    CLEAR RECENT
                                 </button>
                             </div>
                         </div>
                         <div className='sb-panel__body'>
-                            {cards.length === 0 ? (
+                            {transactions.length === 0 ? (
                                 <div className='sb-empty'>
                                     <span className='sb-empty__icon'>◎</span>
-                                    <strong>No contracts yet</strong>
-                                    <p>Start the bot. Each confirmed Deriv contract appears here with its own contract ID and real settlement result.</p>
+                                    <strong>No transactions yet</strong>
+                                    <p>Start the bot. Each confirmed Deriv contract appears here as a compact row with its real stake, profit or loss and execution time.</p>
                                 </div>
                             ) : (
-                                <div className='sb-contracts'>
-                                    {cards.map(card => (
-                                        <article key={card.id} className={`sb-contract ${cardTone(card.status)}`}>
-                                            <header>
-                                                <div>
-                                                    <span className='sb-tag'>{card.label} · {card.contract_type}</span>
-                                                    <strong>#{card.contract_id}</strong>
-                                                </div>
-                                                <span className={`sb-status ${cardTone(card.status)}`}>{CARD_LABEL[card.status]}</span>
-                                            </header>
-                                            <dl>
-                                                <div><dt>Market</dt><dd>{card.symbol || '—'}</dd></div>
-                                                <div><dt>Stake</dt><dd>{formatMoney(card.stake, active_currency)}</dd></div>
-                                                <div><dt>Entry spot</dt><dd>{formatDecimal(card.entry_spot)}</dd></div>
-                                                <div><dt>Current spot</dt><dd>{formatDecimal(card.current_spot)}</dd></div>
-                                                <div><dt>Exit spot</dt><dd>{formatDecimal(card.exit_spot)}</dd></div>
-                                                <div><dt>Potential payout</dt><dd>{card.payout > 0 ? formatMoney(card.payout, active_currency) : '—'}</dd></div>
-                                                <div><dt>Profit / loss</dt><dd className={card.profit !== null ? (card.profit >= 0 ? 'is-up' : 'is-down') : ''}>{card.profit !== null ? formatMoney(card.profit, active_currency) : '—'}</dd></div>
-                                                <div><dt>Status</dt><dd>{CARD_LABEL[card.status]}</dd></div>
-                                                <div><dt>Purchased</dt><dd>{formatTime(card.executed_at)}</dd></div>
-                                                <div><dt>Settled</dt><dd>{formatTime(card.settled_at)}</dd></div>
-                                            </dl>
-                                            {card.error && <p className='sb-contract__error'>{card.error}</p>}
-                                        </article>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                    </section>
-
-                    <section className='sb-panel sb-feed' aria-label='Trading activity feed'>
-                        <div className='sb-panel__head'>
-                            <div>
-                                <span className='sb-step'>09</span>
-                                <h2>Activity feed</h2>
-                            </div>
-                                                            <div className='sb-panel__tools'>
-                                    <span className='sb-hint'>{snapshot?.feed.length ?? 0} events</span>
-                                    <button
-                                        type='button'
-                                        className='sb-btn sb-btn--ghost sb-btn--small'
-                                        onClick={() => setConfirmClear(true)}
-                                    >
-                                        CLEAR HISTORY
-                                    </button>
-                                </div>
-                            </div>
-                        <div className='sb-panel__body'>
-                            {!snapshot?.feed.length ? (
-                                <div className='sb-empty'>
-                                    <span className='sb-empty__icon'>⌁</span>
-                                    <strong>Waiting for activity</strong>
-                                    <p>Quotes, purchases, settlements, limits and errors appear here in real time.</p>
-                                </div>
-                            ) : (
-                                <ol className='sb-feed__list'>
-                                    {snapshot.feed.map(item => (
-                                        <li key={item.id} className={`is-${item.tone}`}>
-                                            <span className='sb-feed__time'>{formatTime(item.at)}</span>
-                                            <i aria-hidden='true' />
-                                            <span>{item.text}</span>
-                                        </li>
-                                    ))}
-                                </ol>
+                                <>
+                                    <TransactionHead />
+                                    <div className='sb-tx-list' role='list'>
+                                        {transactions.map(card => (
+                                            <TransactionRow key={card.id} card={card} currency={active_currency} />
+                                        ))}
+                                    </div>
+                                </>
                             )}
                         </div>
                     </section>
@@ -1620,6 +1662,60 @@ const SpeedBot = () => {
                     <span>Automated trading carries risk. You can lose your stake. Check your limits before you start.</span>
                 </footer>
             </div>
+
+            {history_open && (
+                <div className='sb-modal' role='dialog' aria-modal='true' aria-label='Complete transaction history'>
+                    <div className='sb-modal__box sb-history'>
+                        <header className='sb-history__head'>
+                            <div>
+                                <h3>Transaction history</h3>
+                                <p>All confirmed transactions on this device for this account. Latest first.</p>
+                            </div>
+                            <button
+                                type='button'
+                                className='sb-history__close'
+                                aria-label='Close transaction history'
+                                onClick={() => setHistoryOpen(false)}
+                            >
+                                ×
+                            </button>
+                        </header>
+                        <div className='sb-history__body'>
+                            {transactions.length === 0 ? (
+                                <p className='sb-history__empty'>No transactions yet.</p>
+                            ) : (
+                                <div role='list'>
+                                    <TransactionHead />
+                                    <div className='sb-tx-list sb-tx-list--history'>
+                                        {transactions.map(card => (
+                                            <TransactionRow key={`h-${card.id}`} card={card} currency={active_currency} detailed />
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <footer className='sb-history__foot'>
+                            <button
+                                type='button'
+                                className='sb-btn sb-btn--ghost sb-btn--small'
+                                onClick={() => {
+                                    setHistoryOpen(false);
+                                    setConfirmClear(true);
+                                }}
+                            >
+                                CLEAR HISTORY
+                            </button>
+                            <button
+                                type='button'
+                                className='sb-btn sb-btn--ghost sb-btn--small'
+                                onClick={() => setHistoryOpen(false)}
+                            >
+                                CLOSE
+                            </button>
+                        </footer>
+                    </div>
+                </div>
+            )}
 
             {confirm_recent && (
                 <div className='sb-modal' role='dialog' aria-modal='true' aria-label='Clear recent transactions'>
