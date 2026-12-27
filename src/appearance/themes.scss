@@ -368,6 +368,265 @@ body[data-davies-theme='obsidian'][data-davies-mode='light'] {
 }
 
 /* --------------------------------------------------------------------------
+   Extra selectable themes: Midnight Dark, Cyber Cyan, Purple Galaxy,
+   Emerald Pro, Crimson Night, Ocean Blue, Arctic Light and Neon Fusion.
+   -------------------------------------------------------------------------- */
+body[data-davies-theme='midnight-dark'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #3b82f6, 59 130 246, #60a5fa, 96 165 250, #93c5fd, 147 197 253,
+        #05070f, #0a1020, #0c1326, #101a33,
+        #f1f5ff, #d5def5, #8a9ab8, #b7c4e0, #56617a,
+        #1b2742, #243352, #2d3f63,
+        #34d399, #f87171, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(59 130 246 / 24%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(37 99 235 / 18%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(96 165 250 / 10%), transparent 70%), #03050b),
+        rgb(12 20 40 / 70%), rgb(8 14 30 / 58%), rgb(59 130 246 / 28%), 0 22px 58px rgb(0 0 0 / 55%)
+    );
+}
+
+body[data-davies-theme='midnight-dark'][data-davies-mode='light'] {
+    @include theme-light(
+        #1d4ed8, 29 78 216, #2563eb, 37 99 235, #60a5fa, 96 165 250,
+        #f4f7fd, #eef2fb,
+        #0b1430, #1b2a4d, #65759a, #3a4b72, #a3afc7,
+        #cfd9ec, #c2cfe6, #b4c3dd,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(59 130 246 / 14%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(37 99 235 / 10%), transparent 72%), #f4f7fd),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(29 78 216 / 20%), 0 18px 42px rgb(11 20 48 / 12%)
+    );
+}
+
+body[data-davies-theme='cyber-cyan'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #22d3ee, 34 211 238, #06b6d4, 6 182 212, #67e8f9, 103 232 249,
+        #04070a, #071017, #08141d, #0b1c29,
+        #ecfeff, #c8e9f0, #7fa5b3, #a9d3df, #4f6b78,
+        #12303d, #1a4050, #235063,
+        #34d399, #fb7185, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(34 211 238 / 26%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(6 182 212 / 16%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(103 232 249 / 10%), transparent 70%), #020506),
+        rgb(8 20 29 / 72%), rgb(5 13 19 / 60%), rgb(34 211 238 / 30%), 0 22px 58px rgb(0 0 0 / 60%)
+    );
+}
+
+body[data-davies-theme='cyber-cyan'][data-davies-mode='light'] {
+    @include theme-light(
+        #0891b2, 8 145 178, #0e7490, 14 116 144, #22d3ee, 34 211 238,
+        #effbfd, #e6f7fa,
+        #062a33, #10414d, #567e88, #27606d, #a0c2ca,
+        #c2e2e9, #b3dbe3, #a3d2dc,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(34 211 238 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(6 182 212 / 12%), transparent 72%), #effbfd),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(8 145 178 / 20%), 0 18px 42px rgb(6 42 51 / 12%)
+    );
+}
+
+body[data-davies-theme='purple-galaxy'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #a855f7, 168 85 247, #3b82f6, 59 130 246, #e879f9, 232 121 249,
+        #080414, #100a20, #120b25, #180f31,
+        #f5f0ff, #ded3f5, #a394c7, #c5b8e8, #675a85,
+        #2e1f52, #3a2866, #46337a,
+        #34d399, #f87171, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(168 85 247 / 30%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(59 130 246 / 22%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(232 121 249 / 12%), transparent 70%), #05020d),
+        rgb(28 18 54 / 72%), rgb(18 11 36 / 60%), rgb(168 85 247 / 32%), 0 22px 58px rgb(0 0 0 / 56%)
+    );
+}
+
+body[data-davies-theme='purple-galaxy'][data-davies-mode='light'] {
+    @include theme-light(
+        #7c3aed, 124 58 237, #2563eb, 37 99 235, #c026d3, 192 38 211,
+        #f7f4fe, #f1ebfd,
+        #1d1237, #32214f, #6e5f92, #513b7a, #b0a3c9,
+        #dacdf1, #ccbbea, #bfabe2,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(168 85 247 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(59 130 246 / 12%), transparent 72%), #f7f4fe),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(124 58 237 / 20%), 0 18px 42px rgb(29 18 55 / 12%)
+    );
+}
+
+body[data-davies-theme='emerald-pro'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #10b981, 16 185 129, #34d399, 52 211 153, #6ee7b7, 110 231 183,
+        #030d0a, #06150f, #071a13, #0a2218,
+        #effcf6, #d3efe2, #89b4a0, #b0d6c5, #527765,
+        #123528, #1a4433, #245845,
+        #34d399, #fb7185, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(16 185 129 / 26%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(52 211 153 / 14%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(110 231 183 / 10%), transparent 70%), #010806),
+        rgb(8 34 25 / 72%), rgb(5 22 16 / 60%), rgb(16 185 129 / 28%), 0 22px 58px rgb(0 0 0 / 55%)
+    );
+}
+
+body[data-davies-theme='emerald-pro'][data-davies-mode='light'] {
+    @include theme-light(
+        #047857, 4 120 87, #0d9488, 13 148 136, #10b981, 16 185 129,
+        #f0fbf6, #e7f7ef,
+        #082b1d, #1a4433, #5b806d, #2f6249, #96b8a7,
+        #c8e6d6, #b5ddc8, #9fd0b8,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(16 185 129 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(52 211 153 / 12%), transparent 72%), #f0fbf6),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(4 120 87 / 20%), 0 18px 42px rgb(8 43 29 / 12%)
+    );
+}
+
+body[data-davies-theme='crimson-night'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #ef4444, 239 68 68, #f97316, 249 115 22, #fca5a5, 252 165 165,
+        #0e0506, #180809, #1c0a0c, #260e11,
+        #fff1f1, #f5d6d6, #c08e92, #e3b8bb, #7f5257,
+        #4a1c20, #592328, #682c31,
+        #34d399, #f87171, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(239 68 68 / 28%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(249 115 22 / 16%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(252 165 165 / 10%), transparent 70%), #080203),
+        rgb(40 14 17 / 72%), rgb(26 9 11 / 60%), rgb(239 68 68 / 30%), 0 22px 58px rgb(0 0 0 / 60%)
+    );
+}
+
+body[data-davies-theme='crimson-night'][data-davies-mode='light'] {
+    @include theme-light(
+        #dc2626, 220 38 38, #ea580c, 234 88 12, #f87171, 248 113 113,
+        #fdf5f5, #fbebeb,
+        #3a0d0d, #5a2020, #8c5b5b, #6b2f2f, #c4a3a3,
+        #eccaca, #e3b8b8, #d9a5a5,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(239 68 68 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(249 115 22 / 12%), transparent 72%), #fdf5f5),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(220 38 38 / 20%), 0 18px 42px rgb(58 13 13 / 12%)
+    );
+}
+
+body[data-davies-theme='ocean-blue'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #0ea5e9, 14 165 233, #1d4ed8, 29 78 216, #7dd3fc, 125 211 252,
+        #030a16, #061326, #071830, #0a2140,
+        #eef6ff, #cfe2fb, #8aa6c8, #aec8e8, #536f92,
+        #143358, #1c426e, #255285,
+        #34d399, #fb7185, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(14 165 233 / 28%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(29 78 216 / 22%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(125 211 252 / 12%), transparent 70%), #020814),
+        rgb(8 24 46 / 72%), rgb(5 16 32 / 60%), rgb(14 165 233 / 30%), 0 22px 58px rgb(0 0 0 / 58%)
+    );
+}
+
+body[data-davies-theme='ocean-blue'][data-davies-mode='light'] {
+    @include theme-light(
+        #0369a1, 3 105 161, #1d4ed8, 29 78 216, #38bdf8, 56 189 248,
+        #f2f8fd, #e8f2fb,
+        #08213a, #16395a, #5a7896, #2b5478, #9cb6cf,
+        #c6dcef, #b7d2ea, #a8c7e2,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(14 165 233 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(29 78 216 / 12%), transparent 72%), #f2f8fd),
+        rgb(255 255 255 / 74%), rgb(255 255 255 / 58%), rgb(3 105 161 / 20%), 0 18px 42px rgb(8 33 58 / 12%)
+    );
+}
+
+body[data-davies-theme='arctic-light'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #38bdf8, 56 189 248, #60a5fa, 96 165 250, #bae6fd, 186 230 253,
+        #071320, #0b1c2e, #0d2136, #112a44,
+        #f2faff, #d6e9f8, #8fb3cc, #b3d1e6, #56748c,
+        #1c3d5a, #254c70, #2f5e87,
+        #34d399, #fb7185, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(56 189 248 / 26%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(96 165 250 / 16%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(186 230 253 / 12%), transparent 70%), #030a14),
+        rgb(10 30 50 / 70%), rgb(7 22 38 / 58%), rgb(56 189 248 / 30%), 0 22px 58px rgb(0 0 0 / 52%)
+    );
+}
+
+body[data-davies-theme='arctic-light'][data-davies-mode='light'] {
+    @include theme-light(
+        #0284c7, 2 132 199, #2563eb, 37 99 235, #38bdf8, 56 189 248,
+        #fbfdff, #f2f8fd,
+        #0a2238, #1d3c57, #64829a, #33597a, #a7bfd2,
+        #d5e5f2, #c8dcec, #bcd3e6,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(56 189 248 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(37 99 235 / 10%), transparent 72%), #fbfdff),
+        rgb(255 255 255 / 80%), rgb(255 255 255 / 64%), rgb(2 132 199 / 20%), 0 18px 42px rgb(10 34 56 / 10%)
+    );
+}
+
+body[data-davies-theme='neon-fusion'][data-davies-mode='dark'] {
+    @include theme-dark(
+        #22d3ee, 34 211 238, #a855f7, 168 85 247, #60a5fa, 96 165 250,
+        #050510, #0b0a1c, #0d0c22, #12102e,
+        #f0f6ff, #d5def7, #9097c4, #b8c0e8, #5a6090,
+        #24225a, #302d72, #3d398e,
+        #34d399, #fb7185, #fbbf24, #38bdf8,
+        (radial-gradient(58% 55% at 8% 0%, rgb(34 211 238 / 28%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(168 85 247 / 28%), transparent 72%),
+        radial-gradient(60% 60% at 50% 108%, rgb(96 165 250 / 16%), transparent 70%), #03030b),
+        rgb(16 14 44 / 72%), rgb(10 9 30 / 60%), rgb(34 211 238 / 30%), 0 22px 58px rgb(0 0 0 / 60%)
+    );
+}
+
+body[data-davies-theme='neon-fusion'][data-davies-mode='light'] {
+    @include theme-light(
+        #0891b2, 8 145 178, #7c3aed, 124 58 237, #6366f1, 99 102 241,
+        #f6f7ff, #eef0fd,
+        #131433, #272a55, #656a96, #3f4580, #aaaed0,
+        #d3d6f2, #c4c8ec, #b5bae5,
+        #15803d, #dc2626, #b45309, #0369a1,
+        (radial-gradient(58% 55% at 8% 0%, rgb(34 211 238 / 16%), transparent 70%),
+        radial-gradient(48% 48% at 96% 8%, rgb(168 85 247 / 14%), transparent 72%), #f6f7ff),
+        rgb(255 255 255 / 76%), rgb(255 255 255 / 60%), rgb(99 102 241 / 22%), 0 18px 42px rgb(19 20 51 / 12%)
+    );
+}
+
+/* Smooth colour change when the user switches theme or mode. */
+body[data-davies-theme] {
+    transition: background-color 0.32s ease, color 0.32s ease;
+}
+
+body[data-davies-theme] :is(
+    .app-header,
+    .platform-nav,
+    .app-footer,
+    .dc-modal,
+    .dc-dialog__dialog,
+    .appearance-panel,
+    .davies-acc__panel,
+    .davies-acc__trigger,
+    .sb-panel,
+    .sb-tile,
+    .hx-panel,
+    .ah-panel
+) {
+    transition: background-color 0.32s ease, border-color 0.32s ease, color 0.32s ease, box-shadow 0.32s ease;
+}
+
+body[data-davies-theme][data-davies-motion='off'] :is(
+    .app-header,
+    .platform-nav,
+    .app-footer,
+    .dc-modal,
+    .dc-dialog__dialog,
+    .appearance-panel,
+    .davies-acc__panel,
+    .davies-acc__trigger,
+    .sb-panel,
+    .sb-tile,
+    .hx-panel,
+    .ah-panel
+) {
+    transition: none;
+}
+
+/* --------------------------------------------------------------------------
    Shared derived tokens for every theme
    -------------------------------------------------------------------------- */
 body[data-davies-theme] {

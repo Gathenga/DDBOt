@@ -9,7 +9,22 @@
 
 export const APPEARANCE_STORAGE_KEY = 'davies-appearance';
 
-export const THEMES = ['rubellite', 'amethyst', 'arctic', 'emerald', 'solar-flare', 'obsidian'] as const;
+export const THEMES = [
+    'rubellite',
+    'amethyst',
+    'arctic',
+    'emerald',
+    'solar-flare',
+    'obsidian',
+    'midnight-dark',
+    'cyber-cyan',
+    'purple-galaxy',
+    'emerald-pro',
+    'crimson-night',
+    'ocean-blue',
+    'arctic-light',
+    'neon-fusion',
+] as const;
 export type ThemeName = (typeof THEMES)[number];
 
 export const THEME_META: Record<ThemeName, { name: string; description: string }> = {
@@ -19,6 +34,32 @@ export const THEME_META: Record<ThemeName, { name: string; description: string }
     emerald: { name: 'Emerald', description: 'Deep forest green with jade, mint and emerald neon.' },
     'solar-flare': { name: 'Solar Flare', description: 'Warm brown with amber, orange and golden light.' },
     obsidian: { name: 'Obsidian', description: 'Midnight black, graphite, silver and platinum shine.' },
+    'midnight-dark': { name: 'Midnight Dark', description: 'Deep black and dark blue with clean blue light.' },
+    'cyber-cyan': { name: 'Cyber Cyan', description: 'Black with sharp neon cyan highlights.' },
+    'purple-galaxy': { name: 'Purple Galaxy', description: 'Deep purple with violet and blue gradients.' },
+    'emerald-pro': { name: 'Emerald Pro', description: 'Dark backgrounds with emerald green accents.' },
+    'crimson-night': { name: 'Crimson Night', description: 'Dark night scene with strong red highlights.' },
+    'ocean-blue': { name: 'Ocean Blue', description: 'Modern blue and navy combination.' },
+    'arctic-light': { name: 'Arctic Light', description: 'Clean white and cool blue appearance.' },
+    'neon-fusion': { name: 'Neon Fusion', description: 'Cyan, purple and blue neon accents together.' },
+};
+
+/** Preferred mode for the newer themes. Older themes keep the user's mode. */
+export const THEME_PREFERRED_MODE: Record<ThemeName, ThemeMode | null> = {
+    rubellite: null,
+    amethyst: null,
+    arctic: null,
+    emerald: null,
+    'solar-flare': null,
+    obsidian: null,
+    'midnight-dark': 'dark',
+    'cyber-cyan': 'dark',
+    'purple-galaxy': 'dark',
+    'emerald-pro': 'dark',
+    'crimson-night': 'dark',
+    'ocean-blue': 'dark',
+    'arctic-light': 'light',
+    'neon-fusion': 'dark',
 };
 
 export const MODES = ['dark', 'light'] as const;

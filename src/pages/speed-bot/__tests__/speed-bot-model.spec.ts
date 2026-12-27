@@ -311,6 +311,21 @@ describe('Speed Bot validation', () => {
         expect(errors.join(' ')).toContain('at least 2');
     });
 
+    it('allows a large initial stake without an artificial recovery stake limit', () => {
+        expect(validateSpeedSettings(settings({ initial_stake: '25', max_total_exposure: '100' }), validCtx)).toEqual([]);
+        // An old saved cap below the initial stake is ignored, not a warning.
+        const errors = validateSpeedSettings(
+            settings({ initial_stake: '25', max_recovery_stake: '10', max_total_exposure: '100' }),
+            validCtx
+        );
+        expect(errors.join(' ')).not.toMatch(/Initial stake is more than the maximum recovery stake/);
+        expect(errors).toEqual([]);
+        // A negative cap is still a bad number.
+        expect(validateSpeedSettings(settings({ max_recovery_stake: '-5' }), validCtx).join(' ')).toContain(
+            'Maximum recovery stake must be 0 or more'
+        );
+    });
+
     it('rejects a demo setting on a real account and a real setting on a demo account', () => {
         expect(validateSpeedSettings(settings({ account_mode: 'demo' }), { ...validCtx, is_virtual: false }).join(' ')).toContain('real account');
         expect(validateSpeedSettings(settings({ account_mode: 'real' }), validCtx).join(' ')).toContain('demo account');

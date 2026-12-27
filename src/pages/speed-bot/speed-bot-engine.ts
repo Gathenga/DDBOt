@@ -17,6 +17,7 @@ import {
     loadRecentTransactions,
     martingaleActive,
     martingaleMultiplier,
+    maxRecoveryStakeCap,
     nextTradeLegs,
     nextTradeStake,
     recoveryAfterResult,
@@ -387,7 +388,7 @@ export class SpeedBotEngine {
                 last_result: 'none',
                 last_profit: null,
                 max_steps: Math.max(0, Math.trunc(parsePositive(settings.max_recovery_steps) || 0)),
-                max_recovery_stake: parsePositive(settings.max_recovery_stake) || 0,
+                max_recovery_stake: maxRecoveryStakeCap(settings) ?? 0,
             },
             ticks: emptyTicks(),
             telemetry: emptyTelemetry(),
@@ -441,7 +442,7 @@ export class SpeedBotEngine {
                 last_result: this.last_result,
                 last_profit: this.last_profit,
                 max_steps: Math.max(0, Math.trunc(parsePositive(this.settings.max_recovery_steps) || 0)),
-                max_recovery_stake: parsePositive(this.settings.max_recovery_stake) || 0,
+                max_recovery_stake: maxRecoveryStakeCap(this.settings) ?? 0,
             },
             stats: {
                 ...this.snapshot.stats,
@@ -830,9 +831,10 @@ export class SpeedBotEngine {
             return;
         }
 
-        // Recovery stake limit. Do not exceed it silently, for any leg.
-        const max_recovery_stake = parsePositive(this.settings.max_recovery_stake);
-        if (Number.isFinite(max_recovery_stake) && this.recovery.step > 0) {
+        // Optional recovery stake cap. It is ignored when empty, 0 or not
+        // above the initial stake, so a large initial stake is never blocked.
+        const max_recovery_stake = maxRecoveryStakeCap(this.settings);
+        if (max_recovery_stake !== null && this.recovery.step > 0) {
             const over = legs.find(leg => leg.stake > max_recovery_stake + 0.0001);
             if (over) {
                 this.haltOpening(
@@ -966,7 +968,6 @@ export class SpeedBotEngine {
             ticks: { ...this.snapshot.ticks, attempts: this.snapshot.ticks.attempts + quoted.length },
         };
         this.setStatus('running', `Tick ${this.tick_number}: sending ${quoted.length === 1 ? 'the purchase' : 'both purchases'}`);
-        this.emit();
 
         const buy_started = perfNow();
         const buys = await Promise.all(quoted.map(item => this.buyProposal(api, item.proposal)));
@@ -1124,14 +1125,9 @@ export class SpeedBotEngine {
             settled_at,
             error: null,
         });
-        this.persistRecent();
-        this.addFeed(
-            won ? 'success' : 'error',
-            `Contract ${contract_id} (${live_card.label}) settled: ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${round2(profit)} ${this.account.currency}.`
-        );
 
-        if (tracker.remaining.size === 0) this.finalizeCycle(tracker);
-
+        // Show the confirmed WIN or LOSS result at once, before the feed,
+        // history and recovery bookkeeping. Deriv settlement is the source.
         const recovery_active = !won && this.settings.strategy !== 'independent';
         this.callbacks.onResult?.({
             id: makeId('result'),
@@ -1150,6 +1146,13 @@ export class SpeedBotEngine {
         this.callbacks.onNotification?.(
             won ? 'Speed Bot: trade won' : 'Speed Bot: trade lost',
             `${live_card.label}: ${profit >= 0 ? '+' : ''}${round2(profit)} ${this.account.currency}.`
+        );
+
+        if (tracker.remaining.size === 0) this.finalizeCycle(tracker);
+        this.persistRecent();
+        this.addFeed(
+            won ? 'success' : 'error',
+            `Contract ${contract_id} (${live_card.label}) settled: ${won ? 'WIN' : 'LOSS'} ${profit >= 0 ? '+' : ''}${round2(profit)} ${this.account.currency}.`
         );
     }
 

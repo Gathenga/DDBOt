@@ -128,9 +128,10 @@ export const waitForContractUpdate = (
             const typed = message as TEnvelope;
             const payload = typed?.data ?? (message as TEnvelope['data']);
             if (!payload || typeof payload !== 'object') return;
-            if (payload.msg_type === 'proposal_open_contract') {
+            if (payload.msg_type === 'proposal_open_contract' || payload.proposal_open_contract) {
                 handleRaw(payload.proposal_open_contract);
-                return;
+                // Other message types continue below only for a real error.
+                if (payload.msg_type === 'proposal_open_contract') return;
             }
             if (payload.msg_type === 'error') {
                 // An unrelated request error must not finish this contract.
@@ -153,7 +154,7 @@ export const waitForContractUpdate = (
 
         // Safety net: the subscription is the fast path. If a pushed update is
         // missed (for example during a short socket reconnect), ask Deriv for
-        // the contract status directly every 2.5 seconds until it settles.
+        // the contract status directly every 0.8 seconds until it settles.
         check_timer = setInterval(() => {
             if (finished) return;
             const ready_state = api.connection?.readyState;
@@ -170,7 +171,7 @@ export const waitForContractUpdate = (
             } catch {
                 // The next interval tries again while the socket is open.
             }
-        }, 2500);
+        }, 800);
 
         try {
             const result = api.send({

@@ -19,6 +19,14 @@ const THEME_PREVIEW: Record<ThemeName, { accent: string; accent2: string; dark: 
     emerald: { accent: '#22e39a', accent2: '#6ee7b7', dark: '#04130d', light: '#f0fbf5' },
     'solar-flare': { accent: '#f59e0b', accent2: '#fb923c', dark: '#170d05', light: '#fdf7ee' },
     obsidian: { accent: '#cbd5e1', accent2: '#94a3b8', dark: '#050507', light: '#f6f7f9' },
+    'midnight-dark': { accent: '#3b82f6', accent2: '#60a5fa', dark: '#05070f', light: '#f4f7fd' },
+    'cyber-cyan': { accent: '#22d3ee', accent2: '#06b6d4', dark: '#04070a', light: '#effbfd' },
+    'purple-galaxy': { accent: '#a855f7', accent2: '#3b82f6', dark: '#080414', light: '#f7f4fe' },
+    'emerald-pro': { accent: '#10b981', accent2: '#6ee7b7', dark: '#030d0a', light: '#f0fbf6' },
+    'crimson-night': { accent: '#ef4444', accent2: '#f97316', dark: '#0e0506', light: '#fdf5f5' },
+    'ocean-blue': { accent: '#0ea5e9', accent2: '#1d4ed8', dark: '#030a16', light: '#f2f8fd' },
+    'arctic-light': { accent: '#0284c7', accent2: '#38bdf8', dark: '#071320', light: '#fbfdff' },
+    'neon-fusion': { accent: '#22d3ee', accent2: '#a855f7', dark: '#050510', light: '#f6f7ff' },
 };
 
 const MODE_OPTIONS: { id: ThemeMode; name: string; description: string }[] = [

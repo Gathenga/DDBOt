@@ -34,7 +34,7 @@
         0 0 5rem rgba(56, 189, 248, 0.16);
     backdrop-filter: blur(22px) saturate(135%);
     -webkit-backdrop-filter: blur(22px) saturate(135%);
-    animation: tcel-in 0.36s cubic-bezier(0.2, 0.9, 0.2, 1) both;
+    animation: tcel-in 0.2s cubic-bezier(0.2, 0.9, 0.2, 1) both;
 
     &.is-leaving {
         animation: tcel-out 0.3s ease both;
@@ -115,7 +115,7 @@
         0 0 7rem rgba(251, 191, 36, 0.38),
         0 0 9rem rgba(168, 85, 247, 0.28),
         inset 0 1px 0 rgba(255, 255, 255, 0.2);
-    animation: tcel-jackpot-in 0.55s cubic-bezier(0.2, 1.3, 0.35, 1) both;
+    animation: tcel-jackpot-in 0.42s cubic-bezier(0.2, 1.3, 0.35, 1) both;
 
     &.is-leaving {
         animation: tcel-out 0.32s ease both;
@@ -201,7 +201,7 @@
 }
 
 .tcel__emblem--trophy {
-    animation: tcel-pop 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+    animation: tcel-pop 0.36s cubic-bezier(0.2, 1.4, 0.4, 1) both;
     filter: drop-shadow(0 0 1.6rem rgba(52, 211, 153, 0.6));
 
     svg {
@@ -223,7 +223,7 @@
 .tcel__emblem--loss {
     width: 5.6rem;
     height: 5.6rem;
-    animation: tcel-settle 0.5s ease both;
+    animation: tcel-settle 0.3s ease both;
     filter: drop-shadow(0 0 1.2rem rgba(248, 113, 113, 0.4));
 }
 

@@ -1135,10 +1135,10 @@ const SpeedBot = () => {
                                         />
                                     </label>
                                     <label className='sb-field'>
-                                        <span>Maximum recovery stake ({active_currency})</span>
+                                        <span>Maximum recovery stake ({active_currency}, 0 = no cap)</span>
                                         <input
                                             type='number'
-                                            min='0.01'
+                                            min='0'
                                             step='0.01'
                                             value={settings.max_recovery_stake}
                                             disabled={is_running}
@@ -1214,7 +1214,7 @@ const SpeedBot = () => {
                                         </div>
                                     )}
                                     <p className='sb-muted sb-small'>
-                                        Projected total exposure across all steps: {formatMoney(projected_exposure, active_currency)}. The bot stops before it exceeds your maximum recovery stake or maximum total exposure.
+                                        Projected total exposure across all steps: {formatMoney(projected_exposure, active_currency)}. Each order is checked against your maximum total exposure, account balance and Deriv limits.
                                     </p>
                                 </div>
                             </div>
@@ -1466,7 +1466,7 @@ const SpeedBot = () => {
                                     <div><span>Consecutive losses</span><strong className={martingale_losses > 0 ? 'is-down' : ''}>{martingale_losses}</strong><small>Settled losing cycles</small></div>
                                     <div><span>Last settled result</span><strong className={martingale_last_result === 'win' ? 'is-up' : martingale_last_result === 'loss' ? 'is-down' : ''}>{martingale_last_result === 'win' ? 'WIN' : martingale_last_result === 'loss' ? 'LOSS' : '—'}</strong><small>{martingale_last_profit !== null ? formatMoney(martingale_last_profit, active_currency) : 'No settled contract yet'}</small></div>
                                     <div><span>Maximum recovery steps</span><strong>{martingale_max_steps}</strong><small>Bot stops at the limit</small></div>
-                                    <div><span>Maximum recovery stake</span><strong>{formatMoney(martingale_max_stake, active_currency)}</strong><small>Never exceeded</small></div>
+                                    <div><span>Maximum recovery stake</span><strong>{martingale_max_stake > 0 ? formatMoney(martingale_max_stake, active_currency) : 'No cap'}</strong><small>{martingale_max_stake > 0 ? 'Recovery stops above this stake' : 'Recovery follows your stake and multiplier'}</small></div>
                                 </div>
                             </div>
                         </section>

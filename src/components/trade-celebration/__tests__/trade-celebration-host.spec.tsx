@@ -74,18 +74,22 @@ describe('TradeCelebrationHost', () => {
         expect(card.querySelectorAll('.tcel__confetti i').length).toBe(0);
     });
 
-    it('moves to the next queued settlement independently and then clears', () => {
+    it('shows the newest confirmed settlement at once and blocks duplicate contracts', () => {
         render(<TradeCelebrationHost />);
         act(() => {
             notifyContractSettled({ contract_id: 9003, outcome: 'won', profit: 1.2, currency: 'USD' });
-            notifyContractSettled({ contract_id: 9004, outcome: 'lost', profit: -1, currency: 'USD' });
-            // Duplicate settlement of contract 9003 must not be queued again.
-            notifyContractSettled({ contract_id: 9003, outcome: 'won', profit: 1.2, currency: 'USD' });
         });
         expect(screen.getByTestId('trade-celebration')).toHaveAttribute('data-outcome', 'won');
-        act(() => dismissCelebration());
+        expect(screen.getByText(/Contract 9003/)).toBeInTheDocument();
+        act(() => {
+            notifyContractSettled({ contract_id: 9004, outcome: 'lost', profit: -1, currency: 'USD' });
+            // Duplicate settlement of contract 9003 must not replace the new card.
+            notifyContractSettled({ contract_id: 9003, outcome: 'won', profit: 1.2, currency: 'USD' });
+        });
+        // The newest result replaces the card at once. It does not wait behind it.
         expect(screen.getByTestId('trade-celebration')).toHaveAttribute('data-outcome', 'lost');
         expect(screen.getByTestId('trade-celebration-amount')).toHaveTextContent('−$1.00');
+        expect(screen.getByText(/Contract 9004/)).toBeInTheDocument();
         act(() => dismissCelebration());
         expect(screen.queryByTestId('trade-celebration')).toBeNull();
     });

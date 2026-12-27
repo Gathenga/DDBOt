@@ -312,7 +312,7 @@ export const notifyContractSettled = (input: TContractSettlementInput): boolean 
 
     seen_contracts.add(contract_id);
     const outcome: TCelebrationOutcome = input.outcome;
-    enqueue({
+    const item: TCelebrationResult = {
         id: `result-${contract_id}`,
         kind: 'result',
         contract_id,
@@ -326,7 +326,16 @@ export const notifyContractSettled = (input: TContractSettlementInput): boolean 
         duration_ms: input.duration_ms,
         animations: input.animations,
         created_at: Date.now(),
-    });
+    };
+    // A new confirmed result replaces the result card that is on screen now,
+    // so the newest WIN or LOSS shows at once and never waits behind an old
+    // card. A Take Profit jackpot or bulk summary keeps its place.
+    if (state.current && state.current.kind === 'result') {
+        state = { current: item, queue: state.queue };
+        emit();
+    } else {
+        enqueue(item);
+    }
 
     const settings = getCelebrationSoundSettings();
     if (!input.silent) {

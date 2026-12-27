@@ -3,6 +3,7 @@ import {
     AccentName,
     AppearanceSettings,
     InterfaceMode,
+    THEME_PREFERRED_MODE,
     ThemeName,
     getAppearanceSnapshot,
     resetAppearance,
@@ -13,7 +14,10 @@ import {
 const useAppearance = () => {
     const settings = useSyncExternalStore(subscribeToAppearance, getAppearanceSnapshot, getAppearanceSnapshot);
 
-    const setTheme = useCallback((theme: ThemeName) => updateAppearance({ theme }), []);
+    const setTheme = useCallback((theme: ThemeName) => {
+        const preferred_mode = THEME_PREFERRED_MODE[theme];
+        updateAppearance(preferred_mode ? { theme, mode: preferred_mode } : { theme });
+    }, []);
     const setInterfaceMode = useCallback(
         (interface_mode: InterfaceMode) => updateAppearance({ interface_mode }),
         []

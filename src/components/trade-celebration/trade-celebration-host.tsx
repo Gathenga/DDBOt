@@ -75,49 +75,26 @@ const useReducedMotion = () => {
     }
 };
 
-/** Profit counter that counts up when animations are allowed. */
+/**
+ * Profit display. The real settled amount is shown at once, with no count-up
+ * delay. The CSS entrance animation gives the card its motion instead.
+ */
 const AnimatedAmount = ({
     value,
     formatter,
-    animations,
     className,
     test_id,
 }: {
     value: number;
     formatter: (amount: number) => string;
-    animations: boolean;
+    animations?: boolean;
     className?: string;
     test_id?: string;
-}) => {
-    const [display, setDisplay] = React.useState(value);
-
-    React.useEffect(() => {
-        if (!animations) {
-            setDisplay(value);
-            return;
-        }
-        let frame = 0;
-        const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        const duration = 950;
-        setDisplay(0);
-        const tick = (now: number) => {
-            const elapsed = Math.max(0, now - started);
-            const progress = Math.min(1, elapsed / duration);
-            const eased = 1 - Math.pow(1 - progress, 3);
-            setDisplay(value * eased);
-            if (progress < 1) frame = requestAnimationFrame(tick);
-            else setDisplay(value);
-        };
-        frame = requestAnimationFrame(tick);
-        return () => cancelAnimationFrame(frame);
-    }, [value, animations]);
-
-    return (
-        <strong className={className} data-testid={test_id}>
-            {formatter(display)}
-        </strong>
-    );
-};
+}) => (
+    <strong className={className} data-testid={test_id}>
+        {formatter(value)}
+    </strong>
+);
 
 const TrophyEmblem = ({ jackpot = false }: { jackpot?: boolean }) => (
     <span className={`tcel__emblem tcel__emblem--trophy${jackpot ? ' tcel__emblem--jackpot' : ''}`} aria-hidden='true'>

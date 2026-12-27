@@ -15,6 +15,7 @@ import {
     type TDerivOAuthSession,
 } from '@/utils/deriv-oauth';
 import { buildOAuthAllAccountsBalance } from '@/utils/deriv-options';
+import { formatDisplayAmount, useDisplayMoney } from '@/utils/display-currency';
 import { getOAuthConfig } from '@/utils/oauth-config';
 import { localize } from '@deriv-com/translations';
 import { TAccountSwitcher } from './common/types';
@@ -180,10 +181,24 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
     const trigger_balance = Number(
         client.all_accounts_balance?.accounts?.[active_id]?.balance ?? client.balance ?? activeAccount?.balance ?? 0
     );
-    // The header balance is always the real Deriv account balance in the
-    // account's own currency. It is never converted or hardcoded.
-    const balance_text = formatBalanceNumber(trigger_balance, trigger_currency);
-    const trigger_balance_aria = `${balance_text} ${trigger_currency}`;
+    // The real Deriv balance stays in the account currency. When the user
+    // picks another display currency, the header shows a converted display
+    // value with its symbol and keeps the native amount visible beside it.
+    // A missing rate falls back to the native balance with no guess.
+    const money = useDisplayMoney();
+    const display_code = money.display_currency;
+    const native_balance_text = formatBalanceNumber(trigger_balance, trigger_currency);
+    const converted_balance =
+        active_id && display_code !== trigger_currency ? money.convert(trigger_balance, trigger_currency) : null;
+    const converted_text =
+        converted_balance !== null && Number.isFinite(converted_balance)
+            ? formatDisplayAmount(converted_balance, display_code)
+            : '';
+    const show_converted = !!converted_text;
+    const balance_text = show_converted ? `≈ ${converted_text}` : native_balance_text;
+    const trigger_balance_aria = show_converted
+        ? `${converted_text} display (converted from ${native_balance_text} ${trigger_currency})`
+        : `${native_balance_text} ${trigger_currency}`;
 
     const rows = useMemo<TAccountRow[]>(() => {
         const source = client.account_list?.length ? client.account_list : Object.values(client.accounts ?? {});
@@ -316,8 +331,17 @@ const AccountSwitcher = observer(({ activeAccount }: TAccountSwitcher) => {
                 onClick={() => setOpen(open => !open)}
                 disabled={!activeAccount && !active_id}
             >
-                {is_virtual && <span className='davies-acc__type is-demo'>{localize('DEMO')}</span>}
-                <span className='davies-acc__trigger-balance'>{balance_text}</span>
+                <span className={`davies-acc__type ${is_virtual ? 'is-demo' : 'is-real'}`}>
+                    {is_virtual ? localize('DEMO ACCOUNT') : localize('REAL ACCOUNT')}
+                </span>
+                <span className='davies-acc__trigger-balance-wrap'>
+                    <span className='davies-acc__trigger-balance'>{balance_text}</span>
+                    {show_converted && (
+                        <span className='davies-acc__trigger-native'>
+                            {native_balance_text} {trigger_currency}
+                        </span>
+                    )}
+                </span>
                 <span className='davies-acc__chevron' aria-hidden='true'>
                     ▾
                 </span>

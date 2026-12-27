@@ -22,14 +22,37 @@ describe('appearance store', () => {
         expect(loadAppearance()).toEqual(DEFAULT_APPEARANCE);
     });
 
-    it('has the six premium themes', () => {
-        expect(THEMES).toEqual(['rubellite', 'amethyst', 'arctic', 'emerald', 'solar-flare', 'obsidian']);
+    it('has the premium themes and the eight new themes', () => {
+        expect(THEMES).toEqual([
+            'rubellite',
+            'amethyst',
+            'arctic',
+            'emerald',
+            'solar-flare',
+            'obsidian',
+            'midnight-dark',
+            'cyber-cyan',
+            'purple-galaxy',
+            'emerald-pro',
+            'crimson-night',
+            'ocean-blue',
+            'arctic-light',
+            'neon-fusion',
+        ]);
         expect(THEME_META.rubellite.name).toBe('Rubellite');
         expect(THEME_META.amethyst.name).toBe('Amethyst');
         expect(THEME_META.arctic.name).toBe('Arctic');
         expect(THEME_META.emerald.name).toBe('Emerald');
         expect(THEME_META['solar-flare'].name).toBe('Solar Flare');
         expect(THEME_META.obsidian.name).toBe('Obsidian');
+        expect(THEME_META['midnight-dark'].name).toBe('Midnight Dark');
+        expect(THEME_META['cyber-cyan'].name).toBe('Cyber Cyan');
+        expect(THEME_META['purple-galaxy'].name).toBe('Purple Galaxy');
+        expect(THEME_META['emerald-pro'].name).toBe('Emerald Pro');
+        expect(THEME_META['crimson-night'].name).toBe('Crimson Night');
+        expect(THEME_META['ocean-blue'].name).toBe('Ocean Blue');
+        expect(THEME_META['arctic-light'].name).toBe('Arctic Light');
+        expect(THEME_META['neon-fusion'].name).toBe('Neon Fusion');
     });
 
     it('ignores bad stored data', () => {

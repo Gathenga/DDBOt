@@ -229,7 +229,9 @@ export const DEFAULT_SPEED_SETTINGS: TSpeedSettings = {
     martingale_enabled: true,
     recovery_multiplier: '2',
     max_recovery_steps: '3',
-    max_recovery_stake: '10',
+    // Empty or 0 means no application cap. Only broker balance, Deriv limits
+    // and the configured maximum total exposure apply.
+    max_recovery_stake: '0',
     reset_after_win: true,
     fixed_recovery: false,
     continue_after_consecutive_losses: true,
@@ -450,6 +452,20 @@ export const nextLegKeys = (settings: TSpeedSettings, step: number): TSpeedLegKe
 const safeNum = (value: string, fallback = 0): number => {
     const number = Number(String(value ?? '').trim());
     return Number.isFinite(number) ? number : fallback;
+};
+
+/**
+ * Optional recovery stake cap. Empty, 0 or a value not above the initial
+ * stake means no application cap. A real cap must be above the initial stake.
+ */
+export const maxRecoveryStakeCap = (settings: TSpeedSettings): number | null => {
+    const raw = String(settings.max_recovery_stake ?? '').trim();
+    if (!raw || Number(raw) === 0) return null;
+    const cap = parsePositive(raw);
+    if (!Number.isFinite(cap) || cap <= 0) return null;
+    const initial = parsePositive(settings.initial_stake);
+    if (Number.isFinite(initial) && cap <= initial) return null;
+    return cap;
 };
 
 /** True when the configured multiplier grows the stake after a settled loss. */
@@ -737,10 +753,14 @@ export const validateSpeedSettings = (settings: TSpeedSettings, ctx: TSpeedValid
 
     const exposure = parsePositive(settings.max_total_exposure);
     if (!Number.isFinite(exposure)) errors.push('Maximum total exposure must be greater than 0.');
-    const max_stake = parsePositive(settings.max_recovery_stake);
-    if (!Number.isFinite(max_stake)) errors.push('Maximum recovery stake must be greater than 0.');
-    if (Number.isFinite(initial) && Number.isFinite(max_stake) && initial > max_stake) {
-        errors.push('Initial stake is more than the maximum recovery stake.');
+    // Maximum recovery stake is optional: empty or 0 turns it off. The initial
+    // stake is never blocked by a recovery cap.
+    const raw_max_stake = String(settings.max_recovery_stake ?? '').trim();
+    if (raw_max_stake && raw_max_stake !== '0') {
+        const max_stake = Number(raw_max_stake);
+        if (!Number.isFinite(max_stake) || max_stake < 0) {
+            errors.push('Maximum recovery stake must be 0 or more. Use 0 for no cap.');
+        }
     }
     if (Number.isFinite(initial) && Number.isFinite(exposure) && initial > exposure) {
         errors.push('Initial stake is more than the maximum total exposure.');

@@ -1,8 +1,14 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { useStore } from '@/hooks/useStore';
 import { useApiBase } from '@/hooks/useApiBase';
 import { useOauth2 } from '@/hooks/auth/useOauth2';
 import AccountSwitcher from '../account-switcher';
+import {
+    DISPLAY_CURRENCY_KEY,
+    FX_CACHE_KEY,
+    FX_CACHE_VERSION,
+    setDisplayCurrency,
+} from '@/utils/display-currency';
 
 jest.mock('@/hooks/useStore', () => ({ useStore: jest.fn() }));
 jest.mock('@/hooks/useApiBase', () => ({ useApiBase: jest.fn() }));
@@ -62,26 +68,67 @@ const setup = (client: ReturnType<typeof makeClient>) => {
 };
 
 describe('AccountSwitcher header trigger', () => {
-    it('shows only the DEMO badge and the balance for a demo account', () => {
+    beforeEach(() => {
+        window.localStorage.removeItem(DISPLAY_CURRENCY_KEY);
+        window.localStorage.removeItem(FX_CACHE_KEY);
+    });
+
+    it('shows a blue DEMO ACCOUNT badge beside the balance for a demo account', () => {
         setup(makeClient());
         const trigger = screen.getByRole('button', { name: /Demo account, balance/i });
-        expect(trigger).toHaveTextContent('DEMO10,000.25');
+        expect(trigger).toHaveTextContent('DEMO ACCOUNT10,000.25');
+        expect(trigger).not.toHaveTextContent('REAL ACCOUNT');
         expect(trigger).not.toHaveTextContent('DOT93152813');
         expect(trigger).not.toHaveTextContent('USD');
         expect(trigger.querySelector('.davies-acc__trigger-flag')).toBeNull();
         expect(trigger.querySelector('.davies-acc__trigger-id')).toBeNull();
-        expect(trigger.querySelectorAll('.davies-acc__type')).toHaveLength(1);
+        const badge = trigger.querySelector('.davies-acc__type');
+        expect(badge).not.toBeNull();
+        expect(badge).toHaveClass('is-demo');
     });
 
-    it('shows only the balance for a real account and no DEMO badge', () => {
+    it('shows a green REAL ACCOUNT badge beside the balance for a real account', () => {
         setup(makeClient({ loginid: 'CR1234567', is_virtual: false, currency: 'USD', balance: 0 }));
         const trigger = screen.getByRole('button', { name: /Real account, balance/i });
-        expect(trigger).toHaveTextContent('0.00');
+        expect(trigger).toHaveTextContent('REAL ACCOUNT0.00');
         expect(trigger).not.toHaveTextContent('DEMO');
-        expect(trigger).not.toHaveTextContent('REAL');
         expect(trigger).not.toHaveTextContent('CR1234567');
         expect(trigger).not.toHaveTextContent('USD');
-        expect(trigger.querySelector('.davies-acc__type')).toBeNull();
+        const badge = trigger.querySelector('.davies-acc__type');
+        expect(badge).toHaveClass('is-real');
+    });
+
+    it('converts the header balance for the display currency and keeps the native amount', () => {
+        window.localStorage.setItem(DISPLAY_CURRENCY_KEY, 'KES');
+        window.localStorage.setItem(
+            FX_CACHE_KEY,
+            JSON.stringify({
+                version: FX_CACHE_VERSION,
+                per_usd: { USD: 1, KES: 130, GBP: 0.8, EUR: 0.92 },
+                updated_at: Date.now(),
+                source: 'test rates',
+            })
+        );
+        setup(makeClient({ loginid: 'DOT93152813', is_virtual: true, currency: 'USD', balance: 100 }));
+        const trigger = screen.getByRole('button', { name: /Demo account, balance/i });
+        expect(trigger.querySelector('.davies-acc__trigger-balance')).toHaveTextContent('≈ KSh13,000.00');
+        expect(trigger.querySelector('.davies-acc__trigger-native')).toHaveTextContent('100.00 USD');
+        expect(trigger.getAttribute('aria-label')).toContain('converted from 100.00 USD');
+
+        // A change of display currency updates the header at once.
+        act(() => {
+            setDisplayCurrency('GBP');
+        });
+        expect(trigger.querySelector('.davies-acc__trigger-balance')).toHaveTextContent('≈ £80.00');
+        expect(trigger.querySelector('.davies-acc__trigger-native')).toHaveTextContent('100.00 USD');
+    });
+
+    it('falls back to the native balance when no exchange rate is available', () => {
+        window.localStorage.setItem(DISPLAY_CURRENCY_KEY, 'KES');
+        setup(makeClient({ loginid: 'DOT93152813', is_virtual: true, currency: 'USD', balance: 100 }));
+        const trigger = screen.getByRole('button', { name: /Demo account, balance/i });
+        expect(trigger.querySelector('.davies-acc__trigger-balance')).toHaveTextContent('100.00');
+        expect(trigger.getAttribute('aria-label')).toContain('100.00 USD');
     });
 
     it('uses the actual account currency for the balance', () => {
@@ -118,7 +165,7 @@ describe('AccountSwitcher header trigger', () => {
         );
         fireEvent.click(screen.getByRole('button', { name: /Demo account/i }));
         expect(screen.getByRole('menu', { name: 'Account selector' })).toBeInTheDocument();
-        expect(screen.getByText('REAL ACCOUNT')).toBeInTheDocument();
-        expect(screen.getByText('DEMO ACCOUNT')).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'REAL ACCOUNT' })).toBeInTheDocument();
+        expect(screen.getByRole('region', { name: 'DEMO ACCOUNT' })).toBeInTheDocument();
     });
 });

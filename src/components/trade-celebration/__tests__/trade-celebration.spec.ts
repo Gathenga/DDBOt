@@ -78,13 +78,16 @@ describe('trade celebration store', () => {
         });
     });
 
-    it('queues several confirmed settlements independently and never duplicates one', () => {
+    it('shows the newest confirmed settlement at once and never duplicates one', () => {
         expect(notifyContractSettled({ contract_id: 301, outcome: 'won', profit: 1.2, currency: 'USD' })).toBe(true);
+        expect(getLatest()).toMatchObject({ contract_id: 301, outcome: 'won' });
         expect(notifyContractSettled({ contract_id: 302, outcome: 'lost', profit: -1, currency: 'USD' })).toBe(true);
         expect(notifyContractSettled({ contract_id: 302, outcome: 'lost', profit: -1, currency: 'USD' })).toBe(false);
-        expect(getLatest()).toMatchObject({ contract_id: 301 });
-        dismissCelebration();
-        expect(getLatest()).toMatchObject({ contract_id: 302, outcome: 'lost', profit: -1 });
+        // The new confirmed result replaces the card at once. It does not wait.
+        expect(getLatest()).toMatchObject({ kind: 'result', contract_id: 302, outcome: 'lost', profit: -1 });
+        // A duplicate for the shown contract is ignored and keeps the card.
+        expect(notifyContractSettled({ contract_id: 302, outcome: 'lost', profit: -1, currency: 'USD' })).toBe(false);
+        expect(getLatest()).toMatchObject({ contract_id: 302 });
         dismissCelebration();
         expect(getLatest()).toBeNull();
     });
