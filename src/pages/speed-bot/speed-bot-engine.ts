@@ -12,6 +12,7 @@ import {
 import { parsePositive, round2, TContractOption, TProposalLite } from '@/pages/auto-hedger/hedger-model';
 import {
     clearRecentTransactionsStore,
+    executionSkipTicks,
     limitBreach,
     loadDailySpeedRecord,
     loadRecentTransactions,
@@ -26,6 +27,7 @@ import {
     TDailySpeedRecord,
     tickDecision,
     TRecoveryState,
+    TSpeedExecutionMode,
     TSpeedLegKey,
     TSpeedOrderLeg,
     TSpeedSettings,
@@ -110,7 +112,8 @@ export type TSpeedMartingaleSnapshot = {
 
 export type TSpeedTicks = {
     received: number;
-    skipped_alternating: number;
+    skipped_speed: number;
+    last_evaluated_tick: number;
     skipped_overload: number;
     skipped_recovery: number;
     evaluated: number;
@@ -124,6 +127,9 @@ export type TSpeedTicks = {
 export type TSpeedTelemetry = {
     ws_status: TLiveTickStatus | 'idle';
     tick_latency_ms: number | null;
+    /** Bot time from tick arrival to the outgoing quote request. No network time. */
+    internal_ms: number | null;
+    /** Deriv quote round trip. Network time. */
     proposal_ms: number | null;
     buy_ack_ms: number | null;
     total_ms: number | null;
@@ -242,7 +248,8 @@ const emptyStats = (daily_pnl: number): TSpeedStats => ({
 
 const emptyTicks = (): TSpeedTicks => ({
     received: 0,
-    skipped_alternating: 0,
+    skipped_speed: 0,
+    last_evaluated_tick: 0,
     skipped_overload: 0,
     skipped_recovery: 0,
     evaluated: 0,
@@ -256,6 +263,7 @@ const emptyTicks = (): TSpeedTicks => ({
 const emptyTelemetry = (): TSpeedTelemetry => ({
     ws_status: 'idle',
     tick_latency_ms: null,
+    internal_ms: null,
     proposal_ms: null,
     buy_ack_ms: null,
     total_ms: null,
@@ -335,6 +343,8 @@ export class SpeedBotEngine {
     private daily: TDailySpeedRecord;
     private last_tick_epoch: number | null = null;
     private tick_number = 0;
+    /** 1-based position in the current skip/evaluate cycle for the speed mode. */
+    private speed_cycle_tick = 0;
     private open_contracts = new Map<number, TSpeedCard>();
     private open_exposure = 0;
     private pending_legs = 0;
@@ -645,6 +655,7 @@ export class SpeedBotEngine {
         this.daily = loadDailySpeedRecord(this.account.loginid);
         this.last_tick_epoch = null;
         this.tick_number = 0;
+        this.speed_cycle_tick = 0;
         // Keep any contract that is still open from an earlier session. Its
         // monitor keeps running and its settlement stays visible.
         this.open_exposure = round2(
@@ -681,7 +692,11 @@ export class SpeedBotEngine {
         };
         this.subscribeTicks();
         this.callbacks.onSound?.('start');
-        this.addFeed('info', `Speed Bot started on ${this.settings.symbol}. Mode: ${this.settings.speed_mode === 'alternating' ? 'Alternate ticks' : 'Every tick'}.`);
+        const skip = executionSkipTicks(this.settings.speed_mode);
+        this.addFeed(
+            'info',
+            `Speed Bot started on ${this.settings.symbol}. Execution speed: ${skip} Tick. Skip ${skip} tick${skip === 1 ? '' : 's'}, then evaluate the next tick at once.`
+        );
         this.emit();
     }
 
@@ -723,6 +738,7 @@ export class SpeedBotEngine {
                         duplicates_ignored: this.snapshot.ticks.duplicates_ignored + 1,
                     },
                 };
+                this.emit();
             }
             return;
         }
@@ -766,23 +782,30 @@ export class SpeedBotEngine {
             return;
         }
 
-        const decision = tickDecision(this.settings.speed_mode, this.tick_number);
+        this.speed_cycle_tick += 1;
+        const decision = tickDecision(this.settings.speed_mode, this.speed_cycle_tick);
         if (decision.skipped) {
+            const skip = executionSkipTicks(this.settings.speed_mode);
             this.snapshot = {
                 ...this.snapshot,
                 ticks: {
                     ...this.snapshot.ticks,
-                    skipped_alternating: this.snapshot.ticks.skipped_alternating + 1,
+                    skipped_speed: this.snapshot.ticks.skipped_speed + 1,
                 },
-                status_text: `Tick ${this.tick_number} skipped. The next tick is evaluated.`,
+                status_text: `Tick ${this.tick_number} skipped (${skip} Tick mode: ${this.speed_cycle_tick} of ${skip}).`,
             };
             this.emit();
             return;
         }
+        this.speed_cycle_tick = 0;
 
         this.snapshot = {
             ...this.snapshot,
-            ticks: { ...this.snapshot.ticks, evaluated: this.snapshot.ticks.evaluated + 1 },
+            ticks: {
+                ...this.snapshot.ticks,
+                evaluated: this.snapshot.ticks.evaluated + 1,
+                last_evaluated_tick: this.tick_number,
+            },
         };
 
         // One synchronized recovery sequence: while Martingale is active, the
@@ -874,11 +897,32 @@ export class SpeedBotEngine {
         this.pending_exposure = Math.max(0, round2(this.pending_exposure - exposure));
     }
 
+    /**
+     * Change the execution speed while the bot runs. The next tick starts a
+     * new skip/evaluate cycle for the selected mode. No restart is needed.
+     */
+    setExecutionSpeed(mode: TSpeedExecutionMode): void {
+        this.settings = { ...this.settings, speed_mode: mode };
+        this.speed_cycle_tick = 0;
+        const skip = executionSkipTicks(mode);
+        this.snapshot = {
+            ...this.snapshot,
+            status_text: `Execution speed set to ${skip} Tick. Skip ${skip} tick${skip === 1 ? '' : 's'}, then evaluate the next tick.`,
+        };
+        this.addFeed(
+            'info',
+            `Execution speed changed to ${skip} Tick. The engine will skip ${skip} incoming tick${skip === 1 ? '' : 's'} before the next evaluation.`
+        );
+    }
+
     private async executeCycle(
         trigger_tick: TLiveTick,
         legs: TSpeedOrderLeg[],
         planned_cost: number
     ): Promise<void> {
+        // Bot processing time only: from socket tick arrival to the outgoing
+        // quote request. Network round trips are measured separately below.
+        const internal_ms = Math.max(0, Math.round(perfNow() - trigger_tick.received_perf));
         const api = this.api ?? getHedgerApi();
         if (!api || typeof api.send !== 'function') {
             this.releasePending(legs.length, planned_cost);
@@ -913,6 +957,7 @@ export class SpeedBotEngine {
             ...this.snapshot,
             telemetry: {
                 ...this.snapshot.telemetry,
+                internal_ms,
                 proposal_ms,
                 api_errors: this.snapshot.telemetry.api_errors + failures,
             },
@@ -1021,6 +1066,7 @@ export class SpeedBotEngine {
                 ticks: { ...this.snapshot.ticks, bought: this.snapshot.ticks.bought + 1 },
                 telemetry: {
                     ...this.snapshot.telemetry,
+                    internal_ms,
                     proposal_ms,
                     buy_ack_ms,
                     total_ms,

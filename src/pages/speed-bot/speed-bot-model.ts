@@ -24,7 +24,7 @@ import {
 } from '@/pages/auto-hedger/hedger-model';
 
 export type TSpeedStrategy = 'independent' | 'recovery' | 'both';
-export type TSpeedExecutionMode = 'continuous' | 'alternating';
+export type TSpeedExecutionMode = '1' | '2' | '3';
 export type TBothRelation = 'together' | 'recovery';
 export type TSpeedAccountMode = 'auto' | 'demo' | 'real';
 export type TSpeedLegKey = 'initial' | 'recovery' | 'b';
@@ -180,18 +180,31 @@ export const SPEED_STRATEGIES: Array<{ value: TSpeedStrategy; label: string; sho
 
 export const SPEED_MODES: Array<{ value: TSpeedExecutionMode; label: string; short: string; description: string }> = [
     {
-        value: 'continuous',
-        label: 'Continuous Tick Mode',
-        short: 'Every tick',
-        description: 'Evaluate every new tick and start a purchase as soon as the conditions and risk limits allow.',
+        value: '1',
+        label: '1 Tick',
+        short: 'Skip 1 tick',
+        description:
+            'Fastest mode. Skip one incoming tick, then evaluate the next tick at once. If the conditions and limits allow, the purchase starts on that tick with no timer.',
     },
     {
-        value: 'alternating',
-        label: 'Alternating Tick Mode',
-        short: 'Skip one tick',
-        description: 'Skip tick 1, evaluate tick 2, skip tick 3, evaluate tick 4, and continue this sequence.',
+        value: '2',
+        label: '2 Ticks',
+        short: 'Skip 2 ticks',
+        description: 'Skip two incoming ticks, then evaluate the next tick at once. This is slower than 1 Tick.',
+    },
+    {
+        value: '3',
+        label: '3 Ticks',
+        short: 'Skip 3 ticks',
+        description: 'Skip three incoming ticks, then evaluate the next tick at once. This is the slowest mode.',
     },
 ];
+
+/** Number of ticks the engine skips before it evaluates the next tick. */
+export const executionSkipTicks = (mode: TSpeedExecutionMode): number => {
+    const skip = Number(mode);
+    return skip === 2 || skip === 3 ? skip : 1;
+};
 
 export const MULTIPLIER_PRESETS = ['1.5', '2', '2.5', '3'];
 
@@ -215,7 +228,7 @@ export const DEFAULT_SPEED_SETTINGS: TSpeedSettings = {
     both_relation: 'together',
     initial_stake: '1',
     recovery_stake: '1',
-    speed_mode: 'continuous',
+    speed_mode: '1',
     max_concurrent: '3',
     duration: '5',
     duration_unit: 't',
@@ -305,6 +318,12 @@ export const migrateSpeedSettings = (raw: Record<string, unknown>): TSpeedSettin
         if (raw.win_sound === undefined) next.win_sound = raw.sound_enabled;
         if (raw.loss_sound === undefined) next.loss_sound = raw.sound_enabled;
         if (raw.take_profit_sound === undefined) next.take_profit_sound = raw.sound_enabled;
+    }
+    // Legacy saved modes: "continuous" and "alternating" now use the fastest
+    // real tick mode (1 Tick). Only 1, 2 or 3 are valid speed modes.
+    if (raw.speed_mode !== undefined) {
+        const raw_mode = String(raw.speed_mode);
+        next.speed_mode = raw_mode === '2' || raw_mode === '3' ? raw_mode : '1';
     }
     const duration = Number(next.notification_duration);
     next.notification_duration = Number.isFinite(duration)
@@ -621,12 +640,16 @@ export const recoveryAfterResult = (
     };
 };
 
-/** 1-based tick count decides if this tick is evaluated or skipped. */
+/**
+ * 1-based position in the current skip/evaluate cycle. Position 1..skip is
+ * skipped. Position skip+1 is evaluated. The cycle then starts again.
+ */
 export const tickDecision = (
     mode: TSpeedExecutionMode,
-    tick_number: number
+    cycle_tick: number
 ): { evaluate: boolean; skipped: boolean } => {
-    if (mode === 'alternating' && tick_number % 2 === 1) return { evaluate: false, skipped: true };
+    const skip = executionSkipTicks(mode);
+    if (cycle_tick <= skip) return { evaluate: false, skipped: true };
     return { evaluate: true, skipped: false };
 };
 

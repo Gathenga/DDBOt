@@ -488,9 +488,10 @@ const SpeedBot = () => {
             engine_ref.current = engine;
             await engine.start();
             if (engine.isRunning()) {
+                const live_mode = SPEED_MODES.find(item => item.value === settings.speed_mode) ?? SPEED_MODES[0];
                 setNotice({
                     kind: 'ok',
-                    text: `Speed Bot is live. ${settings.speed_mode === 'alternating' ? 'Alternate tick mode' : 'Every tick mode'} is active.`,
+                    text: `Speed Bot is live. Execution speed: ${live_mode.label} (${live_mode.short.toLowerCase()} before each evaluation).`,
                 });
             } else {
                 setNotice({ kind: 'error', text: 'The bot did not start. Check the connection and try again.' });
@@ -875,8 +876,10 @@ const SpeedBot = () => {
                                     role='radio'
                                     aria-checked={settings.speed_mode === mode.value}
                                     className={`sb-speed ${settings.speed_mode === mode.value ? 'is-active' : ''}`}
-                                    disabled={is_running}
-                                    onClick={() => patch({ speed_mode: mode.value as TSpeedExecutionMode })}
+                                    onClick={() => {
+                                        patch({ speed_mode: mode.value as TSpeedExecutionMode });
+                                        if (is_running) engine_ref.current?.setExecutionSpeed(mode.value as TSpeedExecutionMode);
+                                    }}
                                 >
                                     <strong>{mode.label}</strong>
                                     <small>{mode.short}</small>
@@ -884,6 +887,12 @@ const SpeedBot = () => {
                             ))}
                         </div>
                         <p className='sb-muted sb-small'>{speed_info.description}</p>
+                        <p className='sb-muted sb-small'>
+                            Engine speed: <strong>{speed_info.label}</strong>. Ticks skipped by speed:{' '}
+                            <strong>{ticks?.skipped_speed ?? 0}</strong>. Last evaluated tick:{' '}
+                            <strong>{ticks?.last_evaluated_tick ? `#${ticks.last_evaluated_tick}` : '—'}</strong>. You can change the
+                            speed while the bot runs. The new mode starts on the next tick.
+                        </p>
                     </div>
                 </section>
 
@@ -1492,6 +1501,22 @@ const SpeedBot = () => {
                                         <dd>{telemetry?.tick_latency_ms === null || telemetry?.tick_latency_ms === undefined ? '—' : `${telemetry.tick_latency_ms} ms`}</dd>
                                     </div>
                                     <div>
+                                        <dt>Bot processing time</dt>
+                                        <dd>{telemetry?.internal_ms === null || telemetry?.internal_ms === undefined ? '—' : `${telemetry.internal_ms} ms`}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Deriv quote time</dt>
+                                        <dd>{telemetry?.proposal_ms === null || telemetry?.proposal_ms === undefined ? '—' : `${telemetry.proposal_ms} ms`}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Deriv purchase time</dt>
+                                        <dd>{telemetry?.buy_ack_ms === null || telemetry?.buy_ack_ms === undefined ? '—' : `${telemetry.buy_ack_ms} ms`}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Tick to confirmation</dt>
+                                        <dd>{telemetry?.total_ms === null || telemetry?.total_ms === undefined ? '—' : `${telemetry.total_ms} ms`}</dd>
+                                    </div>
+                                    <div>
                                         <dt>Current strategy</dt>
                                         <dd>{strategy_info.short}</dd>
                                     </div>
@@ -1518,8 +1543,10 @@ const SpeedBot = () => {
                             </div>
                             <div className='sb-panel__body'>
                                 <div className='sb-tick-grid'>
+                                    <div><span>Execution speed</span><strong>{speed_info.label}</strong></div>
                                     <div><span>Ticks received</span><strong>{ticks?.received ?? 0}</strong></div>
-                                    <div><span>Ticks skipped (alternating)</span><strong>{ticks?.skipped_alternating ?? 0}</strong></div>
+                                    <div><span>Ticks skipped (speed mode)</span><strong>{ticks?.skipped_speed ?? 0}</strong></div>
+                                    <div><span>Last evaluated tick</span><strong>{ticks?.last_evaluated_tick ? `#${ticks.last_evaluated_tick}` : '—'}</strong></div>
                                     <div><span>Ticks skipped (limit full)</span><strong>{ticks?.skipped_overload ?? 0}</strong></div>
                                     <div><span>Ticks skipped (recovery wait)</span><strong>{ticks?.skipped_recovery ?? 0}</strong></div>
                                     <div><span>Ticks evaluated</span><strong>{ticks?.evaluated ?? 0}</strong></div>
@@ -1529,7 +1556,7 @@ const SpeedBot = () => {
                                     <div><span>Duplicate ticks ignored</span><strong>{ticks?.duplicates_ignored ?? 0}</strong></div>
                                 </div>
                                 <p className='sb-muted sb-small'>
-                                    Every eligible tick is evaluated. A purchase starts only when the contract limit, balance, exposure and recovery limits allow it. Delayed or skipped opportunities are counted above and shown in the feed.
+                                    The engine skips the number of ticks in the selected speed mode, then evaluates the next tick at once. A purchase starts only when the contract limit, balance, exposure and recovery limits allow it. Delayed or skipped opportunities are counted above and shown in the feed. Bot processing time and Deriv network time are measured separately.
                                 </p>
                             </div>
                         </section>

@@ -4,6 +4,7 @@ import {
     DEFAULT_SPEED_SETTINGS,
     fitSpeedDuration,
     limitBreach,
+    migrateSpeedSettings,
     nextTradeLegs,
     recoveryAfterResult,
     recoveryProgression,
@@ -218,24 +219,28 @@ describe('Speed Bot martingale progression', () => {
     });
 });
 
-describe('Speed Bot tick modes', () => {
-    it('evaluates every tick in continuous mode', () => {
-        for (let tick = 1; tick <= 8; tick += 1) {
-            expect(tickDecision('continuous', tick).evaluate).toBe(true);
-        }
+describe('Speed Bot execution speed modes', () => {
+    it('1 Tick skips exactly one tick, then evaluates the next tick', () => {
+        expect([1, 2].map(tick => tickDecision('1', tick).evaluate)).toEqual([false, true]);
+        expect(tickDecision('1', 1).skipped).toBe(true);
+        expect(tickDecision('1', 2)).toEqual({ evaluate: true, skipped: false });
     });
 
-    it('skips tick 1, evaluates tick 2, skips tick 3, evaluates tick 4, and continues', () => {
-        expect([1, 2, 3, 4, 5, 6].map(tick => tickDecision('alternating', tick).evaluate)).toEqual([
-            false,
-            true,
-            false,
-            true,
-            false,
-            true,
-        ]);
-        expect(tickDecision('alternating', 1).skipped).toBe(true);
-        expect(tickDecision('alternating', 2).skipped).toBe(false);
+    it('2 Ticks skips exactly two ticks, then evaluates the next tick', () => {
+        expect([1, 2, 3].map(tick => tickDecision('2', tick).evaluate)).toEqual([false, false, true]);
+    });
+
+    it('3 Ticks skips exactly three ticks, then evaluates the next tick', () => {
+        expect([1, 2, 3, 4].map(tick => tickDecision('3', tick).evaluate)).toEqual([false, false, false, true]);
+    });
+
+    it('maps old saved speed modes to 1 Tick and keeps valid 1, 2 and 3 values', () => {
+        expect(migrateSpeedSettings({ speed_mode: 'continuous' }).speed_mode).toBe('1');
+        expect(migrateSpeedSettings({ speed_mode: 'alternating' }).speed_mode).toBe('1');
+        expect(migrateSpeedSettings({ speed_mode: '2' }).speed_mode).toBe('2');
+        expect(migrateSpeedSettings({ speed_mode: '3' }).speed_mode).toBe('3');
+        expect(migrateSpeedSettings({ speed_mode: '9' }).speed_mode).toBe('1');
+        expect(DEFAULT_SPEED_SETTINGS.speed_mode).toBe('1');
     });
 });
 

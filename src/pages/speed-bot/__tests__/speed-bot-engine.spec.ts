@@ -151,6 +151,12 @@ const start_engine = async (overrides: Partial<TSpeedSettings> = {}) => {
     return { engine, snapshots, results, take_profits, on_tick: mock_tick_handlers.current!.onTick };
 };
 
+/** Fastest real mode (1 Tick) needs one skipped tick before the next evaluation. */
+const eval_tick = (on_tick: (tick: Record<string, unknown>) => void) => {
+    on_tick(tick());
+    on_tick(tick());
+};
+
 const latest = (snapshots: Array<Record<string, unknown>>) =>
     snapshots[snapshots.length - 1] as unknown as {
         phase: string;
@@ -205,27 +211,27 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
     it('runs OVER 2 before a loss, then UNDER 8 with growing Martingale stake (1, 2, 4), and resets after a win', async () => {
         const { on_tick, snapshots, results, engine } = await start_engine();
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()).toHaveLength(1);
         expect(proposals()[0]).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', amount: 1 });
         await settle(buy_contract_ids()[0], false);
         expect(latest(snapshots).stats.recovery_step).toBe(1);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()).toHaveLength(2);
         expect(proposals()[1]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 2 });
         await settle(buy_contract_ids()[1], false);
         expect(latest(snapshots).stats.recovery_step).toBe(2);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()).toHaveLength(3);
         expect(proposals()[2]).toMatchObject({ contract_type: 'DIGITUNDER', barrier: '8', amount: 4 });
         await settle(buy_contract_ids()[2], true);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()).toHaveLength(4);
         expect(proposals()[3]).toMatchObject({ contract_type: 'DIGITOVER', barrier: '2', amount: 1 });
@@ -254,7 +260,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         });
         const stages = [1, 2, 4, 8];
         for (let index = 0; index < stages.length; index += 1) {
-            on_tick(tick());
+            eval_tick(on_tick);
             await flush(20);
             expect(proposals()[index]).toMatchObject({ contract_type: 'CALL', amount: stages[index] });
             expect(buys()[index]).toMatchObject({ price: stages[index] });
@@ -274,7 +280,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
                 });
             }
         }
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[4]).toMatchObject({ contract_type: 'CALL', amount: 1 });
         expect(engine.isRunning()).toBe(true);
@@ -288,11 +294,11 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             recovery_multiplier: '2',
             max_concurrent: '3',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[0]).toMatchObject({ amount: 1 });
         await settle(buy_contract_ids()[0], false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[1]).toMatchObject({ amount: 1 });
         await settle(buy_contract_ids()[1], false);
@@ -310,7 +316,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         });
         const base_impl = mock_send.getMockImplementation()!;
         mock_send.mockImplementationOnce(async () => ({ error: { code: 'RateLimit', message: 'Too many requests' } }));
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(0);
         expect(latest(snapshots).stats.recovery_step).toBe(0);
@@ -318,14 +324,14 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
         mock_send.mockImplementation(base_impl);
         mock_fail_buy.add('CALL');
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(latest(snapshots).stats.recovery_step).toBe(0);
         expect(latest(snapshots).stats.consecutive_losses).toBe(0);
 
         mock_fail_buy.clear();
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals().slice(-1)[0]).toMatchObject({ amount: 1 });
     });
@@ -338,18 +344,18 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             recovery_multiplier: '2',
             max_concurrent: '5',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
-        on_tick(tick());
-        on_tick(tick());
+        eval_tick(on_tick);
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(latest(snapshots).ticks.skipped_recovery).toBe(2);
         expect(latest(snapshots).feed.some(item => /waits for 1 open contract to settle/.test(item.text))).toBe(true);
 
         await settle(buy_contract_ids()[0], false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         expect(proposals()[1]).toMatchObject({ amount: 2 });
@@ -365,14 +371,14 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             max_recovery_stake: '3',
             max_concurrent: '2',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         await settle(buy_contract_ids()[0], false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[1]).toMatchObject({ amount: 2 });
         await settle(buy_contract_ids()[1], false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         expect(latest(snapshots).phase).toBe('stopped');
@@ -380,66 +386,204 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(engine.isRunning()).toBe(false);
     });
 
-    it('continuous mode evaluates every tick and prevents duplicate purchases from the same tick', async () => {
-        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, max_concurrent: '6' });
+    it('1 Tick mode skips exactly one tick, then evaluates the next tick, blocks duplicates and measures timings', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: false,
+            speed_mode: '1',
+            max_concurrent: '6',
+        });
         const first = tick();
         on_tick(first);
         on_tick(first);
         on_tick(first);
+        await flush(12);
+        expect(proposals()).toHaveLength(0);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 1,
+            skipped_speed: 1,
+            evaluated: 0,
+            last_evaluated_tick: 0,
+            duplicates_ignored: 2,
+        });
+
+        // Tick 2 is the next eligible tick. The trade starts on this tick.
+        on_tick(tick());
         await flush(20);
         expect(buys()).toHaveLength(1);
-        expect(latest(snapshots).ticks.duplicates_ignored).toBe(2);
-        expect(latest(snapshots).ticks.received).toBe(1);
-        expect(latest(snapshots).ticks.evaluated).toBe(1);
+        expect(proposals().map(item => item.contract_type)).toEqual(['CALL']);
+        let state = latest(snapshots) as unknown as {
+            ticks: Record<string, number>;
+            telemetry: Record<string, number | null>;
+        };
+        expect(state.ticks).toMatchObject({ received: 2, skipped_speed: 1, evaluated: 1, bought: 1, last_evaluated_tick: 2 });
+        expect(typeof state.telemetry.internal_ms).toBe('number');
+        expect(typeof state.telemetry.proposal_ms).toBe('number');
+        expect(typeof state.telemetry.buy_ack_ms).toBe('number');
+        expect(typeof state.telemetry.total_ms).toBe('number');
 
+        // Tick 3 is skipped again; tick 4 is evaluated and buys the second trade.
         on_tick(tick());
+        await flush(12);
+        expect(buys()).toHaveLength(1);
         on_tick(tick());
         await flush(20);
-        expect(buys()).toHaveLength(3);
-        expect(proposals().map(item => item.contract_type)).toEqual(['CALL', 'CALL', 'CALL']);
-        expect(latest(snapshots).ticks.evaluated).toBe(3);
+        expect(buys()).toHaveLength(2);
+        state = latest(snapshots) as unknown as typeof state;
+        expect(state.ticks).toMatchObject({ received: 4, skipped_speed: 2, evaluated: 2, bought: 2, last_evaluated_tick: 4 });
     });
 
-    it('alternating mode skips tick 1 and 3, evaluates tick 2 and 4, and reports accurate counters', async () => {
-        const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, speed_mode: 'alternating', max_concurrent: '6' });
-
+    it('2 Ticks mode skips exactly two ticks, then evaluates the third tick', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: false,
+            speed_mode: '2',
+            max_concurrent: '6',
+        });
+        on_tick(tick());
         on_tick(tick());
         await flush(12);
         expect(proposals()).toHaveLength(0);
-        expect(latest(snapshots).ticks).toMatchObject({ received: 1, skipped_alternating: 1, evaluated: 0, attempts: 0 });
+        expect(latest(snapshots).ticks).toMatchObject({ received: 2, skipped_speed: 2, evaluated: 0 });
 
         on_tick(tick());
         await flush(20);
-        expect(proposals()).toHaveLength(1);
-        expect(latest(snapshots).ticks).toMatchObject({ received: 2, skipped_alternating: 1, evaluated: 1, bought: 1 });
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 3,
+            skipped_speed: 2,
+            evaluated: 1,
+            bought: 1,
+            last_evaluated_tick: 3,
+        });
 
+        on_tick(tick());
         on_tick(tick());
         await flush(12);
-        expect(proposals()).toHaveLength(1);
-        expect(latest(snapshots).ticks.skipped_alternating).toBe(2);
+        expect(buys()).toHaveLength(1);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 6,
+            skipped_speed: 4,
+            evaluated: 2,
+            bought: 2,
+            last_evaluated_tick: 6,
+        });
+    });
+
+    it('3 Ticks mode skips exactly three ticks, then evaluates the fourth tick', async () => {
+        const { on_tick, snapshots } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: false,
+            speed_mode: '3',
+            max_concurrent: '6',
+        });
+        on_tick(tick());
+        on_tick(tick());
+        on_tick(tick());
+        await flush(12);
+        expect(proposals()).toHaveLength(0);
+        expect(latest(snapshots).ticks).toMatchObject({ received: 3, skipped_speed: 3, evaluated: 0 });
 
         on_tick(tick());
         await flush(20);
-        expect(proposals()).toHaveLength(2);
-        expect(latest(snapshots).ticks).toMatchObject({ received: 4, skipped_alternating: 2, evaluated: 2, bought: 2 });
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 4,
+            skipped_speed: 3,
+            evaluated: 1,
+            bought: 1,
+            last_evaluated_tick: 4,
+        });
+
+        on_tick(tick());
+        on_tick(tick());
+        on_tick(tick());
+        await flush(12);
+        expect(buys()).toHaveLength(1);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 8,
+            skipped_speed: 6,
+            evaluated: 2,
+            bought: 2,
+            last_evaluated_tick: 8,
+        });
+    });
+
+    it('switching execution speed while running applies from the next tick without a restart', async () => {
+        const { on_tick, snapshots, engine } = await start_engine({
+            strategy: 'independent',
+            contract_a: 'CALL',
+            martingale_enabled: false,
+            speed_mode: '3',
+            max_concurrent: '6',
+        });
+        on_tick(tick());
+        on_tick(tick());
+        await flush(12);
+        expect(proposals()).toHaveLength(0);
+
+        // Switch to the fastest mode. The next tick starts a 1 Tick cycle.
+        engine.setExecutionSpeed('1');
+        on_tick(tick());
+        await flush(12);
+        expect(proposals()).toHaveLength(0);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(1);
+        expect(latest(snapshots).ticks).toMatchObject({
+            received: 4,
+            skipped_speed: 3,
+            evaluated: 1,
+            bought: 1,
+            last_evaluated_tick: 4,
+        });
+
+        // Switch to 3 Ticks while running. Three ticks are skipped again.
+        engine.setExecutionSpeed('3');
+        on_tick(tick());
+        on_tick(tick());
+        on_tick(tick());
+        await flush(12);
+        expect(buys()).toHaveLength(1);
+        on_tick(tick());
+        await flush(20);
+        expect(buys()).toHaveLength(2);
+        const state = latest(snapshots);
+        expect(state.ticks).toMatchObject({
+            received: 8,
+            skipped_speed: 6,
+            evaluated: 2,
+            bought: 2,
+            last_evaluated_tick: 8,
+        });
+        expect(state.feed.some(item => /Execution speed changed to 3 Tick/.test(item.text))).toBe(true);
     });
 
     it('reports skipped opportunities when the concurrency limit is full and buys again when a slot is free', async () => {
         const { on_tick, snapshots } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false, max_concurrent: '1' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         const first_id = buy_contract_ids()[0];
 
-        on_tick(tick());
-        on_tick(tick());
+        eval_tick(on_tick);
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(latest(snapshots).ticks.skipped_overload).toBe(2);
         expect(latest(snapshots).feed.some(item => /concurrency limit is full/.test(item.text))).toBe(true);
 
         await settle(first_id, false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         expect(latest(snapshots).stats.recovery_step).toBe(0);
@@ -456,7 +600,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             prediction_b: '8',
             max_concurrent: '4',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(24);
         expect(proposals().map(item => [item.contract_type, item.barrier, item.amount])).toEqual([
             ['DIGITOVER', '2', 1],
@@ -469,7 +613,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(latest(snapshots).stats.recovery_step).toBe(1);
         expect(latest(snapshots).stats.consecutive_losses).toBe(1);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(24);
         expect(proposals().slice(2).map(item => [item.contract_type, item.amount])).toEqual([
             ['DIGITOVER', 2],
@@ -484,7 +628,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             both_relation: 'together',
             max_concurrent: '4',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(24);
         expect(proposals()).toHaveLength(2);
         expect(buys()).toHaveLength(2);
@@ -498,16 +642,16 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('stops at the maximum recovery step and opens no more trades', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ max_recovery_steps: '1', stop_after_max_steps: true });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         await settle(buy_contract_ids()[0], false); // step 1
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         await settle(buy_contract_ids()[1], false); // step 2 > max 1 -> stop
         expect(latest(snapshots).phase).toBe('stopped');
         expect(latest(snapshots).reason).toMatch(/Maximum recovery steps/);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         expect(engine.isRunning()).toBe(false);
@@ -515,12 +659,12 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('stops new trades at the session stop loss but keeps an open contract monitored to settlement', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ stop_loss: '1', max_concurrent: '2' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         await settle(buy_contract_ids()[0], false);
         expect(latest(snapshots).phase).toBe('stopped');
         expect(latest(snapshots).reason).toMatch(/Session stop loss/);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(engine.isRunning()).toBe(false);
@@ -532,7 +676,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             strategy: 'independent',
             contract_a: 'CALL',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         await settle(buy_contract_ids()[0], true);
         const state = latest(snapshots);
@@ -542,7 +686,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(state.stats.session_pnl).toBe(0.9);
         expect(take_profits).toEqual([{ profit: 0.9, target: 0.9, currency: 'USD' }]);
         expect(engine.isRunning()).toBe(false);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(take_profits).toHaveLength(1);
@@ -556,9 +700,9 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             martingale_enabled: false,
             max_concurrent: '2',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
         const [first, second] = buy_contract_ids();
@@ -567,7 +711,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         // Target is reached. The second contract is still open and stays monitored.
         expect(latest(snapshots).phase).toBe('stopping');
         expect(take_profits).toHaveLength(0);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(2);
 
@@ -582,12 +726,12 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('STOP keeps an open contract monitored, then finishes after settlement with no new purchase', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ strategy: 'independent', contract_a: 'CALL' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         engine.stop();
         expect(latest(snapshots).phase).toBe('stopping');
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         await settle(buy_contract_ids()[0], true);
@@ -598,12 +742,12 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('EMERGENCY HALT blocks purchases but still records the real settlement of open contracts', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ strategy: 'independent', contract_a: 'CALL' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         engine.emergencyHalt();
         expect(latest(snapshots).phase).toBe('stopped');
         expect(latest(snapshots).reason).toMatch(/Emergency halt/);
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         await settle(buy_contract_ids()[0], true);
@@ -613,7 +757,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('CLEAR HISTORY resets displayed statistics but keeps an open contract card monitored', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ strategy: 'independent', contract_a: 'CALL' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         const contract_id = buy_contract_ids()[0];
@@ -645,7 +789,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             martingale_enabled: false,
             max_concurrent: '1',
         });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         const contract_id = buy_contract_ids()[0];
@@ -659,7 +803,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         expect(state.active_contracts).toBe(1);
 
         // The single concurrency slot is still used by the open contract.
-        mock_tick_handlers.current!.onTick(tick());
+        eval_tick(mock_tick_handlers.current!.onTick);
         await flush(20);
         expect(buys()).toHaveLength(1);
         expect(latest(snapshots).ticks.skipped_overload).toBe(1);
@@ -674,12 +818,12 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
 
     it('CLEAR RECENT TRANSACTIONS removes completed cards and stats, keeps open contracts and the Martingale step, and leaves the bot running', async () => {
         const { on_tick, snapshots, engine } = await start_engine({ strategy: 'recovery', max_concurrent: '3' });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         await settle(buy_contract_ids()[0], false);
         expect(latest(snapshots).stats.recovery_step).toBe(1);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[1]).toMatchObject({ contract_type: 'DIGITUNDER', amount: 2 });
         const open_id = buy_contract_ids()[1];
@@ -717,14 +861,14 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         };
         expect(stored.trades?.map(trade => trade.contract_id)).toEqual([open_id]);
 
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[2]).toMatchObject({ contract_type: 'DIGITOVER', amount: 1 });
     });
 
     it('stores recent transactions locally and reloads them into a new engine until they are cleared', async () => {
         const { on_tick } = await start_engine({ strategy: 'independent', contract_a: 'CALL', martingale_enabled: false });
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         const contract_id = buy_contract_ids()[0];
         await settle(contract_id, false);
@@ -761,7 +905,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
         );
         await engine.start();
         const on_tick = mock_tick_handlers.current!.onTick;
-        on_tick(tick());
+        eval_tick(on_tick);
         await flush(20);
         expect(proposals()[0]).toMatchObject({ contract_type: 'HIGHER', barrier: '+0.10', duration: 5, duration_unit: 't' });
 
@@ -773,7 +917,7 @@ describe('Speed Bot engine: real tick-driven purchases and settlement', () => {
             barrier_catalog
         );
         await tick_engine.start();
-        mock_tick_handlers.current!.onTick(tick());
+        eval_tick(mock_tick_handlers.current!.onTick);
         await flush(20);
         expect(proposals()[1]).toMatchObject({ contract_type: 'TICKHIGH', selected_tick: 4, duration: 3, duration_unit: 't' });
     });
